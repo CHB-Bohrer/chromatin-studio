@@ -459,6 +459,10 @@ def validate_config(config):
     for field, low, high in [("bond_length", 0.2, 2), ("bond_k", 1, 200),
                              ("diffusion", 0, 2), ("persistence_length", 0, 20), ("repulsion", 0, 100)]:
         number(chrom.get(field), "chromatin." + field, low, high)
+    if chrom.get("self_attraction") is not None:      # optional uniform nucleosome-nucleosome well
+        well = obj(chrom["self_attraction"], "chromatin.self_attraction")
+        number(well.get("strength", 0), "chromatin.self_attraction.strength", 0, 10)
+        number(well.get("range", 1.5), "chromatin.self_attraction.range", 1.05, 3)
     if chrom.get("binding_capacity") is not None:     # optional; absent = unlimited protein bonds per bead
         number(chrom["binding_capacity"], "chromatin.binding_capacity", 1, 64, True)
     marks = arr(config.get("marks"), "marks", 16)

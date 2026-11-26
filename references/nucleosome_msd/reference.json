@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "purpose": "Experimental inputs for the 200 bp nucleosome-unit clock (fit_clock200.py). Values are quoted from the papers' text; no data files were downloaded.",
+  "fit_target": {
+    "id": "shinkai2016-hela-interior",
+    "source": "Shinkai, Nozaki, Maeshima & Togashi (2016) PLoS Comput Biol 12:e1005136, https://doi.org/10.1371/journal.pcbi.1005136 (single-nucleosome tracking data of Nozaki et al. 2017 Mol Cell)",
+    "quote": "the plots fit well with the MSD curves 0.018 t^0.44 µm² and 0.013 t^0.39 µm² for the interior and the periphery, respectively",
+    "cells": "HeLa, H2B-PA-mCherry, nuclear interior",
+    "amplitude_um2": 0.018,
+    "exponent": 0.44,
+    "lags_s": [0.05, 0.5],
+    "frame_interval_s": 0.05,
+    "dimension": "3D value obtained by multiplying the 2D MSD by 3/2 (isotropy assumption, as in the source)",
+    "noise_correction_in_source": "none stated"
+  },
+  "holdouts": {
+    "nagashima2019-rpe1": {
+      "source": "Nagashima et al. (2019) J Cell Biol 218:1511, https://doi.org/10.1083/jcb.201811090",
+      "quote": "MSD = 0.018t0.28 in a living cell",
+      "cells": "RPE-1, H2B-Halo",
+      "amplitude_um2": 0.018,
+      "exponent": 0.28,
+      "lags_s": [0.05, 3.0],
+      "note": "Fitted over 0.05-3 s; compared here only over the lags this calibration covers. Different cell line."
+    },
+    "iida2022-hela-exponent": {
+      "source": "Iida et al. (2022) Sci Adv 8:eabn5626, https://doi.org/10.1126/sciadv.abn5626",
+      "quote": "the MSD of local nucleosome motion for the first 0.5 s was proportional to t^0.45",
+      "cells": "HeLa S3, H2B-Halo",
+      "exponent": 0.45,
+      "lags_s": [0.05, 0.5]
+    }
+  },
+  "constraint_radius": {
+    "source": "Iida et al. (2022) as corrected by the 2025 erratum, https://doi.org/10.1126/sciadv.aed7446",
+    "rc_nm": 132,
+    "rc_sd_nm": 12.7,
+    "plateau_relation": "MSD plateau = 6/5 Rc^2",
+    "use": "Sets the confining radius of the 2,000-nucleosome calibration domain; the resulting density is then compared with the literature range."
+  },
+  "camera": {
+    "localization_sd_nm": 15.55,
+    "localization_source": "Nagashima 2019 / Iida 2022 Methods: SD of immobilized nucleosomes in FA-fixed cells per 50 ms",
+    "dimension_factor_2d_to_3d": 1.5,
+    "exposure_s": 0.05,
+    "exposure_note": "[Assumption] continuous illumination at 50 ms/frame, so the exposure equals the frame interval."
+  },
+  "length": {
+    "rule": "The engine's excluded-volume diameter equals the rest bond length (0.85 units). One bead diameter = one nucleosome core.",
+    "candidates_nm_per_unit": {"nucleosome_core": 12.94, "stretched_linker": 20.0},
+    "sources": {
+      "nucleosome_core": "11 nm core diameter (Luger et al. 1997 Nature 389:251): 11 / 0.85 = 12.94 nm per unit",
+      "stretched_linker": "[Assumption] sensitivity case: ~17 nm centre spacing for a fully extended ~50 bp linker: 17 / 0.85 = 20 nm per unit"
+    }
+  },
+  "density": {
+    "literature_mM": [0.13, 0.5],
+    "sources": "[Estimate] nuclear average from ~3.2e7 nucleosomes (6.4 Gb / 200 bp) in ~400 µm^3; dense-domain value from ChromEMT volume fractions of 12-52% (Ou et al. 2017 Science 357:eaag0025)."
+  }
+}

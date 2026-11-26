@@ -259,6 +259,12 @@ class Simulation:
         excluded.update((a, b) for a, b, _, _ in self.idr_bonds)
         self._excluded_pair_codes = np.array(sorted(a * len(self.positions) + b for a, b in excluded), dtype=np.int64)
         self._repulsion_cutoff = 2 * float(np.max(self.radii))
+        # Optional uniform chromatin-chromatin well (nucleosome attraction).
+        well = self.chrom.get("self_attraction") or {}
+        self.self_attraction = None
+        if float(well.get("strength", 0)) > 0:
+            self.self_attraction = {"eps": float(well["strength"]), "sigma": self.bond_length,
+                                    "cutoff": float(well.get("range", 1.5)) * self.bond_length}
         self.initialization_backtracks = backtracks
         self._body_affinities = []
         for body in self.bodies:
@@ -281,6 +287,39 @@ class Simulation:
                                float(self.nucleosome_config.get("occupied_persistence_multiplier", 1)),
                                float(self.nucleosome_config.get("vacant_persistence_multiplier", 0.5)))
         return values
+
+    def _self_attraction_force(self, x):
+        """Uniform nucleosome-nucleosome well, U = -eps*(1-u^2)^2 with
+        u = clip((r-sigma)/(rc-sigma), 0, 1): flat at -eps inside contact,
+        smooth to zero at the cutoff rc. Bonded neighbours (i, i+1) are
+        excluded, as for the soft repulsion."""
+        a = self.self_attraction
+        n = self.n_chromatin
+        xc = x[:n]
+        forces = np.zeros((n, 3))
+        pairs = neighbor_pairs(xc, a["cutoff"])
+        if pairs.size:
+            pairs = pairs[pairs[:, 1] - pairs[:, 0] > 1]
+        if not pairs.size:
+            return forces, 0.0
+        delta = xc[pairs[:, 0]] - xc[pairs[:, 1]]
+        r = np.sqrt(np.einsum("ij,ij->i", delta, delta))
+        width = a["cutoff"] - a["sigma"]
+        u = np.clip((r - a["sigma"]) / width, 0.0, 1.0)
+        energy = float(-a["eps"] * np.sum((1 - u * u) ** 2))
+        dudr = np.where((u > 0) & (u < 1), 1.0 / width, 0.0)
+        du = 4 * a["eps"] * u * (1 - u * u) * dudr          # dU/dr >= 0: attractive
+        force = (-du / np.maximum(r, 1e-12))[:, None] * delta
+        np.add.at(forces, pairs[:, 0], force)
+        np.add.at(forces, pairs[:, 1], -force)
+        return forces, energy
+
+    def _self_attraction_curvature(self):
+        """Static per-bead Hessian bound: up to 12 contacts (close packing)."""
+        a = self.self_attraction
+        width = a["cutoff"] - a["sigma"]
+        pair = 4 * a["eps"] / width ** 2 + 1.54 * a["eps"] / (width * a["sigma"])
+        return 12 * pair
 
     def _repulsion_pairs(self):
         """Actual nonbonded soft-core contacts, with no stored N-by-N arrays."""
@@ -356,6 +395,10 @@ class Simulation:
             np.add.at(f, pairs[:, 0], force)
             np.add.at(f, pairs[:, 1], -force)
             energy += float(0.5 * eps * np.sum(q ** 2))
+        if self.self_attraction is not None:
+            f_well, e_well = self._self_attraction_force(x)
+            f[:self.n_chromatin] += f_well
+            energy += e_well
         if self.chrom.get("state_interactions"):
             contacts = self._chromatin_contact_state()
             f[:self.n_chromatin] += contacts["forces"]
@@ -431,6 +474,8 @@ class Simulation:
             stiffness[right] += float(self.cohesin_config.get("spring_k", 0))
         stiffness[:self.n_chromatin] += 8 * self.local_persistence() / self.bond_length ** 3
         stiffness += 2 * float(self.chrom.get("repulsion", 0)) / (2 * self.radii) ** 2
+        if self.self_attraction is not None:
+            stiffness[:self.n_chromatin] += self._self_attraction_curvature()
         if self.chrom.get("state_interactions"):
             stiffness[:self.n_chromatin] += self._chromatin_contact_state()["stiffness"]
         # The spectral magnitude of the Gaussian-well Hessian is bounded by
