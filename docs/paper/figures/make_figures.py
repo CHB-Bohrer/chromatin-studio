@@ -26,6 +26,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+import matplotlib.ticker  # noqa: E402
 from matplotlib.patches import FancyBboxPatch  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -458,6 +459,41 @@ def cal_noise():
         ax.set_xticks(s)
     fig.tight_layout()
     save(fig, "cal-noise")
+
+
+@figure("cal-200bp", ["clock-200bp.json"])
+def cal_200bp():
+    d = data("clock-200bp.json")
+    lags = d["lags_s"]
+    fig, axes = plt.subplots(1, 2, figsize=(7.0, 3.4))
+    ax = axes[0]
+    measured(ax, lags, d["target_um2"], label="HeLa nucleosomes (Shinkai 2016)")
+    model(ax, lags, d["stiff"]["model_um2"], label=f"stiff chain, {d['stiff']['time_s_per_unit'] * 1e6:.1f} µs/unit")
+    model(ax, lags, d["flexible"]["model_um2"], color=ORANGE, marker="s",
+          label=f"flexible chain (best fit, error {d['flexible']['log_rmse']:.2f})")
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.set_xlabel("lag (s)")
+    ax.set_ylabel("MSD (µm²)")
+    ax.set_title("Time fit at 12.9 nm per unit", loc="left")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.22), fontsize=7)
+    ax = axes[1]
+    c = d["consistency"]
+    model(ax, c["lags_s"], c["single_nucleosome_um2"], label="200 bp model: one nucleosome")
+    model(ax, c["lags_s"], c["block_10kb_com_um2"], color=AQUA, marker="s", label="200 bp model: 10 kb block centre")
+    model(ax, c["lags_s"], c["tenkb_model_bead_um2"], color=ORANGE, marker="^", label="10 kb model: one bead (Fbn2 clock)")
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.set_xlabel("lag (s)")
+    ax.set_ylabel("MSD (µm²)")
+    ax.set_title("The two clocks disagree (~10×)", loc="left")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.22), fontsize=7)
+    for ax in axes:
+        ax.set_xticks([0.05, 0.1, 0.2, 0.5])
+        ax.set_xticklabels(["0.05", "0.1", "0.2", "0.5"])
+        ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+    fig.tight_layout()
+    save(fig, "cal-200bp")
 
 
 # ---------------------------------------------------------------- driver

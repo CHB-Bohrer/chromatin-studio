@@ -105,6 +105,46 @@ For HP1α, rebinding among neighbouring H3K9me3 nucleosomes, with mark-dependent
 
 **Next concrete step.** Run `python -m chromatin_studio.components analyze <dir>` on `tf_binding` and `fbn2_cohesin` when they finish and record the outcome here. If the wild-type anchor separation or looped fraction disagrees with the Fbn2 data, the first candidates are barrier permeability and CTCF occupancy, which the engine does not represent. A tutorial chapter for component studies needs an interface view first.
 
+## Provisional 200 bp nucleosome-unit clock (2026-11-25/26), status `needs_review`
+
+The user asked where the polymer parameters came from, and for a 200 bp length and time scale. **Origin:** bond 0.85, `bond_k` 45, bending modulus 2, repulsion 8, bead diffusion 0.08 and dt 0.002 were reduced-unit defaults already in `schema.py` at the first upload (2026-11-06), with no recorded source. The calibration protocol froze them and fitted only the unit mapping. The 10 kb clock (47 nm, 0.2 s) is that mapping.
+
+**Plan agreed with the user.** Length comes from geometry, compaction from the measured nucleosome constraint radius, and stiffness is bracketed. Time is fitted last, to live-cell nucleosome motion. Inputs, quotes and assumptions are in [`references/nucleosome_msd/reference.json`](../references/nucleosome_msd/reference.json). No data files were downloaded.
+
+- **Length (geometric):** the engine's excluded-volume diameter equals the rest bond (0.85). One bead diameter is one 11 nm nucleosome core (Luger 1997), so the mapping is **12.94 nm per unit**. A 20 nm per unit sensitivity case assumes a stretched ~50 bp linker.
+- **Domain size and density:** 2,000 beads (400 kb) in a soft wall of radius 10.2 units (132 nm). That is the constraint radius of Iida et al. 2022 as corrected in 2025. It implies 0.34 mM nucleosomes, inside the literature range of 0.13–0.5 mM (an estimate plus ChromEMT). **[Assumption]** The domain is 2,000 nucleosomes.
+- **Time target:** HeLa interior single-nucleosome MSD 0.018 t^0.44 µm², 0.05–0.5 s (Shinkai et al. 2016, 3D as published). The simulation is forward-modelled through the camera: 50 ms exposure blur (**[Assumption]** exposure equals the frame interval) plus 15.55 nm localization noise per axis. Held out: Nagashima 2019 (RPE-1, 0.018 t^0.28) and the Iida 2022 exponent (0.45).
+- **Runs:** native CUDA (RTX 3090, mixed precision), dt 0.002. Four stiff replicas (`persistence_length` 2) and two flexible (0) replicas, each 20,000 units of equilibration plus 80,000 recorded units. Three stiff replicas first died together on a device-wide `CUDA_ERROR_ILLEGAL_ADDRESS` and were rerun from scratch. Run data: `chromatin-runs/clock-200bp/` (see `LOCAL_DATA.md`).
+- **Stationarity:** interior R²(50 beads) falls about 10% during the first quarter of the record (equilibration frames) and is flat afterwards. The 50 ms MSD differs by 0.05–3% between the first and second halves of each recorded window.
+
+**Result (stiff chain, 12.94 nm): 1.34×10⁻⁵ s per unit** (replica bootstrap 0.95–1.78×10⁻⁵; the 81-point search grid has 6% steps). That is about 3.7×10⁷ steps per second of real time at dt 0.002. Log RMSE 0.049; MSD slope 0.48 (simulation) against 0.44 (experiment); the optimum is not at a search boundary. Implied short-time nucleosome mobility: 0.08 × 12.94² nm² / 13.4 µs ≈ 1.0 µm²/s.
+
+| Variant | s per unit | log RMSE | slope (exp. 0.44) |
+| --- | --- | --- | --- |
+| Primary (blur + noise) | 1.34e-5 | 0.049 | 0.48 |
+| No noise offset | 8.9e-6 (search edge) | 0.147 | 0.55 |
+| No motion blur | 3.6e-5 | 0.055 | 0.36 |
+| Noise offset × 1.5 | 1.9e-5 | 0.024 | 0.44 |
+| 20 nm per unit | 1.3e-4 | 0.111 | 0.59 |
+| Flexible chain (persistence 0) | 1.0e-5 | 0.277 | 0.39 |
+
+- **The camera model dominates the uncertainty**, as it did at 10 kb: blur and noise assumptions move the clock over 0.9–3.6×10⁻⁵ s. An independent exposure time and noise estimate for the Maeshima-lab data would constrain it best.
+- **Stiffness bracket:** the flexible chain cannot reproduce the curve shape (RMSE 0.28), so `persistence_length` 2 is retained.
+- **Holdouts:** RPE-1 (Nagashima): the model is 0.84× the observation (log RMSE 0.28), with slope 0.48 against 0.28. That is a different cell line with a much flatter curve. The Iida HeLa exponent of 0.45 is consistent with 0.48.
+- **Statics (prediction, not fitted):** RMS distance at 1, 2, 5 and 10 kb is 41, 64, 98 and 123 nm, saturating at about 140 nm beyond 20 kb because of the domain wall.
+- **The 200 bp and 10 kb clocks disagree.** Over 0.05–0.5 s, a 10 kb block (50 beads) of the 200 bp model has a centre-of-mass MSD of 0.0023–0.0087 µm². A bead of the Fbn2-fitted 10 kb model, simulated from its equilibrated replicas, has 0.0002–0.0010 µm² (`clock-200bp/clock-consistency.json`). That is 8–11× lower. Its implied bead friction is about 30× higher than a Rouse coarse-graining of the nucleosome model would give. The 10 kb model is therefore valid only on its own fitted, minutes-scale window. Switching scales needs a coarse model refitted to both the short-lag block motion of this reference and the Fbn2 curves. The new attraction term is a candidate for the long-time slowing. See [MULTISCALE_DESIGN.md](MULTISCALE_DESIGN.md).
+- **Timestep:** From an equilibrated state, dt 0.001 (one replica, 10,000 units) against the dt 0.002 production record (4 replicas). Single-bead MSD at lags of 5, 20, 100, 500 and 2,000 units differs by −0.6%, −0.6%, −1.6%, −4.1% and −1.4%, and mean-square bond length by +0.2%. That is consistent with replica noise, but only one dt 0.001 replica finished. The other dt-check runs died on the same device-wide `CUDA_ERROR_ILLEGAL_ADDRESS` when sibling processes on the GPU were stopped (`clock-200bp/dtcheck-report.json`). The fitted lags (3,700–37,000 units) were not checked directly at dt 0.001.
+
+**New optional mechanism.** `chromatin.self_attraction` `{strength, range}` is a uniform nucleosome–nucleosome well, implemented in both engines. Reference-platform forces and energies are exact to 1e-12, and the CUDA force error is about 1e-6 relative. It is absent by default, so earlier trajectories are unchanged. It was **not** fitted: constraining it needs distance-vs-separation data (for example Bintu 2018 traces). The text of the tracing papers gives no such numbers, and downloading the data needs the user's approval.
+
+**Studies moved to the 200 bp clock.** `cohesin_extrusion` now runs on 4,000 beads of 200 bp (800 kb) with rates set from 0.5 kb/s and 22 min through `NUCLEOSOME_CLOCK`. The step rate per leg is 50× larger per second, in beads, than at 10 kb. Rerun (standard, 8 replicas × 1,000 residences, 2026-11-26): **5 of 5 pass**. Speed 0.49994 kb/s and residence 22.0 min are input-matched. There were no barrier violations. Processivity is reported as not testable at this size, because the expected 660 kb loop is close to the chain length. `protein_diffusion` now uses 200 bp labelling and the 200 bp conversion: **6 of 6 pass**, unchanged. One reduced diffusion unit is about 12.5 µm²/s, so free TFs at 1–10 µm²/s correspond to 0.08–0.8 reduced, unlike on the 10 kb clock. Both were collected into the software paper.
+
+**Not feasible at 200 bp.** `tf_binding` (Sox2) needs minutes of real time per run: 3.5 s free intervals, 13 s dwells, about 100 trials. That is about 10⁹–10¹⁰ steps with proteins on the host engine. It stays on the 10 kb clock. Hours of biological time need coarse beads with an explicit nucleosome lattice ([design sketch](MULTISCALE_DESIGN.md), the user's proposal).
+
+**Checks run.** Python suite: 290 passed, 1 skipped, including the new `tests/test_self_attraction.py` (4) and a Reference-platform native parity test for the attraction. `chromatin_studio.validation --platform numpy`: 27 of 27. Node interface tests were not run (Node.js is not installed); no browser file changed. The software paper sections (02, 03, 05, 11, summary), data and figure `cal-200bp` were updated. The PDF was **not rebuilt**, because pandoc and Playwright are not installed on this machine.
+
+**Next concrete step.** Refit the 1 kb or 10 kb coarse model against this reference (block MSD and statics) and Fbn2 together, then implement the sub-bead lattice.
+
 ## Small presets at one nucleosome unit per bead (2026-11-25)
 
 The user asked for one nucleosome per bead in every model that can carry it.

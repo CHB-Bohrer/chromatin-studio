@@ -28,6 +28,6 @@ The two legs are connected by a spring (`spring_k`) that pulls the two loop anch
 
 ## Does it work?
 
-![**Cohesin follows its configured rates.** Each point is the engine's value divided by the closed-form expectation (1 = exact); grey boxes show the accepted window. The two physical-unit rows are input-matched: the rates were set from measured values (0.5 kb/s, 22 min), so they confirm the unit conversion only. Study `cohesin_extrusion`, rerun for this document (8 replicas × 1,500 residences on 2,000 beads of 10 kb).](figures/val-cohesin.svg){#fig:cohesin width=88%}
+![**Cohesin follows its configured rates.** Each point is the engine's value divided by the closed-form expectation (1 = exact); grey boxes show the accepted window. The two physical-unit rows are input-matched: the rates were set from measured values (0.5 kb/s, 22 min), so they confirm the unit conversion only. Study `cohesin_extrusion`, rerun on 2026-11-26 at one nucleosome per bead (8 replicas × 1,000 residences on 4,000 beads of 200 bp), with rates converted through the provisional 200 bp clock (Section 11). Loop size at unloading is not tested at this resolution: the expected 660 kb loop is close to the 800 kb chain, so most residences reach a chain end.](figures/val-cohesin.svg){#fig:cohesin width=88%}
 
 The loop at unloading is slightly smaller than predicted (65.3 against 67 beads) because residences that hit the chain ends are excluded; the check allows for this. In 8 replicas no leg ever crossed a blocking barrier.

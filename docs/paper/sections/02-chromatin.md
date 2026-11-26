@@ -1,7 +1,7 @@
 <!--
 Section: Chromatin as a polymer, and how particles move
 Update when: any force term, the integrator, or the confinement changes.
-Code: chromatin_studio/engine.py (_mechanics, _brownian_move, integration_substeps, local_persistence),
+Code: chromatin_studio/engine.py (_mechanics, _brownian_move, integration_substeps, local_persistence, _self_attraction_force),
       chromatin_studio/chromatin_contacts.py, chromatin_studio/neighbors.py.
 Sources: README.md "Dynamics and reaction semantics", "Protein preferences and chromatin attraction".
 -->
@@ -39,6 +39,12 @@ where $\sigma$ is the sum of the two radii. Because the energy is finite at $r =
 You can add rules of the form "beads with mark A attract beads with mark B". Each rule is a smooth well of depth $\epsilon$ and range $R$:
 $$U_\text{attr}(r) = -\epsilon \left(1 - \frac{r^2}{R^2}\right)^2 \quad (r < R).$$
 Pairs closer than a minimum distance along the chain (default 3 beads) are skipped so that the rule acts between distant parts of the chain. If several rules apply to one pair, only the deepest well counts; wells do not add up. Because marks change during a run, the energy landscape changes too. This is a deliberate, non-equilibrium coupling and not a claim that a mark is itself a force.
+
+## Uniform nucleosome attraction (optional)
+
+Real chromatin compacts partly because nucleosomes stick to each other. The optional setting `self_attraction` adds the same weak well between every pair of non-neighbouring chromatin beads, regardless of marks:
+$$U_\text{self}(r) = -\epsilon \,\big(1-u^2\big)^2, \qquad u = \min\!\Big(\max\!\Big(\tfrac{r-b}{r_c-b},0\Big),1\Big),$$
+with depth $\epsilon$ (`strength`) and cutoff $r_c$ (`range` times the bond length $b$). The well is flat at $-\epsilon$ when beads touch and fades smoothly to zero at $r_c$. It is off by default, runs on the GPU backend too (forces agree with the CPU engine to $10^{-12}$), and has **not yet been fitted**. Fitting it needs measured distances versus genomic separation (Section 11).
 
 ## Confinement
 

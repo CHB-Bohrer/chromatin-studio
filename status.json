@@ -4,7 +4,7 @@
   "tagline": "A visual builder and simulator for chromatin, reacting proteins, histone marks, cohesin and transcription.",
   "kind": "Research software",
   "stage": "Research prototype",
-  "as_of": "2026-11-24",
+  "as_of": "2026-11-26",
   "repo": "CHB-Bohrer/chromatin-studio",
   "links": [
     {
@@ -141,7 +141,7 @@
           {
             "name": "2. Baseline physical calibration",
             "state": "partial",
-            "note": "Done: MSD import, analysis and fitting tools, and processing of public Fbn2 reference data. Not done: equilibrated baseline runs, a defensible spatial mapping, an accepted experimental clock and held-out agreement."
+            "note": "Two provisional clocks, neither accepted yet. At 10 kb per bead, a fit to Fbn2 locus tracking gives about 47 nm and 0.2 s per unit, but the held-out acquisition disagrees. At one nucleosome per bead (200 bp), a geometric length plus a fit to live-cell nucleosome motion gives about 13 nm and 13 microseconds per unit. Its main uncertainty is the camera model. The two clocks disagree by about 10x, so a coarse model calibrated against the nucleosome-scale one is the next step."
           },
           {
             "name": "3. Calibrate the biological mechanisms",
