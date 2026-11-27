@@ -54,6 +54,10 @@ class Simulation:
         self.n_chromatin = int(config["chromatin"]["beads"])
         self.chrom = config["chromatin"]
         self.bond_length = float(self.chrom["bond_length"])
+        # Excluded-volume size of a chromatin bead. Defaults to the bond rest
+        # length (neighbours just touch); ``bead_diameter`` decouples the two,
+        # e.g. an 11 nm nucleosome core on a 15-20 nm centre spacing.
+        self.bead_radius = float(self.chrom.get("bead_diameter", self.bond_length)) / 2
         self.engine = backend
         self.dynamics = dynamics
         self.time = 0.0
@@ -169,11 +173,11 @@ class Simulation:
 
     def _initialize_particles(self):
         positions = [np.zeros(3)]
-        radii = [self.bond_length / 2] * self.n_chromatin
+        radii = [self.bead_radius] * self.n_chromatin
         diffusion = [float(self.chrom.get("diffusion", 0.1))] * self.n_chromatin
-        max_radius = max([self.bond_length / 2] + [float(p.get("radius", 0.3)) for p in self.species.values()])
+        max_radius = max([self.bead_radius] + [float(p.get("radius", 0.3)) for p in self.species.values()])
         growing = GrowingNeighbors(cell_size=1.3 * max_radius, max_radius=max_radius)
-        growing.add(0, positions[0], self.bond_length / 2)
+        growing.add(0, positions[0], self.bead_radius)
         tangent = self._random_direction()
         persistence = float(self.chrom.get("persistence_length", 0.0))
         keep = math.exp(-self.bond_length / persistence) if persistence > 0 else 0.0
@@ -190,7 +194,7 @@ class Simulation:
                     direction += 0.5 * self._random_direction()
                     direction /= np.linalg.norm(direction)
                     point = positions[-1] + self.bond_length * direction
-                if growing.is_clear(point, self.bond_length / 2):
+                if growing.is_clear(point, self.bead_radius):
                     candidate = point
                     tangent = direction
                     break
@@ -206,7 +210,7 @@ class Simulation:
                 del positions[trim:]
                 tangent = self._random_direction()
                 continue
-            growing.add(len(positions), candidate, self.bond_length / 2)
+            growing.add(len(positions), candidate, self.bead_radius)
             positions.append(candidate)
         self.protein_particles = []
         self.molecules = []
@@ -263,8 +267,8 @@ class Simulation:
         well = self.chrom.get("self_attraction") or {}
         self.self_attraction = None
         if float(well.get("strength", 0)) > 0:
-            self.self_attraction = {"eps": float(well["strength"]), "sigma": self.bond_length,
-                                    "cutoff": float(well.get("range", 1.5)) * self.bond_length}
+            self.self_attraction = {"eps": float(well["strength"]), "sigma": 2 * self.bead_radius,
+                                    "cutoff": float(well.get("range", 1.5)) * 2 * self.bead_radius}
         self.initialization_backtracks = backtracks
         self._body_affinities = []
         for body in self.bodies:

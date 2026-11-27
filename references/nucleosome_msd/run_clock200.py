@@ -29,7 +29,10 @@ p.add_argument("--output", type=Path, required=True)
 p.add_argument("--replica", type=int, required=True)
 p.add_argument("--beads", type=int, default=2000)
 p.add_argument("--radius", type=float, default=10.2)
-p.add_argument("--persistence", type=float, default=2.0)
+p.add_argument("--persistence", type=float, default=2.0, help="reduced length units")
+p.add_argument("--bond-length", type=float, default=0.85, help="rest bond length (centre spacing)")
+p.add_argument("--bead-diameter", type=float, default=0.85, help="excluded-volume diameter (11 nm core)")
+p.add_argument("--bond-k", type=float, default=45.0)
 p.add_argument("--attraction", type=float, default=0.0)
 p.add_argument("--attraction-range", type=float, default=1.5)
 p.add_argument("--dt", type=float, default=0.002)
@@ -42,8 +45,10 @@ p.add_argument("--seed", type=int, default=20261125)
 p.add_argument("--start", type=Path, help="start from these positions (.npy), e.g. a finished replica")
 a = p.parse_args()
 
-chromatin = dict(bp_per_bead=200, representation="nucleosome_unit", bond_length=0.85, bond_k=45.0,
+chromatin = dict(bp_per_bead=200, representation="nucleosome_unit", bond_length=a.bond_length, bond_k=a.bond_k,
                  diffusion=0.08, persistence_length=a.persistence, repulsion=8.0)
+if a.bead_diameter != a.bond_length:
+    chromatin["bead_diameter"] = a.bead_diameter
 if a.attraction > 0:
     chromatin["self_attraction"] = {"strength": a.attraction, "range": a.attraction_range}
 config = validated(bare_config(a.beads, seed=a.seed + a.replica, dt=a.dt, radius=a.radius,
