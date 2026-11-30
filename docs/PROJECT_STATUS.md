@@ -1,10 +1,29 @@
 # Chromatin Studio project status
 
-Last reviewed: **2026-11-24**. Application: **0.10.0**. Configuration format: **0.1**.
+Last reviewed: **2026-11-30**. Application: **0.10.0**. Configuration format: **0.1**.
 
 The application is a functioning local research prototype with a visual model builder, coupled simulation, live inspection, tests and an editable tutorial. The latest completed feature work is live 1D protein binding, nucleosome accessibility and chromatin remodeling. The current development task is preparing the project for sharing and making its state understandable to future contributors.
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
+
+## Jusuf 2026 parameters at 1 kb and a 1 kb versus 200 bp comparison (2026-11-30)
+
+**Why.** The owner asked whether the main simulations should use the polymer parameters of Jusuf et al. (2026) at 1 kb per bead, and whether that tells us if the 200 bp (one nucleosome per bead) approach is a good one.
+
+**What changed.**
+
+- Preset `jusuf2026_1kb` and `schema.jusuf2026_config(start, end, bp_per_bead, mechanics)`: one 2 Mb unit of the Jusuf model (1 kb beads, bond/angle/soft-core forces, 14 CTCF sites with capture probabilities, 11 sticky E-P elements at 3 kT, 8 extruders per 2 Mb with 300 kb processivity). Every value is from the authors' code (`ahansenlab/AbsQuant_analysis_code`); the mapping, unit conversions and what was not transferred are in [JUSUF2026.md](JUSUF2026.md). The default model is unchanged: this preset is offered alongside the 200 bp presets, not instead of them, until the comparison is in.
+- Engine and schema: optional `barriers[].stall_probability` (0–1, default 1). Below 1 a leg draws once on reaching the barrier and a captured leg stays until unloading, as in the source translocator. At 1 no random number is drawn, so existing models replay exactly (all engine tests pass unchanged). Tests: `tests/test_engine.py` (stall probability), `tests/test_schema.py` (preset transcription, range check).
+- Component study `resolution_jusuf2026` (one new file).
+
+**Evidence (cloud CPU, this session).**
+
+- 1D lattice, three tandem units, 600 extruder lifetimes: CTCF looping probabilities match the source model's simulated ground truth to 0.004 (mean absolute difference over 13 pairs) at 1 kb, and 200 bp matches 1 kb to 0.004. Source-model reproduction, not experiment.
+- 3D: smoke scale only (not evidence). CPU cost on the 200 kb window: the 200 bp model takes about 6.6 times the 1 kb model per extruder lifetime. The standard 3D run (window 700–900 kb, 3 replicas × 4 cases, 4 extruder lifetimes each) was started on the cloud machine; its result is not in yet.
+
+**Not done.** No physical clock for the 1 kb model; the source's own nm and seconds calibration (Supplementary Methods) was not read. The 3D comparison result and a decision on the default resolution are pending.
+
+**Next concrete step.** Analyze the standard `resolution_jusuf2026` run, then decide with the owner whether 1 kb Jusuf mechanics become the default for large models.
 
 ## Project housekeeping (2026-11-27)
 
@@ -28,7 +47,7 @@ The user selected individual nascent transcripts and diffusing released RNA as t
 | Regulatory elements | Enhancer/promoter regions, TF preferences, explicit coactivator recruitment and configured contact-dependent rate gains | Mechanisms and parameters are hypotheses. No DNA sequence search or universally fitted enhancer model. |
 | Transcription | Stochastic promoter switching and initiation; optional individual polymerases, elongation, pausing, RNA release/processing/decay | Rates are frozen within each reaction interval. No polymerase traffic/exclusion, finite polymerase pool or RNA-chain forces. |
 | Chromatin feedback | Occupancy and engaged transcription can alter local persistence; polymerases can affect occupancy | These are configurable phenomenological couplings. |
-| Cohesin | Stochastic loop extrusion with directional barriers, collisions and unloading/reloading | No independently parameterized loading rate or completed published contact-map reproduction. |
+| Cohesin | Stochastic loop extrusion with directional barriers (optionally leaky, with a capture probability), collisions and unloading/reloading; reproduces the Jusuf 2026 model's CTCF looping probabilities in 1D | No independently parameterized loading rate or completed published contact-map reproduction. |
 | Nuclear environments | Separately configurable speckle and nucleolar spatial affinity fields and transcription responses | Fixed imposed fields; no nucleolar subphases, rRNA biogenesis or self-assembled organelles. |
 | Inspection | 3D view, live 1D binding/occupancy, full genomic tracks, interaction context, regulatory rate decomposition and individual RNA views | Read-only snapshots; free proteins retain 3D positions instead of invented genomic positions. |
 | Studies | Independent control/ablation runs and reference calculations | Quantitative manuscript conclusions and full spatial matched-allele comparisons remain unfinished. |

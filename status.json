@@ -4,7 +4,7 @@
   "tagline": "A visual builder and simulator for chromatin, reacting proteins, histone marks, cohesin and transcription.",
   "kind": "Research software",
   "stage": "Research prototype",
-  "as_of": "2026-11-25",
+  "as_of": "2026-11-30",
   "repo": "CHB-Bohrer/chromatin-studio",
   "links": [
     {
@@ -90,7 +90,7 @@
           {
             "name": "Cohesin loop extrusion",
             "state": "built",
-            "note": "Directional barriers, collisions, unloading and reloading. The loading rate is not independently parameterized and no published contact map has been reproduced yet."
+            "note": "Directional barriers, optionally leaky with a capture probability, collisions, unloading and reloading. The 1D rules reproduce the looping probabilities of a published 1 kb extrusion model (Jusuf et al. 2026); the loading rate is not independently parameterized and no measured contact map has been reproduced yet."
           },
           {
             "name": "Speckles and nucleolus",

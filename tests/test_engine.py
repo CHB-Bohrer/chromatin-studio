@@ -241,6 +241,40 @@ class ReactionTests(unittest.TestCase):
         self.assertLess(s.cohesin[0][1], s.cohesin[1][0])
         self.assertEqual(len(set(sum(s.cohesin, []))), 4)
 
+    def test_barrier_stall_probability_draws_once_per_arrival(self):
+        c = small_config()
+        c["cohesin"] = {"enabled": True, "count": 0, "step_rate": 1e3, "off_rate": 0, "spring_k": 1}
+        c["chromatin"]["barriers"] = [{"bead": 1, "direction": "left", "stall_probability": 0.0},
+                                      {"bead": 6, "direction": "right", "stall_probability": 1.0}]
+        s = Simulation(c)
+        s.cohesin = [[2, 3]]
+        state = s.rng.bit_generator.state
+        s._advance_cohesin(1)
+        self.assertEqual(s.cohesin, [[0, 6]])          # p=0 passes, p=1 holds
+        # Neither extreme draws from the model stream beyond the Poisson moves.
+        reference = Simulation(c)
+        reference.rng.bit_generator.state = state
+        reference.cohesin = [[2, 3]]
+        reference.barrier_stall = {}
+        reference.barriers = {6: {"right"}}
+        reference._advance_cohesin(1)
+        self.assertEqual(s.rng.bit_generator.state, reference.rng.bit_generator.state)
+        # An intermediate probability is drawn once and then held while the leg stays.
+        c["chromatin"]["barriers"] = [{"bead": 1, "direction": "left", "stall_probability": 0.5}]
+        held = passed = 0
+        for seed in range(60):
+            c["seed"] = seed
+            s = Simulation(c)
+            s.cohesin = [[1, 2]]
+            s.cohesin_config = dict(s.cohesin_config, step_rate=0.0)
+            pair = s.cohesin[0]
+            first = s._leg_stalls(pair, 0, 1, "left")
+            self.assertEqual(all(s._leg_stalls(pair, 0, 1, "left") == first for _ in range(5)), True)
+            held += first
+            passed += not first
+        self.assertGreater(held, 10)
+        self.assertGreater(passed, 10)
+
     def test_mark_gates_and_locus_bound_activation(self):
         c = small_config()
         c["marks"] = [{"id": m, "decay_rate": 0, "spread_rate": 0, "contact_radius": 1} for m in ("active", "silent")]
