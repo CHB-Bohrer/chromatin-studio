@@ -12,6 +12,12 @@ Every number below was read from the authors' simulation code, [ahansenlab/AbsQu
 - 70,000 monomers at 1 kb: **35 tandem copies of one 2,000-monomer (2 Mb) unit** with the same features. The source analysis maps the unit to mm39 chr1:34.0–36.0 Mb.
 - Three runs: with extrusion and E-P attraction (main), with extrusion and no attraction (background for E-P), and neither (used for their length and time calibration).
 
+## A baseline, not the full model
+
+The Jusuf parameters define the **polymer and loop-extrusion baseline** only. In their model, enhancer–promoter contacts come from a generic 3 kT attraction between fixed "sticky" monomers. Transcription-factor-mediated interactions and transcription activation are not modeled explicitly there.
+
+Chromatin Studio goes beyond that baseline. Transcription factors and coactivators are explicit diffusing proteins with finite valence and reversible chromatin binding, and enhancer/promoter regions recruit them. Contact-dependent regulation, promoter switching, initiation, elongation and RNA are simulated. Marks and nucleosome occupancy can gate binding. In the preset, the `EP` mark and its pair well stand in for the source's sticky elements so that the baseline can be reproduced and compared. In models that include TF/coactivator recruitment, explicit bridging can replace or supplement that well. The Jusuf values are not evidence for any of those additional mechanisms. Each one needs its own parameters and checks (see [COMPONENT_STUDIES.md](COMPONENT_STUDIES.md)).
+
 ## Parameter mapping
 
 | Quantity | Source (polychrom) | This engine | Notes |
