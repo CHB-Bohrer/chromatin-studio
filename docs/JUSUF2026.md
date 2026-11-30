@@ -4,7 +4,7 @@ Preset `jusuf2026_1kb` ("Jusuf 2026 polymer · 2 Mb at 1 kb") puts the loop-extr
 
 **Source.** J. M. Jusuf, J. H. Yang, J. Toppen, S. Grosse-Holz, M. Gabriele, P. Mach, I. M. Flyamer, C. Zechner, L. Giorgetti, L. A. Mirny, A. S. Hansen. *Genome-wide absolute quantification of chromatin looping.* Nat. Struct. Mol. Biol. (2026), [doi:10.1038/s41594-026-01819-2](https://doi.org/10.1038/s41594-026-01819-2); preprint [bioRxiv 2025.01.13.632736](https://www.biorxiv.org/content/10.1101/2025.01.13.632736v1).
 
-Every number below was read from the authors' simulation code, [ahansenlab/AbsQuant_analysis_code](https://github.com/ahansenlab/AbsQuant_analysis_code) (MIT licence), `scripts/polysim/3D_polysim_with_loopextr_with_EP_3kBT.py` and `DSB_smcTranslocator_v2.pyx`, and their ground-truth tables in `references/hansen/source-tables/` (Zenodo 14600051, CC-BY-4.0). The paper's Supplementary Methods PDF, which states the physical length and time calibration, was not read for this transcription (it could not be fetched from this environment). So no nanometre or second value from it is used here.
+Every number below was read from the authors' simulation code, [ahansenlab/AbsQuant_analysis_code](https://github.com/ahansenlab/AbsQuant_analysis_code) (MIT licence), `scripts/polysim/3D_polysim_with_loopextr_with_EP_3kBT.py` and `DSB_smcTranslocator_v2.pyx`, and their ground-truth tables in `references/hansen/source-tables/` (Zenodo 14600051, CC-BY-4.0). The physical calibration below is from the paper's Supplementary Information (section "3D polymer simulations", read on 2026-11-30 in the journal's PDF viewer), which also confirms the code's force, layout and extrusion values.
 
 ## Source model in brief
 
@@ -32,11 +32,31 @@ Chromatin Studio goes beyond that baseline. Transcription factors and coactivato
 | CTCF sites | left anchors (stall left-moving legs): 200 (0.9), 330 (0.3), 724 (0.95), 1425 (0.4), 1433 (0.3), 1604 (0.4); right anchors (stall right-moving legs): 574 (0.6), 694 (0.8), 866 (0.95), 1241 (0.1), 1390 (0.6), 1580 (0.6), 1752 (0.8), 1800 (0.1) | `barriers` with `direction` left/right and the new optional `stall_probability` | Capture probabilities are the source values. One draw when a leg reaches the site; a captured leg stays until the extruder unloads (source translocator rule). |
 | Extruders | two-sided, processivity 300 kb, separation 240 kb, no long-lived fraction | `cohesin.count` 8 per 2 Mb, `step_rate`/`off_rate` = 150 (each leg moves 150 kb on average) | Count and processivity are per genomic length, so they transfer exactly. |
 | Extruder bond | rest 0.5, wiggle 0.2 (k = 50) | `spring_k` 20, rest = bond length 1.0 | This engine caps `spring_k` at 20 and fixes the rest length. |
-| Extrusion speed and lifetime | leg moves 1 monomer per 4 × 9,441 polymer steps; code comment: "resulting in 125bp/s extruding speed (one motor)" | `step_rate` 0.02 per reduced time (preset) | **Not transferred.** The source time unit is a count of variable-length integrator steps, and the comment's seconds come from their calibration. If 125 bp/s is per leg, the implied lifetime is 150 kb / 0.125 kb/s = 20 min, consistent with the ~20 min CTCF-loop lifetime the paper cites. This engine has no fitted 1 kb clock, so the preset picks a reduced speed (one leg step per 50 time units, about 4 bead diffusion times) and keeps processivity exact. |
-| CTCF lifetime boost | `ctcf_boost_factors` 4, but `boundary_coordinates = []` | not used | Inactive in the source run, so nothing to transfer. |
+| Extrusion speed and lifetime | leg moves 1 monomer per 4 × 9,441 polymer steps. Supplementary Information: 550 bp/s per motor subunit after calibration (the code comment's "125bp/s" is an older value) | `step_rate` 0.02 per reduced time (preset) | **Not yet transferred** (needs this engine's 1 kb clock; see below). 37,764 steps × 48 µs = 1.81 s per kb, i.e. 550 bp/s per leg. Unloading after 150 kb per leg gives a mean residence of 150 / 0.55 = 273 s (4.5 min) away from CTCF. |
+| CTCF lifetime boost | Supplementary Information: "b = 4" fold longer cohesin lifetime when stalled at CTCF. Released code: `ctcf_boost_factors` 4, but `boundary_coordinates = []`, so the boost is never applied | not used | The text and the released script disagree. The 1D lattice here reproduces their published looping probabilities without the boost (0.004), which suggests the published numbers came from the script as released. |
 | Loading | uniform, never at sites with capture probability > 0.9 | uniform on free adjacent pairs | Minor difference at two sites (724, 866). |
 | Time step | variable (Langevin) | `dt` 0.004, overdamped, `diffusion` 0.08 | One sub-step per step at these forces. |
 | Contact radius for maps and loops | 3 monomers (also 2 and 5 in their supplementary table) | used by the study | |
+
+## Their physical calibration (Supplementary Information)
+
+They ran the chain with neither extrusion nor E-P attraction, computed the MSD of the vector between two monomers 515 apart, and fitted it to the Fbn2 loop anchors in ΔRAD21 cells (Gabriele et al. 2022; Extended Data Fig. 10d):
+
+- **Length:** matching 2⟨R²⟩ gives a monomer size of about **21 nm** (1 kb per monomer).
+- **Time:** minimizing the MSD error gives an integration step of about **48 µs**. One saved block (2,360 steps) is about 0.11 s, and the whole run about 30 h of biological time.
+- **Extrusion:** with the 1D parameters, about **550 bp/s per motor subunit**.
+
+**Why their clock does not carry over directly.** Their 48 µs is per step of polychrom's variable-step Langevin integrator, with their mass and friction. This engine's reduced time unit is a different integrator unit, so the seconds have to be refitted the same way: bare `jusuf2026_1kb` polymer, 515-bead pair MSD against `fbn2-rad21-2h-fit-corrected` in `references/hansen`. That fit has two built-in checks. The fitted monomer size should come out near their 21 nm, because the chain's forces and density are the same. With the fitted clock, cohesin rates set to 550 bp/s and 273 s should then reproduce their 1D behaviour in seconds. After that, the extrusion model can be compared with Fbn2 looping (about 3–6.5% looped, 10–30 min loops; Gabriele 2022) as a prediction.
+
+**Compared with the 200 bp model** (clock scan on the owner's PC, 12.9 nm and 13.4 µs per unit, `needs_review`; fitted to single-nucleosome MSD in HeLa, Shinkai 2016):
+
+| Genomic separation | Jusuf 1 kb model | 200 bp model (scan baseline) |
+| --- | --- | --- |
+| 1 kb | 21 nm (one bond, by construction) | 41 nm |
+| 5 kb | about 47 nm (ideal-chain estimate, 21 nm × √5) | 98 nm |
+| 10 kb | about 66 nm (21 nm × √10) | 123 nm |
+
+At kb scales the two calibrations differ by about 2× in spatial size. The 1 kb values above are estimates from the bond length, not measured from a simulation. The 1 kb fit will give measured values. The fitted 1 kb clock will also let the 1 kb model predict single-locus MSD at 0.05–0.5 s for comparison with the Shinkai data the 200 bp clock was fitted to. That is the direct cross-check between the two resolutions.
 
 ## What the comparison study does
 
@@ -55,5 +75,5 @@ The cross-resolution checks measure consistency between two models. Neither is f
 ## Limits of this transcription
 
 - The preset is the source model's mechanics in this engine's integrator. It is not their simulation: overdamped Euler–Maruyama instead of variable-step Langevin, a single 2 Mb unit instead of 35 copies, a harmonic instead of linear wall, a smooth instead of flat-bottomed attraction well, and a softer extruder bond.
-- No physical clock. Times stay reduced; the 1 kb clock still has to be fitted (as for 200 bp in the clock scan), for example to the Fbn2 RAD21-depleted MSD as the source did.
-- Their calibrated nm and seconds per unit (Supplementary Methods, Extended Data Fig. 10d) are not used and not reproduced here.
+- No physical clock in this engine yet. Their calibration (21 nm, 48 µs per polychrom step, 550 bp/s) is recorded above but applies to their integrator. This engine's 1 kb clock must be refitted to the same Fbn2 data.
+- Implied cohesin residence away from CTCF is 4.5 min, shorter than the ~22 min measured for cohesin overall (Hansen et al. 2017). Their paper describes a 4× longer residence at CTCF, but the released code does not apply it.
