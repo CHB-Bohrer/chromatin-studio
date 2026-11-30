@@ -6,6 +6,27 @@ The application is a functioning local research prototype with a visual model bu
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
 
+## Documentation and tutorial: the 1 kb Jusuf baseline (2026-11-30)
+
+**Why.** The owner asked for the tutorial and documentation to cover everything discussed about the Jusuf et al. (2026) parameters.
+
+**What changed (documentation and tutorial only; no engine, schema or study code).**
+
+- README: a section "Three resolutions" (200 bp default, 1 kb Jusuf baseline, 10 kb landscapes), the baseline-versus-beyond distinction, the source calibration and the open residence-time point.
+- Paper: Section 1 (presets and resolutions), Section 11 (the source calibration and the 1 kb clock refit), Section 13 (roadmap). PDF rebuilt.
+- Learn view: the Nuclear architecture topic has a fourth card, "Polymer baseline", on what the Jusuf preset takes from the source and what this project adds.
+- Tutorial: see the tutorial entry below for the new chapter and its render status.
+
+**Positions recorded, as the owner stated them.**
+
+- The Jusuf parameters are the polymer and loop-extrusion baseline only. This project goes beyond them with explicit TFs, coactivators, recruitment at enhancers and promoters, and transcription; more species and mechanisms are to come, and phase separation is a goal.
+- The default model stays at 200 bp (one nucleosome per bead) until the 3D 1 kb versus 200 bp comparison is in. The 20 Mb presets stay at 10 kb.
+- Cohesin residence: the source settings imply about 4.5 min away from CTCF against about 22 min measured for cohesin overall (Hansen et al. 2017). The owner expects real variation in residence time; this is an open point to review once the running fits finish, not a verdict on either value.
+
+**In progress elsewhere (no results here).** The Fbn2 fit of the 1 kb preset (this engine's 1 kb clock) and the standard 3D `resolution_jusuf2026` run.
+
+**Next concrete step.** When those two runs finish, review them with the owner (residence time included), then decide the default resolution and which mechanisms to add next.
+
 ## Jusuf 2026 parameters at 1 kb and a 1 kb versus 200 bp comparison (2026-11-30)
 
 **Why.** The owner asked whether the main simulations should use the polymer parameters of Jusuf et al. (2026) at 1 kb per bead, and whether that tells us if the 200 bp (one nucleosome per bead) approach is a good one.
@@ -21,7 +42,7 @@ The production presets remain in **reduced units**. No accepted empirical length
 - 1D lattice, three tandem units, 600 extruder lifetimes: CTCF looping probabilities match the source model's simulated ground truth to 0.004 (mean absolute difference over 13 pairs) at 1 kb, and 200 bp matches 1 kb to 0.004. Source-model reproduction, not experiment.
 - 3D: smoke scale only (not evidence). CPU cost on the 200 kb window: the 200 bp model takes about 6.6 times the 1 kb model per extruder lifetime. The standard 3D run (window 700–900 kb, 3 replicas × 4 cases, 4 extruder lifetimes each) was started on the cloud machine; its result is not in yet.
 
-**Not done.** No physical clock for the 1 kb model; the source's own nm and seconds calibration (Supplementary Methods) was not read. The 3D comparison result and a decision on the default resolution are pending.
+**Not done.** No physical clock in this engine for the 1 kb model. The source's own calibration (21 nm per monomer, 48 µs per step, 550 bp/s per cohesin leg) was read from the Supplementary Information later the same day and is recorded in [JUSUF2026.md](JUSUF2026.md); it applies to their integrator, so the 1 kb clock must be refitted to the same Fbn2 data. The 3D comparison result and a decision on the default resolution are pending.
 
 **Next concrete step.** Analyze the standard `resolution_jusuf2026` run, then decide with the owner whether 1 kb Jusuf mechanics become the default for large models.
 

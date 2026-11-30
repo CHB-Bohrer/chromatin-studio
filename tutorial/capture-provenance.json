@@ -43,7 +43,7 @@
   },
   "session_preservation": "Ports 8765 and 8766 were already stopped before this update. Existing saved run files were preserved; 8766 now hosts the new 25.6 kb example. Temporary recording instance 8767 is shut down after capture.",
   "calibration": "No accepted physical mapping attached. All simulation rates and times are reduced units; no experimental fit claimed.",
-  "narration": "Local Kokoro af_heart; approximately 155 words per minute, 1× default, no acceleration or truncation.",
+  "narration": "Local Kokoro af_heart; approximately 155 words per minute, 1\u00d7 default, no acceleration or truncation.",
   "captures": [
     {
       "file": "captures/01-overview.png",
@@ -338,6 +338,24 @@
       "sha256": "41f88f82096796232728cd4f5a106caf14aa2e5a41daddfde07f7044dd0738cc",
       "recording_version": "0.10.0",
       "recording": "full_update_capture"
+    },
+    {
+      "file": "captures/21-jusuf-preset.png",
+      "sha256": "0466220b0aac4ff674cd4a0d0fd4abe34517efb1a468364f0b8967cc6a3c2197",
+      "recording_version": "0.10.0",
+      "recording": "jusuf2026_1kb_capture"
+    },
+    {
+      "file": "captures/21-jusuf-cohesin.png",
+      "sha256": "536a4e49ea6947c859856b40d1857340d662e475ada708043882e25ac770becf",
+      "recording_version": "0.10.0",
+      "recording": "jusuf2026_1kb_capture"
+    },
+    {
+      "file": "captures/21-jusuf-learn.png",
+      "sha256": "2d09d7c411ac7bccbbe789b540551441d3d4ac8e1e6be5efc6983948cce34d06",
+      "recording_version": "0.10.0",
+      "recording": "jusuf2026_1kb_capture"
     }
   ],
   "source_records": [
@@ -387,7 +405,7 @@
     1687,
     949
   ],
-  "capture_size_note": "Native browser viewport was reported as 1707 × 960; saved browser screenshots are 1687 × 949. Focus rectangles are validated against the saved PNG dimensions.",
+  "capture_size_note": "Native browser viewport was reported as 1707 \u00d7 960; saved browser screenshots are 1687 \u00d7 949. Focus rectangles are validated against the saved PNG dimensions.",
   "nucleus_tethers_capture": {
     "date": "2026-11-09",
     "port": 8766,
@@ -515,5 +533,17 @@
       "8774": "phase_separation preset with 1,000 scaffolds; positions at 300,000 steps from the native engine (OpenMM CPU platform, seed 42) loaded for display only. Log: recording-phase-run-1000.json."
     },
     "loaded_state_note": "Loaded states change no pixels or measurements; the workbench computes every displayed value from the loaded coordinates. The narration says the states were advanced elsewhere and opened for display."
+  },
+  "jusuf2026_1kb_capture": {
+    "date": "2026-11-30",
+    "port": 8791,
+    "preset": "jusuf2026_1kb",
+    "model": "schema.preset_config('jusuf2026_1kb') at this commit, loaded with run.py --config in an isolated cloud instance",
+    "engine": "Brownian reference (NumPy)",
+    "step": 2300,
+    "time_reduced": 9.2,
+    "advance_method": "Actual UI Run/Pause in headless Chromium (Playwright), viewport 1707 x 960. No injected states.",
+    "learn_capture": "21-jusuf-learn.png is the bottom 960 px of a full-page screenshot of Learn \u2192 Nuclear architecture with the baseline note expanded; the page is too short to scroll it into a single viewport.",
+    "scope": "Owner's PC instances and runs were not touched."
   }
 }

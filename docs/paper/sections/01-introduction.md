@@ -30,7 +30,9 @@ All inputs are in **reduced units**. Energy is measured in units of thermal ener
 
 ## Size limits
 
-The default model and the four small presets (Nuclear neighborhood, Multivalent assembly, Reader–writer memory, Loop extrusion) use one coarse nucleosome unit (200 bp) per bead; the 96 kb default is 480 beads. The 20 Mb presets stay at 10 kb per bead.
+The default model and the four small presets (Nuclear neighborhood, Multivalent assembly, Reader–writer memory, Loop extrusion) use one coarse nucleosome unit (200 bp) per bead; the 96 kb default is 480 beads. The 20 Mb presets stay at 10 kb per bead. A third scale, 1 kb per bead, is used by the preset **Jusuf 2026 polymer · 2 Mb at 1 kb** (`jusuf2026_1kb`), which transcribes the polymer and loop-extrusion model of Jusuf et al. (2026): their bond, bending and soft-core forces, 14 CTCF sites with capture probabilities, 11 sticky enhancer/promoter elements and two-sided cohesin (Section 5; parameter mapping in `docs/JUSUF2026.md`).
+
+That preset is a **baseline**, not the target model. In the source, enhancer–promoter contacts come from a generic 3 $k_BT$ attraction. This software adds explicit transcription factors and coactivators, recruitment at enhancers and promoters, and transcription (Sections 3 and 7), and more species and mechanisms are planned. The 200 bp model stays the default until a 3D comparison of the two resolutions (Section 10) is complete.
 
 Model size is no longer capped. Above the sizes below, validation only warns that the CPU engine and the live view will be slow:
 
