@@ -7,25 +7,26 @@ This is the short front page. The detailed record is [docs/PROJECT_STATUS.md](do
 
 ## Where things stand
 - Working research prototype in reduced units. No accepted empirical length/time fit yet.
-- New: preset `jusuf2026_1kb` with the Jusuf et al. 2026 polymer and extrusion parameters at 1 kb per bead ([mapping](docs/JUSUF2026.md)), and leaky CTCF barriers (`stall_probability`). Its 1D extrusion reproduces the source model's CTCF looping probabilities to 0.004.
-- Component studies: `nucleosome_tf_kinetics` 26 of 28 checks pass, `tf_binding` (Sox2) 13 of 15; `hp1_mark_density` was redesigned; `fbn2_cohesin` has not run; `resolution_jusuf2026` (1 kb vs 200 bp) has its lattice result, the 3D run is in progress.
-- Software paper in `docs/paper/`, Evidence view in the app, narrated tutorial in `tutorial/`.
-- Not done: production calibration (200 bp clock scan running separately; no 1 kb clock), full-model GPU validation, a 20 Mb nucleosome-resolution run, a complete published-figure reproduction.
+- Three bead sizes: 200 bp (default, one nucleosome unit), 1 kb (`jusuf2026_1kb`, the Jusuf et al. 2026 polymer and loop-extrusion **baseline**; [mapping](docs/JUSUF2026.md)) and 10 kb (20 Mb presets). This project goes beyond the baseline with explicit TFs, coactivators, recruitment and transcription; phase separation and more species are goals.
+- The 1D extrusion reproduces the source model's CTCF looping probabilities to 0.004, at 1 kb and at 200 bp. The 3D 1 kb vs 200 bp comparison and a 1 kb clock fit (Fbn2) are running; no results yet.
+- Open point: the source settings imply ~4.5 min cohesin residence away from CTCF vs ~22 min measured overall. The owner expects real variation; review when the fits are in.
+- Component studies: `nucleosome_tf_kinetics` 26/28 checks, `tf_binding` (Sox2) 13/15; `fbn2_cohesin` not run.
+- Software paper in `docs/paper/`, Evidence view in the app, narrated tutorial (21 chapters) in `tutorial/`.
 
 ## Last session
-- 2026-11-30: Jusuf 2026 preset at 1 kb, optional barrier capture probability, study `resolution_jusuf2026`, docs/JUSUF2026.md. The 200 bp model costs about 6.6 times more CPU per extruder lifetime on the study window (smoke measurement).
+- 2026-11-30: Jusuf 2026 preset at 1 kb, leaky CTCF barriers, study `resolution_jusuf2026`, docs/JUSUF2026.md with the source calibration (21 nm, 48 µs per step, 550 bp/s).
+- 2026-11-30: README "Three resolutions" section, paper Sections 1, 11 and 13, Learn note, tutorial chapter 21 "Compare bead sizes with a published loop-extrusion baseline" (narrated on the owner's PC, rendered in the cloud). Barrier editor shows the CTCF capture probability (auto). Python tests 283 passed, Node UI tests 10/10.
 
 ## Next
-- [ask] Analyze the standard `resolution_jusuf2026` 3D run and decide whether 1 kb Jusuf mechanics become the default for large models.
-- [ask] Fit a 1 kb clock (bare `jusuf2026_1kb` polymer against the Fbn2 RAD21-depleted MSD, as the source did).
-- [auto] Read the Jusuf 2026 Supplementary Methods and record their nm and seconds per unit in docs/JUSUF2026.md.
+- [ask] Review the 3D `resolution_jusuf2026` run and the 1 kb Fbn2 clock fit with the owner (residence time included), then decide the default resolution.
+- [ask] Then add the next mechanisms beyond the baseline (owner: "then we will look into adding everything else").
 - [ask] Add one HP1α hazard near 0.8 and a Sox2 hazard near 0.235 (a few runs each) to confirm the interpolations.
 - [ask] Test a facilitated-dissociation rule for HP1α competition as a separate, optional mechanism.
 - [ask] Run `fbn2_cohesin` overnight.
-- [ask] Run the Node interface tests on a machine with Node.js.
+- [auto] Watch tutorial chapter 21 at 1× and check readability of its captions.
 
 ## Waiting on the owner
-- Where long runs should go (question in the Jusuf thread), and go-ahead for the runs above (run data lives outside the repository; see `LOCAL_DATA.md`).
+- The review above, once the two running fits finish.
 
 ## Where to look
 - [AGENTS.md](AGENTS.md): rules and scientific distinctions. [CONTRACT.md](CONTRACT.md): configuration, API and reaction semantics.

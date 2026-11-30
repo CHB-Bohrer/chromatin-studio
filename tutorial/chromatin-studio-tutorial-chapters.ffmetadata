@@ -2,100 +2,105 @@
 [CHAPTER]
 TIMEBASE=1/1000
 START=0
-END=51733
+END=53633
 title=Start with the workbench
 [CHAPTER]
 TIMEBASE=1/1000
-START=51733
-END=89433
+START=53633
+END=91333
 title=Choose a focused experiment
 [CHAPTER]
 TIMEBASE=1/1000
-START=89433
-END=159833
+START=91333
+END=161733
 title=Save your work, pick an engine, and grow a model
 [CHAPTER]
 TIMEBASE=1/1000
-START=159833
-END=198567
+START=161733
+END=200467
 title=Set the confining domain
 [CHAPTER]
 TIMEBASE=1/1000
-START=198567
-END=273000
+START=200467
+END=274900
 title=Watch binding along the chromosome
 [CHAPTER]
 TIMEBASE=1/1000
-START=273000
-END=337867
+START=274900
+END=339767
 title=Create gaps and recruit remodelers
 [CHAPTER]
 TIMEBASE=1/1000
-START=337867
-END=405200
+START=339767
+END=407100
 title=Add the whole nucleus and tethering elements
 [CHAPTER]
 TIMEBASE=1/1000
-START=405200
-END=443967
+START=407100
+END=445867
 title=Define many proteins and their roles
 [CHAPTER]
 TIMEBASE=1/1000
-START=443967
-END=487333
+START=445867
+END=489233
 title=Inspect binding in its context
 [CHAPTER]
 TIMEBASE=1/1000
-START=487333
-END=522633
+START=489233
+END=524533
 title=Connect accessibility, marks and stiffness
 [CHAPTER]
 TIMEBASE=1/1000
-START=522633
-END=559867
+START=524533
+END=561767
 title=Follow an enhancer to its target gene
 [CHAPTER]
 TIMEBASE=1/1000
-START=559867
-END=596900
+START=561767
+END=598800
 title=Watch polymerases produce individual RNA
 [CHAPTER]
 TIMEBASE=1/1000
-START=596900
-END=631800
+START=598800
+END=633700
 title=Separate loops, assemblies and nuclear bodies
 [CHAPTER]
 TIMEBASE=1/1000
-START=631800
-END=743467
+START=633700
+END=745367
 title=Grow droplets from attraction alone
 [CHAPTER]
 TIMEBASE=1/1000
-START=743467
-END=780200
+START=745367
+END=782100
 title=Give the polymer a defensible physical clock
 [CHAPTER]
 TIMEBASE=1/1000
-START=780200
-END=812967
+START=782100
+END=841967
+title=Compare bead sizes with a published loop-extrusion baseline
+[CHAPTER]
+TIMEBASE=1/1000
+START=841967
+END=874733
 title=Ask what the model actually reproduces
 [CHAPTER]
 TIMEBASE=1/1000
-START=812967
-END=852433
+START=874733
+END=914200
 title=Separate competition and shared environments
 [CHAPTER]
 TIMEBASE=1/1000
-START=852433
-END=889300
+START=914200
+END=951067
 title=Read correlations without confusing controls
 [CHAPTER]
 TIMEBASE=1/1000
-START=889300
-END=949733
+START=951067
+END=1011500
 title=Check what the component tests actually showed
 [CHAPTER]
 TIMEBASE=1/1000
-START=949733
-END=1003833
+START=1011500
+END=1065600
 title=Export a reproducible cluster experiment

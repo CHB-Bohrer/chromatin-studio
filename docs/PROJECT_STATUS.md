@@ -15,7 +15,10 @@ The production presets remain in **reduced units**. No accepted empirical length
 - README: a section "Three resolutions" (200 bp default, 1 kb Jusuf baseline, 10 kb landscapes), the baseline-versus-beyond distinction, the source calibration and the open residence-time point.
 - Paper: Section 1 (presets and resolutions), Section 11 (the source calibration and the 1 kb clock refit), Section 13 (roadmap). PDF rebuilt.
 - Learn view: the Nuclear architecture topic has a fourth card, "Polymer baseline", on what the Jusuf preset takes from the source and what this project adds.
-- Tutorial: see the tutorial entry below for the new chapter and its render status.
+- Tutorial: new chapter **21-jusuf-baseline**, "Compare bead sizes with a published loop-extrusion baseline", after calibration. Three real captures from an isolated cloud instance (preset run for 2,300 steps on the NumPy reference engine, Cohesin builder, Learn note; provenance in `tutorial/capture-provenance.json`). Chapter 01's narration now says one chapter departs from 200 bp. Narration for 01 and 21 was generated on the owner's Windows PC with the pinned Kokoro setup (af_heart, 152.7 and 149.7 words/min) in a separate clone; the other 19 were reused. Rendered in the cloud: 21 chapters, 1,065.6 s. The renderer now prefers Liberation Sans (metric-compatible with Arial) on Linux. Not yet watched at 1×.
+- (auto) The Cohesin builder shows each barrier's capture probability (`stall_probability`, blank shown as 1). Interface only; no engine or schema change.
+
+**Checks run.** Python suite: 283 passed, 13 skipped (platform/GPU). Node interface tests: 10 of 10 (first run with Node available). `tests.test_tutorial_sync`: 5 of 5. `render_tutorial.py --validate-only`: valid, 21 scenes, 56 captures. Paper rebuilt (no figure redrawn, no simulation).
 
 **Positions recorded, as the owner stated them.**
 
