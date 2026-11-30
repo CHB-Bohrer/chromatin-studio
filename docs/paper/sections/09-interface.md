@@ -31,4 +31,4 @@ Component studies (Section 10) save a `report.json` with every check and the dat
 
 ## Built-in teaching material
 
-**How it works** and **Learn** open illustrated lessons on motion, encounters, accessibility, regulation and validation. A narrated tutorial video (20 chapters, about 17 minutes, all at 200 bp per bead) walks through real captured states of the app. Both are separate from the simulation and never change it.
+**How it works** and **Learn** open illustrated lessons on motion, encounters, accessibility, regulation and validation. A narrated tutorial video (21 chapters, about 18 minutes; all at 200 bp per bead except one chapter on the 1 kb loop-extrusion baseline) walks through real captured states of the app. Both are separate from the simulation and never change it.

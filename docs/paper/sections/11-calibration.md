@@ -2,7 +2,7 @@
 Section: Calibration to physical units
 Update when: a calibration attempt is run, accepted or rejected, or the calibration tools change.
 Code: chromatin_studio/calibration.py, chromatin_studio/kinetics.py, chromatin_studio/components/core.py (PROVISIONAL_CLOCK).
-Sources: docs/PROJECT_STATUS.md "Physical calibration is unfinished", references/hansen/.
+Sources: docs/PROJECT_STATUS.md "Physical calibration is unfinished", references/hansen/, docs/JUSUF2026.md (source calibration of the 1 kb preset).
 -->
 
 # Calibration: from reduced units to nanometres and seconds
@@ -32,6 +32,14 @@ The baseline model (2,000 beads × 10 kb, cohesin depleted) was run with 8 repli
 - **Held-out test fails** (log error 0.357 against a threshold of 0.25). But the two experimental acquisitions differ from **each other** by the same amount, so no single mapping could pass this test as written.
 
 ![**The clock depends on the noise model.** Fitted seconds per reduced time unit (left axis, bars) and fit error (right axis, line) when the assumed localisation-noise offset is scaled by $s$; $s = 1$ is the reference correction. A ±20% change in noise moves the clock by −21% to +48%, while length barely changes. Values from `docs/PROJECT_STATUS.md` (2026-11-08).](figures/cal-noise.svg){#fig:noise width=80%}
+
+## The 1 kb baseline and its source calibration
+
+Jusuf et al. (2026) calibrated their own simulation in the same way: the bare chain (no extrusion, no attraction), two monomers 515 kb apart, fitted to the Fbn2 data in cohesin-depleted cells. They report about **21 nm per 1 kb monomer**, **48 µs per integration step** and, with their extrusion settings, **550 bp/s per cohesin leg**.
+
+These numbers do not carry over directly. Their 48 µs is per step of a different integrator, with its own mass and friction, so the 1 kb preset needs its own clock fitted to the same data. That fit is **in progress**. It has two built-in checks: the fitted length should come out near 21 nm, because the forces and density are the same, and with the fitted clock the cohesin rates set to 550 bp/s should reproduce the source's 1D behaviour in seconds.
+
+Their settings imply a mean cohesin residence of about 4.5 min away from CTCF, against roughly 22 min measured for cohesin overall (Hansen et al. 2017). Residence differs between cohesin populations and conditions, so this is an open point to revisit when the fit is in, not a verdict on either value. Separately, a clock scan of the 200 bp model against single-nucleosome motion is under review; at kb scales the two resolutions differ by about a factor of two in spatial size, which the 1 kb fit will test directly.
 
 ## What is needed to accept it
 

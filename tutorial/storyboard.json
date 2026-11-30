@@ -4,7 +4,7 @@
   "subtitle": "An editable walkthrough of the actual application",
   "language": "en",
   "playback_speed": 1,
-  "normal_duration_seconds": 970,
+  "normal_duration_seconds": 1030,
   "delivery": {
     "preferred_resolution": "1920x1080",
     "frame_rate": 30,
@@ -48,7 +48,7 @@
       "title": "Start with the workbench",
       "normal_duration_seconds": 32,
       "primary_capture": "01-overview.png",
-      "narration": "Chromatin Studio connects a model builder, a spatial simulation, and measurements from the current run. Each chromatin bead is a stretch of DNA, and its size is a model setting. This walkthrough uses one size throughout: two hundred base pairs per bead, about one nucleosome and its linker. The example is Manuscript hypotheses at eighty kilobases: four hundred beads of two hundred base pairs each. The default model and the small presets all use this size. Only the twenty-megabase presets keep coarse ten-kilobase beads, each standing for many nucleosomes, and they are not shown here. The center shows the applied model. Builder changes belong to the draft until they are applied. Begin by checking the bead size, the run status, and the physical-clock label.",
+      "narration": "Chromatin Studio connects a model builder, a spatial simulation, and measurements from the current run. Each chromatin bead is a stretch of DNA, and its size is a model setting. This walkthrough uses two hundred base pairs per bead, about one nucleosome and its linker, except for one chapter on a published one-kilobase baseline. The example is Manuscript hypotheses at eighty kilobases: four hundred beads of two hundred base pairs each. The default model and the small presets all use this size. Only the twenty-megabase presets keep coarse ten-kilobase beads, each standing for many nucleosomes, and they are not shown here. The center shows the applied model. Builder changes belong to the draft until they are applied. Begin by checking the bead size, the run status, and the physical-clock label.",
       "captions": [
         {
           "start": 0,
@@ -58,7 +58,7 @@
         {
           "start": 10,
           "end": 22,
-          "text": "Bead size is a setting. This tutorial uses 200 bp per bead throughout: about one nucleosome and its linker. 400 beads = 80 kb."
+          "text": "Bead size is a setting. This tutorial uses 200 bp per bead (about one nucleosome and its linker); one chapter shows a 1 kb baseline. 400 beads = 80 kb."
         },
         {
           "start": 22,
@@ -926,6 +926,62 @@
       ]
     },
     {
+      "id": "21-jusuf-baseline",
+      "title": "Compare bead sizes with a published loop-extrusion baseline",
+      "normal_duration_seconds": 60,
+      "primary_capture": "21-jusuf-preset.png",
+      "narration": "This chapter uses one-kilobase beads. The preset Jusuf twenty twenty-six polymer transcribes one two-megabase unit of a published loop-extrusion model: its bond, bending and soft-core forces, fourteen CTCF sites, eleven sticky enhancer and promoter elements, and two-sided cohesin. Here it runs on the reference engine in reduced time. No fitted clock is attached. In Cohesin, each CTCF site shows its capture probability: the chance that an arriving cohesin leg is held until that cohesin unloads. A value of one is a perfect wall. Treat this preset as a baseline, not the full model. The source makes enhancer and promoter contacts with a generic attraction. Chromatin Studio adds explicit TFs, coactivators, recruitment and transcription, and those need their own evidence. The two-hundred base pair model stays the default until a three-dimensional comparison and a one-kilobase clock fit are finished.",
+      "captions": [
+        {
+          "start": 0,
+          "end": 20,
+          "text": "Jusuf 2026 polymer \u00b7 2 Mb at 1 kb: published forces, 14 CTCF sites, 11 sticky E/P elements, two-sided cohesin. Reduced time, no fitted clock."
+        },
+        {
+          "start": 20,
+          "end": 38,
+          "text": "Each CTCF site has a capture probability: the chance an arriving cohesin leg is held until unloading. 1 is a perfect wall."
+        },
+        {
+          "start": 38,
+          "end": 60,
+          "text": "A baseline, not the full model: TFs, coactivators, recruitment and transcription go beyond it. 200 bp stays the default until the 3D comparison and 1 kb clock fit are in."
+        }
+      ],
+      "keyframes": [
+        {
+          "capture": "21-jusuf-preset.png",
+          "duration": 20,
+          "actions": [
+            "Select Jusuf 2026 polymer \u00b7 2 Mb at 1 kb in an isolated recording instance.",
+            "Run on the Brownian reference engine, pause, and show the applied model (2,000 beads \u00d7 1 kb), the sticky E/P elements and the No accepted physical clock label."
+          ]
+        },
+        {
+          "capture": "21-jusuf-cohesin.png",
+          "duration": 18,
+          "actions": [
+            "Open Cohesin in the expanded builder.",
+            "Show extruder count, step and unloading rates in reduced units, and the directional barriers with their capture probabilities."
+          ]
+        },
+        {
+          "capture": "21-jusuf-learn.png",
+          "duration": 22,
+          "actions": [
+            "Open Learn \u2192 Nuclear architecture.",
+            "Expand Bead size and the 1 kb loop-extrusion baseline: what the preset takes from the source, what Chromatin Studio adds, and what is still being fitted."
+          ]
+        }
+      ],
+      "accuracy_notes": [
+        "The preset is the source model's mechanics in this engine's integrator, not the source simulation: one 2 Mb unit instead of 35 tandem copies, overdamped Euler\u2013Maruyama instead of variable-step Langevin, a harmonic wall and a smooth attraction well. See docs/JUSUF2026.md.",
+        "The source calibration (about 21 nm per monomer, 48 \u00b5s per polychrom step, 550 bp/s per cohesin leg) belongs to its integrator. This engine's 1 kb clock has not been fitted; do not quote seconds for this preset.",
+        "The 1D CTCF looping agreement (0.004) compares two simulations, not a measurement. The 3D 1 kb versus 200 bp comparison was still running when this chapter was recorded.",
+        "Implied cohesin residence away from CTCF (about 4.5 min) versus about 22 min measured overall is an open point, not a verdict."
+      ]
+    },
+    {
       "id": "11-benchmarks",
       "title": "Ask what the model actually reproduces",
       "normal_duration_seconds": 40,
@@ -1176,7 +1232,7 @@
       "All screenshots come from the actual application or explicitly labeled learning illustrations.",
       "No fabricated trajectory samples, molecule identities, calibration evidence or cluster completion states.",
       "Synthetic calibration is visibly labeled and never applied as empirical evidence.",
-      "Every chapter uses 200 bp beads; coarse 10 kb presets are mentioned, not shown.",
+      "Every chapter uses 200 bp beads except 21-jusuf-baseline, which shows the 1 kb Jusuf 2026 baseline preset to compare with the 200 bp default; coarse 10 kb presets are mentioned, not shown.",
       "Fixed nuclear fields, coarse IDRs, passive RNA points and partial GPU execution remain accurately described.",
       "Caption text and transcript match the final recording and current feature names.",
       "The 25.6 kb binding/remodeling example is explicitly distinguished from the 80 kb manuscript example. Event records retain their real identities and interval timing."

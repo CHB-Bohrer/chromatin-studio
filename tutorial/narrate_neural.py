@@ -68,7 +68,7 @@ def spoken_text(text):
     substitutions = {
         "TFs": "transcription factors", "TF": "transcription factor",
         "IDR": "I D R", "DNA": "D N A", "RNA": "R N A",
-        "Kd": "K D", "GPU": "G P U", "CPU": "C P U", "MSD": "M S D",
+        "Kd": "K D", "GPU": "G P U", "CPU": "C P U", "MSD": "M S D", "CTCF": "C T C F",
     }
     for word, replacement in substitutions.items():
         text = re.sub(r"\b" + re.escape(word) + r"\b", replacement, text)

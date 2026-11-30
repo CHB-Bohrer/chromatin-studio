@@ -37,12 +37,12 @@
       "label": "current release"
     },
     {
-      "value": "285 of 286",
-      "label": "Python tests pass on the development branch (22 Nov 2026); the other is a Windows-only skip. Browser interface tests were not rerun"
+      "value": "283 passed",
+      "label": "Python tests on the development branch (30 Nov 2026; 13 platform-dependent skips, no GPU). Browser interface tests: 10 of 10 pass"
     },
     {
-      "value": "20",
-      "label": "narrated tutorial chapters, about 17 minutes, built from real captured states of the app"
+      "value": "21",
+      "label": "narrated tutorial chapters, about 18 minutes, built from real captured states of the app"
     },
     {
       "value": "2,894",
@@ -60,7 +60,7 @@
           {
             "name": "Chromatin mechanics",
             "state": "built",
-            "note": "Bead-spring polymer with bending stiffness, soft repulsion, state-selective attraction and adjustable confinement. Soft potentials do not guarantee that topology is preserved."
+            "note": "Bead-spring polymer with bending stiffness, soft repulsion, state-selective attraction and adjustable confinement. The default is 200 bp per bead (one coarse nucleosome unit); a 1 kb preset reproduces the published polymer and loop-extrusion baseline of Jusuf et al. 2026, which this project extends with explicit TFs, coactivators and transcription. Soft potentials do not guarantee that topology is preserved."
           },
           {
             "name": "Proteins and multivalent assemblies",
@@ -125,7 +125,7 @@
           {
             "name": "Narrated tutorial",
             "state": "built",
-            "note": "A scripted walkthrough of genuine captured states, not continuous simulation footage. Re-rendered on 2026-11-25 with 20 chapters, all at 200 bp per bead (about one nucleosome). New chapters cover saving and importing models, choosing an engine and size warnings, and coarse phase separation with attraction-mode proteins. Not yet reviewed at 1×."
+            "note": "A scripted walkthrough of genuine captured states, not continuous simulation footage. Re-rendered on 2026-11-30 with 21 chapters. Twenty use 200 bp per bead (about one nucleosome); chapter 21 shows the 1 kb loop-extrusion baseline from Jusuf et al. 2026 and what this project adds to it."
           }
         ]
       },
@@ -141,7 +141,7 @@
           {
             "name": "2. Baseline physical calibration",
             "state": "partial",
-            "note": "Done: MSD import, analysis and fitting tools, and processing of public Fbn2 reference data. Not done: equilibrated baseline runs, a defensible spatial mapping, an accepted experimental clock and held-out agreement."
+            "note": "Done: MSD import, analysis and fitting tools, and processing of public Fbn2 reference data. Not done: equilibrated baseline runs, a defensible spatial mapping, an accepted experimental clock and held-out agreement. A 1 kb clock for the Jusuf baseline preset is being fitted to the same Fbn2 data; the source's own calibration (about 21 nm per 1 kb, 550 bp/s extrusion) belongs to its integrator and is not reused directly."
           },
           {
             "name": "3. Calibrate the biological mechanisms",
