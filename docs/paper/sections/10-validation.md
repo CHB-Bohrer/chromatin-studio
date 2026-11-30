@@ -57,3 +57,7 @@ The `tf_binding` study takes the measured Sox2 bound residence times as inputs a
 ## Experiment 4: cohesin and the Fbn2 locus
 
 The `fbn2_cohesin` study compares anchor separation with and without cohesin and CTCF against the Fbn2 live-cell data. It has not been run yet.
+
+## Reference model: Jusuf et al. 2026 at 1 kb and at 200 bp
+
+The `resolution_jusuf2026` study takes a published simulation as its reference, not a measurement. Its 1D part reproduces the source model's CTCF looping probabilities to 0.004 on average, at 1 kb and with the layout moved to 200 bp beads (Section 5). Its 3D part compares the source forces at 1 kb with this repository's 200 bp nucleosome-unit mechanics on one 200 kb window: contact-probability slope, the contact gain from the 3 kT enhancer–promoter attraction, and CPU cost. Only a smoke run exists so far, which shows the 200 bp model costs about 6.6 times more CPU per cohesin lifetime on this window; the 3D comparison itself is pending.

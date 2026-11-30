@@ -21,6 +21,7 @@ TINY = {
     "nucleosome_tf_kinetics": {"time": 10.0, "burn_in": 2.0},
     "hp1_mark_density": {"time": 10.0},
     "fbn2_cohesin": {"steps": 750, "burn_in_steps": 250, "lattice_prerun": 200.0},
+    "resolution_jusuf2026": {"lattice_lifetimes": 2, "lifetimes": 0.005, "sample_every": 25},
 }
 
 

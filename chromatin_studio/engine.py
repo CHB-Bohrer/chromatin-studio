@@ -103,8 +103,17 @@ class Simulation:
         self.interactions = {tuple(sorted((r["a"], r["b"]))): r for r in config.get("interactions", [])}
         self._attraction = self._build_attraction()
         self.barriers = {}
+        # Optional per-barrier capture probability (default 1: impermeable,
+        # the original rule, with no random draw). A leg that reaches a
+        # barrier with p < 1 draws once: captured legs stay until the extruder
+        # unloads; others pass (Jusuf et al. 2026 / polychrom translocator rule).
+        self.barrier_stall = {}
         for barrier in self.chrom.get("barriers", []):
+            directions = ("left", "right") if barrier["direction"] == "both" else (barrier["direction"],)
             self.barriers.setdefault(int(barrier["bead"]), set()).add(barrier["direction"])
+            for direction in directions:
+                self.barrier_stall[(int(barrier["bead"]), direction)] = float(barrier.get("stall_probability", 1.0))
+        self._stall_checks = {}
         self.cohesin_config = config.get("cohesin", {})
         self.cohesin = []
         if self.cohesin_config.get("enabled"):
@@ -995,6 +1004,9 @@ class Simulation:
             else:
                 retained.append(pair)
         self.cohesin = retained
+        if self._stall_checks:
+            live = {id(pair): pair for pair in retained}
+            self._stall_checks = {k: v for k, v in self._stall_checks.items() if live.get(k[0]) is v[0]}
         # Unloaded extruders form an implicit free pool and load immediately
         # when a pair of adjacent unoccupied sites is available. No kinetic
         # loading rate is claimed because the configuration has none.
@@ -1014,7 +1026,7 @@ class Simulation:
                 for _ in range(count):
                     current = pair[side]
                     barrier = self.barriers.get(current, set())
-                    if "both" in barrier or direction in barrier:
+                    if ("both" in barrier or direction in barrier) and self._leg_stalls(pair, side, current, direction):
                         break
                     target = current + increment
                     if not 0 <= target < self.n_chromatin:
@@ -1023,6 +1035,26 @@ class Simulation:
                     if target in occupied:
                         break
                     pair[side] = target
+
+    def _leg_stalls(self, pair, side, bead, direction):
+        """Whether a leg at a barrier facing its motion is held there.
+
+        Impermeable barriers (probability 1) hold without a draw, which keeps
+        the original rule and random stream. Otherwise the first arrival of a
+        leg at a barrier bead draws once; the outcome holds until the leg
+        moves or the extruder unloads.
+        """
+        p = self.barrier_stall.get((bead, direction), 1.0)
+        if p >= 1.0:
+            return True
+        if p <= 0.0:
+            return False
+        key = (id(pair), side)
+        entry = self._stall_checks.get(key)
+        if entry is None or entry[0] is not pair or entry[1] != bead:
+            entry = (pair, bead, bool(self.rng.random() < p))
+            self._stall_checks[key] = entry
+        return entry[2]
 
     def _tether_hazard(self, spec, bead, kind):
         """Current attach or detach hazard for one bead (reduced time).

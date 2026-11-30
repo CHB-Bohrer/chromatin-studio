@@ -116,6 +116,7 @@ PRESETS = [
     {"id": "transcription_20mb", "name": "20 Mb transcription landscape", "description": "Individual polymerases and RNA with effective occupancy/accessibility states in 10 kb bins; individual nucleosomes remain unresolved."},
     {"id": "manuscript_locus", "name": "Manuscript hypotheses · 80 kb", "description": "Coarse nucleosome units, TF/coactivators, acetylation and Polycomb hypotheses, and optional nuclear-environment responses. Illustrative parameters, not a fit to the manuscript."},
     {"id": "phase_separation", "name": "Phase separation · 80 kb", "description": "One-bead scaffold and client proteins with attraction-mode pair wells around an 80 kb chain at 200 bp per bead. Runs on the GPU engine; well depths are illustrative."},
+    {"id": "jusuf2026_1kb", "name": "Jusuf 2026 polymer · 2 Mb at 1 kb", "description": "One 2 Mb unit of the Jusuf et al. 2026 loop-extrusion model: 1 kb beads, their bond, angle and soft-core forces, 14 CTCF sites with capture probabilities, 11 sticky enhancer/promoter elements (3 kT) and 300 kb / 240 kb extruders. Reduced time; no fitted clock."},
     {"id": "manuscript_20mb", "name": "Manuscript hypotheses · 20 Mb", "description": "The same candidate mechanisms across a 20 Mb coarse chain; occupancy represents 10 kb bins, not individual nucleosomes. Use matched ablations."},
 ]
 
@@ -350,6 +351,8 @@ def preset_config(identifier):
                      chromatin_affinity={"unmodified": .05, "H3K27me3": 2, "H2AK119ub1": 1})])
         c["chromatin"]["state_interactions"].append(
             dict(a="H3K27me3", b="H3K27me3", strength=.3, radius=1.5, min_separation=3))
+    elif identifier == "jusuf2026_1kb":
+        c = jusuf2026_config()
     elif identifier == "phase_separation":
         # Coarse condensate: each protein is one bead; scaffolds attract each
         # other and clients attract scaffolds through smooth pair wells (kT).
@@ -373,6 +376,111 @@ def preset_config(identifier):
         c["cohesin"] = {"enabled": False, "count": 0, "step_rate": 0, "off_rate": 0, "spring_k": 0}
     else:
         raise KeyError(identifier)
+    return c
+
+
+# Jusuf et al. (2026) Nat. Struct. Mol. Biol., doi:10.1038/s41594-026-01819-2.
+# Values copied from the authors' simulation script
+# ahansenlab/AbsQuant_analysis_code, scripts/polysim/
+# 3D_polysim_with_loopextr_with_EP_3kBT.py (MIT licence). Their chain is
+# 70,000 monomers at 1 kb: 35 copies of one 2,000-monomer (2 Mb) unit with the
+# CTCF sites and enhancer/promoter ("sticky") elements below. Monomer indices
+# are within the unit. The mapping to this engine is in docs/JUSUF2026.md.
+JUSUF2026 = {
+    "unit_monomers": 2000, "bp_per_monomer": 1000,
+    # CTCF_sites_R stall left-moving legs (left loop anchors); CTCF_sites_L
+    # stall right-moving legs (right anchors). Values are capture probabilities.
+    "ctcf_left_anchor": {200: 0.9, 330: 0.3, 724: 0.95, 1425: 0.4, 1433: 0.3, 1604: 0.4},
+    "ctcf_right_anchor": {574: 0.6, 694: 0.8, 866: 0.95, 1241: 0.1, 1390: 0.6, 1580: 0.6, 1752: 0.8, 1800: 0.1},
+    "sticky_elements": [250, 372, 540, 745, 775, 833, 961, 1202, 1330, 1640, 1722],
+    "ep_attraction_kT": 3.0, "attraction_radius": 2.0,
+    "repulsion_kT": 3.0, "repulsion_radius": 1.05,
+    "bond_length": 1.0, "bond_wiggle": 0.1, "angle_k": 0.05,
+    "volume_density": 0.3, "processivity_kb": 300, "separation_kb": 240,
+    "extrusion": "two-sided",
+}
+# Pair-well depth that makes the combined E-P pair minimum -3 kT with
+# repulsion 6 (peak 3 kT) and radius 2: solved numerically (minimum at r = 0.82).
+JUSUF2026_EP_STRENGTH = 4.8
+
+
+def jusuf2026_config(start=0, end=2000, bp_per_bead=1000, mechanics="jusuf2026",
+                     step_rate=None, cohesin=True, ep_attraction=True):
+    """The Jusuf 2026 genomic layout on beads [start, end) of the 2 Mb unit.
+
+    mechanics="jusuf2026" maps the source polymer forces (1 kb beads).
+    mechanics="nucleosome_unit" keeps this repository's 200 bp default
+    mechanics and only transfers the genomic layout, so the two resolutions can
+    be compared on the same locus. Feature positions scale by 1000/bp_per_bead
+    and land on the central sub-bead. Extruder count and processivity are kept
+    per genomic length; step_rate is a reduced-unit speed (no fitted clock).
+    """
+    src = JUSUF2026
+    scale = src["bp_per_monomer"] // bp_per_bead
+    if scale < 1 or src["bp_per_monomer"] % bp_per_bead:
+        raise ValueError("bp_per_bead must divide 1000.")
+    span = end - start
+    beads = span * scale
+
+    def at(monomer):
+        return (monomer - start) * scale + scale // 2
+
+    c = default_config()
+    c["name"] = f"Jusuf 2026 polymer · {span * src['bp_per_monomer'] // 1000:,} kb at {bp_per_bead:,} bp"
+    c["proteins"], c["interactions"], c["bodies"], c["genes"] = [], [], [], []
+    c["marks"] = [{"id": "EP", "name": "Enhancer/promoter element (sticky)", "color": "#d6a34a",
+                   "decay_rate": 0.0, "spread_rate": 0.0, "contact_radius": 1.25}]
+    chrom = c["chromatin"]
+    chrom.update(beads=beads, bp_per_bead=bp_per_bead,
+                 initial_marks=[{"start": at(m), "end": at(m), "mark": "EP"}
+                                for m in src["sticky_elements"] if start <= m < end],
+                 barriers=[{"bead": at(m), "direction": "left", "stall_probability": p}
+                           for m, p in src["ctcf_left_anchor"].items() if start <= m < end]
+                 + [{"bead": at(m), "direction": "right", "stall_probability": p}
+                    for m, p in src["ctcf_right_anchor"].items() if start <= m < end])
+    if mechanics == "jusuf2026":
+        if bp_per_bead != 1000:
+            raise ValueError("The Jusuf 2026 mechanics are defined for 1 kb beads.")
+        chrom.update(representation="coarse", bond_length=1.0,
+                     # polychrom harmonic bond: U = kT (r - 1)^2 / 0.1^2, i.e. k = 2 / wiggle^2.
+                     bond_k=round(2.0 / src["bond_wiggle"] ** 2, 6),
+                     # polychrom angle force k = 0.05 kT; this engine's bending
+                     # energy is (persistence/bond_length) (1 - cos), equal for small angles.
+                     persistence_length=src["angle_k"],
+                     # this engine's soft core peaks at repulsion/2 at r = 0.
+                     repulsion=2.0 * src["repulsion_kT"], diffusion=0.08)
+        # Sphere holding the chain at volume density 0.3 (polychrom
+        # spherical_confinement(density=0.3)); its wall is linear with slope
+        # 1 kT per bead diameter, here a harmonic wall with the same force at
+        # one diameter of penetration.
+        radius = (3 * span / (4 * math.pi * src["volume_density"])) ** (1 / 3)
+        c["simulation"].update(dt=0.004, steps_per_frame=25, confinement_radius=round(radius, 3),
+                               confinement_stiffness=1.0)
+        speed = 0.02 if step_rate is None else step_rate
+    elif mechanics == "nucleosome_unit":
+        chrom["representation"] = "nucleosome_unit"
+        # Same genomic volume fraction is not defined without a length map;
+        # keep the default bead packing (beads per confinement volume) of the
+        # 1 kb model in this model's own units.
+        radius = (3 * beads * (chrom["bond_length"] ** 3) / (4 * math.pi * src["volume_density"])) ** (1 / 3)
+        c["simulation"].update(confinement_radius=round(radius, 3))
+        speed = 0.02 if step_rate is None else step_rate
+    else:
+        raise ValueError("mechanics must be jusuf2026 or nucleosome_unit.")
+    if ep_attraction:
+        chrom["state_interactions"] = [{"a": "EP", "b": "EP", "strength": JUSUF2026_EP_STRENGTH,
+                                        "radius": src["attraction_radius"] * chrom["bond_length"],
+                                        "min_separation": 3}]
+    # Processivity is the mean loop (both legs): each leg moves processivity/2
+    # on average before unloading, so off_rate = step_rate / (processivity/2 in beads).
+    legs = src["processivity_kb"] * 1000 // 2 // bp_per_bead
+    count = max(1, int(round(span * src["bp_per_monomer"] / (src["separation_kb"] * 1000))))
+    c["cohesin"] = {"enabled": bool(cohesin), "count": count if cohesin else 0,
+                    "step_rate": speed if cohesin else 0, "off_rate": speed / legs if cohesin else 0,
+                    # Source extruder bond: rest 0.5, wiggle 0.2 (k = 50). This
+                    # engine's extruder spring rests at bond_length and is capped
+                    # at 20, so the stiffest allowed value is used.
+                    "spring_k": 20.0 if mechanics == "jusuf2026" else c["cohesin"]["spring_k"]}
     return c
 
 
@@ -561,6 +669,8 @@ def validate_config(config):
         number(b.get("bead"), f"barriers[{k}].bead", 0, n-1, True)
         if b.get("direction") not in ("left", "right", "both"):
             errors.append(f"barriers[{k}].direction must be left, right or both.")
+        if "stall_probability" in b:      # optional; absent = impermeable (1)
+            number(b["stall_probability"], f"barriers[{k}].stall_probability", 0, 1)
     state_pairs = set()
     for k, rule in enumerate(arr(chrom.get("state_interactions", []), "chromatin.state_interactions", 153)):
         path = f"chromatin.state_interactions[{k}]"

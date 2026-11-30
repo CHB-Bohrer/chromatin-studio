@@ -239,5 +239,37 @@ class SchemaTests(unittest.TestCase):
                     self.assertFalse(validate_config(config)["valid"])
 
 
+
+class Jusuf2026PresetTests(unittest.TestCase):
+    def test_preset_transcribes_source_layout_and_forces(self):
+        from chromatin_studio.schema import JUSUF2026, jusuf2026_config
+        c = preset_config("jusuf2026_1kb")
+        self.assertTrue(validate_config(c)["valid"])
+        chrom = c["chromatin"]
+        self.assertEqual((chrom["beads"], chrom["bp_per_bead"]), (2000, 1000))
+        self.assertEqual((chrom["bond_length"], chrom["bond_k"], chrom["repulsion"]), (1.0, 200.0, 6.0))
+        stalls = {(b["bead"], b["direction"]): b["stall_probability"] for b in chrom["barriers"]}
+        self.assertEqual(stalls[(724, "left")], 0.95)
+        self.assertEqual(stalls[(866, "right")], 0.95)
+        self.assertEqual(len(stalls), 14)
+        self.assertEqual(sorted(m["start"] for m in chrom["initial_marks"]), JUSUF2026["sticky_elements"])
+        cohesin = c["cohesin"]
+        self.assertEqual(cohesin["count"], 8)                                   # 2 Mb / 240 kb
+        self.assertAlmostEqual(cohesin["step_rate"] / cohesin["off_rate"], 150)  # 300 kb / two legs
+        fine = jusuf2026_config(700, 900, 200, "nucleosome_unit")
+        self.assertTrue(validate_config(fine)["valid"])
+        self.assertEqual(fine["chromatin"]["beads"], 1000)
+        self.assertIn({"bead": (724 - 700) * 5 + 2, "direction": "left", "stall_probability": 0.95},
+                      fine["chromatin"]["barriers"])
+        self.assertAlmostEqual(fine["cohesin"]["step_rate"] / fine["cohesin"]["off_rate"], 750)
+        with self.assertRaises(ValueError):
+            jusuf2026_config(bp_per_bead=200)              # source forces are defined at 1 kb only
+
+    def test_barrier_stall_probability_is_range_checked(self):
+        c = preset_config("jusuf2026_1kb")
+        c["chromatin"]["barriers"][0]["stall_probability"] = 1.5
+        self.assertFalse(validate_config(c)["valid"])
+
+
 if __name__ == "__main__":
     unittest.main()
