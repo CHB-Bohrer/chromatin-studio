@@ -6,6 +6,20 @@ The application is a functioning local research prototype with a visual model bu
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
 
+## Review for the owner, and an equal-volume rerun scale (2026-12-01)
+
+**Why.** The owner asked for one review once the 1 kb clock fit and the 3D comparison (previous entry) were in.
+
+**Assessment given (Claude doc).** Neither model is shown to be off. Length agrees: 21.2 nm locally against the source's 21 nm. Time is untested until the source-geometry fit. Cohesin residence (4.5 min implied against about 22 min by FRAP) is a range to sweep, not a test. Recommendation: 1 kb as the main scale for large regions, with 200 bp for nucleosome-level questions, to be confirmed by an equal-volume rerun. Main simulations should model a whole region in one sphere, because a short window in its own wall distorts structure beyond about 50 kb at either bead size.
+
+**Source-geometry fit.** One 70,000-bead bare chain at density 0.3 (radius 38.2), with no periodic images. The owner rejected periodic boxes because images would let distant regions interact. It initializes in about 10 s and stays on the native GPU path (about 2,400 steps/s for two chains). dt 0.008 failed the 2-SE dt check (bond scale +0.05%, z 5.1), so two trajectories at dt 0.004 take 20–43 h. That awaits the owner's go-ahead. Scripts are on branch `feat/70k-source-geometry`, not merged.
+
+**What changed.** Study `resolution_jusuf2026` has a new scale `matched_volume`. The 200 bp sphere gets the 1 kb sphere's physical volume (radius / `length_ratio_200bp`, 0.32 from ⟨R²(2 kb)⟩ of the standard run). Lengths are matched at 2 kb and the slope is fitted over 5–30 kb, with 16 lifetimes. The `standard` scale is unchanged, so its result stays attributable. The analysis takes the match separation and slope range from the scale and reports ⟨R²(s)⟩ in matched units. Docs: JUSUF2026.md, COMPONENT_STUDIES.md and paper Section 10.
+
+**Checks run.** `tests/test_components.py` and `tests/test_schema.py`: 30 passed. A tiny `matched_volume` run went end to end (not evidence).
+
+**Next concrete step.** With the owner's go-ahead: the 70k clock fit (GPU) and `resolution_jusuf2026 --scale matched_volume` (CPU, about 20 h) on Home_PC.
+
 ## 1 kb clock for the Jusuf preset, and the standard 3D resolution run (2026-11-30/12-01)
 
 **Why.** The owner asked for this engine's physical clock for `jusuf2026_1kb`, fitted the way Jusuf et al. (2026) calibrated their model. The 21 nm monomer size was to be a prediction check.
