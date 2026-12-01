@@ -56,7 +56,26 @@ They ran the chain with neither extrusion nor E-P attraction, computed the MSD o
 | 5 kb | about 47 nm (ideal-chain estimate, 21 nm × √5) | 98 nm |
 | 10 kb | about 66 nm (21 nm × √10) | 123 nm |
 
-At kb scales the two calibrations differ by about 2× in spatial size. The 1 kb values above are estimates from the bond length, not measured from a simulation. The 1 kb fit will give measured values. The fitted 1 kb clock will also let the 1 kb model predict single-locus MSD at 0.05–0.5 s for comparison with the Shinkai data the 200 bp clock was fitted to. That is the direct cross-check between the two resolutions.
+At kb scales the two calibrations differ by about 2× in spatial size. The 1 kb values above are estimates from the bond length. Measured in the bare 1 kb chain (below), ⟨R²⟩ is 7.39 at 5 kb and 16.5 at 10 kb in bond units, so at 21 nm per bead the distances are 57 nm and 85 nm.
+
+## This engine's 1 kb clock (fitted 2026-11-30, owner's PC; not yet accepted)
+
+**Run.** Bare `jusuf2026_1kb` polymer: no extrusion, no E-P attraction, no marks. 2,000 beads in the one-unit sphere (radius 11.675). Native OpenMM CUDA engine, dt 0.004. 4 replicas × 340,000 reduced units (85 million steps each), the first 20,000 discarded. Pair MSD of R = r[i+515] − r[i], averaged over 12 pairs from 600–1115 to 875–1390 (the pair 742–1257 is reported separately). Fit with `calibration.fit_time_mapping` to `fbn2-rad21-2h-fit-corrected`, window 20–1,200 s, as for the 10 kb baseline. Summary: [`references/hansen/clock-1kb-jusuf2026/`](../references/hansen/clock-1kb-jusuf2026/).
+
+| Quantity | Value |
+| --- | --- |
+| Length (2⟨R²⟩ at 515 beads) | **47.1 nm per bead** (95%: 46.8–47.8 over replicas; 46.0–48.6 over half-trajectory blocks) |
+| Time | **0.0755 s per reduced unit** (0.30 ms per step at dt 0.004; 95%: 0.072–0.079 over replicas, 0.068–0.085 over blocks) |
+| Fit | log RMSE 0.058; MSD slope 0.48 (model) vs 0.54 (data); `fitted` by the acceptance thresholds |
+| Window sensitivity | 0.082 (20–600 s), 0.074 (60–1,200 s), 0.072 (20–2,400 s), 0.069 (20–3,600 s) s per unit, all `fitted` |
+| Holdout (no refit, 20–1,200 s) | log RMSE 0.36, model 30% below the held-out MSD; ⟨R²⟩ predicted 5% low (0.402 vs 0.423 µm²). The two Fbn2 subsets themselves differ by about 1.4–1.6× in MSD at 20–200 s. |
+| dt check (dt 0.002 vs 0.004, 40,000 units) | ⟨R²(s)⟩ for s ≤ 50 and bead/pair MSD at lags 10–500 within 0.8% |
+
+**The length check fails, and the reason is the box, not the chain.** ⟨R²(515)⟩ is 181 bond units², close to the value for two random points in the sphere (1.2 R² = 164). ⟨R²(s)⟩/s levels off at 1.73 for s = 20–50 and falls from s ≈ 100 on, as the chain meets the wall. Extrapolated as an unconfined (melt-like) chain, ⟨R²(515)⟩ = 515 × 1.73 = 892, which gives **21.2 nm per bead, against the source's 21 nm**. So the local chain reproduces their model. But one 2 Mb unit in its own density-0.3 sphere is much smaller than their 35 copies (radius 38.2), and at 515 kb it is confinement-limited. The clock above is therefore the clock of this preset as it stands, not a reproduction of theirs. Using 21 nm with this preset is not possible either: its MSD plateau (2 × 181 × 0.021² ≈ 0.15 µm²) is below the measured Fbn2 MSD from about 260 s on. A fit in their own geometry (one 70,000-bead chain in the source sphere, no periodic images) is being prepared separately.
+
+**Cross-check with the 200 bp clock.** With 47.1 nm and 0.0755 s, the single-bead MSD at 0.05–0.5 s (3D, no camera model) is about 0.0043 t^0.74 µm². That is 0.09–0.19 times the HeLa nucleosome curve, 0.018 t^0.44 µm² (Shinkai 2016), which the 200 bp clock was fitted to. Under this box-limited clock the 1 kb bead is far slower at sub-second times than a nucleosome, and its exponent is still in the bead's local crossover. The two clocks do not agree. The source-geometry fit is the like-for-like test.
+
+**Extrusion in seconds (not yet run).** At 0.0755 s per unit, the source's 550 bp/s per motor subunit is 0.55 beads/s = 0.042 leg steps per reduced unit, and their 273 s residence is 3,600 reduced units. These would convert the preset's reduced rates once a clock is accepted.
 
 ## What the comparison study does
 
@@ -70,10 +89,10 @@ The cross-resolution checks measure consistency between two models. Neither is f
 ## Results so far (2026-11-30, cloud CPU, this checkout)
 
 - **Lattice, three tandem units, 600 extruder lifetimes:** mean absolute difference from the source's 13 CTCF looping probabilities 0.004 at 1 kb (for example 724–866: 0.164 against 0.185; 1604–1752: 0.066 against 0.074), and 0.004 between 200 bp and 1 kb. The extrusion rules and the layout transfer reproduce the source model. With a single unit (free ends) the difference rises to 0.012, mostly at sites near the unit ends.
-- **Polymer:** smoke scale only so far (not evidence). It measured the cost: on this window the 200 bp model needs about 6.6 times the CPU time of the 1 kb model per extruder lifetime (1,000 against 200 beads, and a shorter time step). The standard 3D run is in progress; see [PROJECT_STATUS.md](PROJECT_STATUS.md).
+- **Polymer:** smoke scale only so far (not evidence). It measured the cost: on this window the 200 bp model needs about 6.6 times the CPU time of the 1 kb model per extruder lifetime (1,000 against 200 beads, and a shorter time step). The standard 3D run finished on the owner's PC on 2026-11-30 (18 of 18 runs). The lattice checks pass again (0.0034 and 0.0037). The P(s) slope check fails (10–100 kb: −0.68 at 1 kb, −0.10 at 200 bp), because the 200 bp window's sphere is about 2.5× smaller in matched units. Its ⟨R²(s)⟩ saturates by 15–20 kb, and the slope stays near −0.1 at every contact cutoff, including one matched so that P(10 kb) is equal in both models. E-P gains (1 kb +0.003, 200 bp −0.006, source 0.077) are within 1–2 replica SEM, so the run does not resolve them.
 
 ## Limits of this transcription
 
 - The preset is the source model's mechanics in this engine's integrator. It is not their simulation: overdamped Euler–Maruyama instead of variable-step Langevin, a single 2 Mb unit instead of 35 copies, a harmonic instead of linear wall, a smooth instead of flat-bottomed attraction well, and a softer extruder bond.
-- No physical clock in this engine yet. Their calibration (21 nm, 48 µs per polychrom step, 550 bp/s) is recorded above but applies to their integrator. This engine's 1 kb clock must be refitted to the same Fbn2 data.
+- This engine's 1 kb clock (47.1 nm, 0.0755 s per unit, above) is fitted to the same Fbn2 data but box-limited, and not yet accepted. Their calibration (21 nm, 48 µs per polychrom step, 550 bp/s) applies to their integrator.
 - Implied cohesin residence away from CTCF is 4.5 min, shorter than the ~22 min measured for cohesin overall (Hansen et al. 2017). Their paper describes a 4× longer residence at CTCF, but the released code does not apply it.
