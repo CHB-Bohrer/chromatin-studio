@@ -1,10 +1,28 @@
 # Chromatin Studio project status
 
-Last reviewed: **2026-11-30**. Application: **0.10.0**. Configuration format: **0.1**.
+Last reviewed: **2026-12-01**. Application: **0.10.0**. Configuration format: **0.1**.
 
 The application is a functioning local research prototype with a visual model builder, coupled simulation, live inspection, tests and an editable tutorial. The latest completed feature work is live 1D protein binding, nucleosome accessibility and chromatin remodeling. The current development task is preparing the project for sharing and making its state understandable to future contributors.
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
+
+## 1 kb clock for the Jusuf preset, and the standard 3D resolution run (2026-11-30/12-01)
+
+**Why.** The owner asked for this engine's physical clock for `jusuf2026_1kb`, fitted the way Jusuf et al. (2026) calibrated their model. The 21 nm monomer size was to be a prediction check.
+
+**What ran (owner's PC, RTX 3090; frozen source `228a5ba`; run data in `chromatin-studio-data\chromatin-runs\1kb-clock`, not in the repository).** Bare polymer (no extrusion, E-P or marks) on the native OpenMM CUDA engine. 4 replicas × 85 million steps (340,000 reduced units, dt 0.004, ~16,000 steps/s for the GPU in total). Dense 15 ms-frame segments, and a dt 0.002 continuation for a timestep check. Fit with `calibration.fit_time_mapping` to `fbn2-rad21-2h-fit-corrected`, 20–1,200 s, as for the 10 kb baseline. Details and tables in [JUSUF2026.md](JUSUF2026.md); compact report in `references/hansen/clock-1kb-jusuf2026/`.
+
+**Result.**
+
+- **47.1 nm per bead** (95%: 46.8–47.8) and **0.0755 s per reduced unit** (95%: 0.072–0.079 over replicas, 0.068–0.085 over blocks). Log RMSE 0.058; slope 0.48 against 0.54. `fitted` by the tool's thresholds. Windows from 20–600 s to 20–3,600 s give 0.082 to 0.069 s per unit. Holdout (no refit) is 30% low, about as far as the two Fbn2 subsets are from each other. dt 0.002 and 0.004 agree within 0.8% on local ⟨R²(s)⟩ and short-lag MSD.
+- **The 21 nm check fails because of the box, not the chain.** In this one-unit preset the 515 kb pair fills the density-0.3 sphere (⟨R²⟩ 181 against a uniform-sphere 164 bond units²). The local chain does match the source: extrapolating ⟨R²(s)⟩/s at 20–50 kb without confinement gives **21.2 nm**, against their 21 nm.
+- With this clock, single-bead MSD at 0.05–0.5 s is about 0.0043 t^0.74 µm², 0.09–0.19× the HeLa nucleosome curve the 200 bp clock was fitted to. The 1 kb and 200 bp clocks disagree while the 1 kb preset is box-limited.
+
+**Standard 3D `resolution_jusuf2026` run (owner's PC, CPU, frozen source `71c042e`; 18 of 18 runs, about 5 h).** 2 of 3 checks pass: the lattice reproduces the source (0.0034) and 200 bp matches 1 kb (0.0037). The P(s) slope check fails (−0.68 against −0.10 at 10–100 kb). A diagnosis from the raw results, with the study file unchanged: the 200 bp window's confinement sphere is about 2.5× smaller in matched units, so its ⟨R²(s)⟩ saturates by 15–20 kb. Its slope stays about −0.1 at every cutoff, including one chosen so that P(10 kb) is equal in both models. E-P gains and the CTCF-pair differences are within 1–2 SEM (about 9 independent samples per case). CPU cost per extruder lifetime: 0.22 h at 1 kb, 1.18 h at 200 bp.
+
+**Not done.** No clock accepted for any preset. Cohesin rates have not been converted to seconds. The study's 200 bp confinement has not been corrected.
+
+**Next concrete step.** Fit the 1 kb mechanics in the source's own geometry (one 70,000-bead chain in the radius-38.2 sphere, no periodic images; scripts prepared, dt choice pending with the owner). Then decide whether the 1 kb preset's confinement should change, and give the 200 bp window of `resolution_jusuf2026` the same physical volume as the 1 kb window before rerunning it.
 
 ## Documentation and tutorial: the 1 kb Jusuf baseline (2026-11-30)
 
