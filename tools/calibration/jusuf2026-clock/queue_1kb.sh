@@ -1,8 +1,8 @@
 #!/bin/bash
 # 1 kb clock queue: pilot (segment 0, in Dropbox) -> production ext1 -> dense ext2 + dt check (local, copied in after)
-D=/c/Users/cbohr/Dropbox/chromatin-studio-data/chromatin-runs/1kb-clock
-LOC=/c/Users/cbohr/chromatin-local/1kb-clock
-export PATH="/c/Users/cbohr/miniforge3/envs/chromatin:/c/Users/cbohr/miniforge3/envs/chromatin/Library/bin:$PATH"
+D=${CLOCK_DATA:?set CLOCK_DATA to the run-data folder (see LOCAL_DATA.md)}
+LOC=${CLOCK_LOCAL:?set CLOCK_LOCAL to a local, non-synced scratch folder}
+# expects the chromatin conda env (and its Library/bin) on PATH
 SRC=$(cygpath -w $D/src-228a5ba); MODEL=$(cygpath -w $D/model-1kb-bare.json); RUN=$(cygpath -w $D/tools/run_1kb.py)
 log(){ echo "$(date -u +%FT%TZ) $*" >> $D/logs/queue.log; }
 done_(){ grep -q '"status": "complete"' "$1/manifest.json" 2>/dev/null; }

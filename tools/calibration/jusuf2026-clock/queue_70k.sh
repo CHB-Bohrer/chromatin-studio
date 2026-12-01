@@ -1,8 +1,8 @@
 #!/bin/bash
 # 70k source-geometry clock: waits for the 1 kb queue to end, then dt check -> trajectories A (seed 1) and B (seed 2).
-D=/c/Users/cbohr/Dropbox/chromatin-studio-data/chromatin-runs/1kb-clock
-OUT=$D/70k; LOC=/c/Users/cbohr/chromatin-local/70k; mkdir -p $OUT $LOC
-export PATH="/c/Users/cbohr/miniforge3/envs/chromatin:/c/Users/cbohr/miniforge3/envs/chromatin/Library/bin:$PATH"
+D=${CLOCK_DATA:?set CLOCK_DATA to the run-data folder (see LOCAL_DATA.md)}
+OUT=$D/70k; LOC=${CLOCK_LOCAL:?set CLOCK_LOCAL to a local, non-synced scratch folder}/70k; mkdir -p $OUT $LOC
+# expects the chromatin conda env (and its Library/bin) on PATH
 w(){ cygpath -w "$1"; }
 SRC=$(w $D/src-228a5ba); MODEL=$(w $D/model-70k-bare.json); RUN=$(w $D/tools/run_70k.py)
 log(){ echo "$(date -u +%FT%TZ) $*" >> $OUT/queue.log; }
