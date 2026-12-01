@@ -67,6 +67,21 @@ STUDY = {
                      "partial_every": 50, "dt_1kb": 0.005, "dt_200bp": 0.01,
                      "separations_kb": [2, 3, 5, 7, 10, 15, 20, 30, 50, 70, 100, 140],
                      "replicas": 3, "seed": 2026},
+        # Rerun of "standard" with equal physical confinement volume. In
+        # "standard" each model's sphere held the window at density 0.3 in its
+        # own bond units; after matching lengths the 200 bp sphere had about
+        # 2.5 times less volume and its chain filled it by ~15-20 kb, which
+        # flattened P(s). Here the 200 bp radius is the 1 kb radius divided by
+        # length_ratio_200bp (one 200 bp bond length in 1 kb bond lengths,
+        # from <R^2(2 kb)> of the standard run: sqrt(2.4 / 23.0) = 0.32),
+        # lengths are matched at 2 kb where neither chain feels the wall, the
+        # slope is fitted over 5-30 kb, and runs are 4 times longer.
+        "matched_volume": {"window": [700, 900], "lattice_units": 3, "lattice_lifetimes": 600, "lattice_interval": 0.5,
+                           "lattice_sample_every": 10, "lifetimes": 16.0, "burn_in_fraction": 0.1,
+                           "sample_every": 2000, "partial_every": 50, "dt_1kb": 0.005, "dt_200bp": 0.01,
+                           "separations_kb": [1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 70, 100, 140],
+                           "length_ratio_200bp": 0.32, "match_kb": 2, "slope_kb": [5, 30],
+                           "replicas": 3, "seed": 2026},
     },
 }
 
@@ -138,6 +153,12 @@ def build_config(params, case, seed):
         start, end = params["window"]
         config = jusuf2026_config(start, end, case["bp"], mechanics, ep_attraction=case["ep"])
         config["simulation"]["dt"] = params["dt_1kb"] if case["bp"] == 1000 else params["dt_200bp"]
+        ratio = params.get("length_ratio_200bp")
+        if ratio and case["bp"] != 1000:
+            # Same physical volume as the 1 kb window's density-0.3 sphere.
+            reference = jusuf2026_config(start, end, 1000, "jusuf2026", ep_attraction=False)
+            config["simulation"]["confinement_radius"] = round(
+                reference["simulation"]["confinement_radius"] / float(ratio), 3)
         speed = _speed(config)
         legs = config["cohesin"]["step_rate"] / config["cohesin"]["off_rate"]
         config["cohesin"].update(step_rate=speed, off_rate=speed / legs)
@@ -303,17 +324,22 @@ def analyze(params, results):
         common = [s for s in seps if s in rec2[0]["separations_kb"]]
         i1 = [seps.index(s) for s in common]
         i2 = [rec2[0]["separations_kb"].index(s) for s in common]
-        ref = 10 if 10 in common else common[len(common) // 2]
+        wanted = params.get("match_kb", 10)
+        ref = wanted if wanted in common else common[len(common) // 2]
+        low, high = params.get("slope_kb", [10, 100])
         # Length unit of the 200 bp model in 1 kb-model units, matched at R^2(ref).
         lam = math.sqrt(r2_1[seps.index(ref)] / r2_2[rec2[0]["separations_kb"].index(ref)])
         cut1, cut2 = 3.0, 3.0 / lam                  # source contact radius: 3 monomer diameters
         prob1 = _at_cutoff(c_1, cut1)[i1]
         prob2 = _at_cutoff(c_2, cut2)[i2]
-        slope1, slope2 = _slope(common, prob1), _slope(common, prob2)
-        summary.update(length_match={"reference_kb": ref, "lambda": lam, "cutoff_1kb": cut1, "cutoff_200bp": cut2},
-                       ps_slope_10_100kb={"1kb": slope1, "200bp": slope2})
+        slope1, slope2 = _slope(common, prob1, low, high), _slope(common, prob2, low, high)
+        summary.update(length_match={"reference_kb": ref, "lambda": lam, "cutoff_1kb": cut1, "cutoff_200bp": cut2,
+                                     "length_ratio_200bp_input": params.get("length_ratio_200bp")},
+                       r2_kb={"separations_kb": common, "1kb": r2_1[i1].tolist(),
+                              "200bp_matched": (np.asarray(r2_2)[i2] * lam ** 2).tolist()})
+        summary[f"ps_slope_{low}_{high}kb"] = {"1kb": slope1, "200bp": slope2}
         if slope1 is not None and slope2 is not None:
-            checks.append(check("ps_slope", "P(s) slope 10-100 kb, 200 bp minus 1 kb", slope2 - slope1, 0.0,
+            checks.append(check("ps_slope", f"P(s) slope {low}-{high} kb, 200 bp minus 1 kb", slope2 - slope1, 0.0,
                                 evidence=NUMERICAL, low=-0.15, high=0.15, unit="log-log slope difference",
                                 note="Consistency between resolutions after matching lengths at one separation. "
                                      "Neither model is fitted to Micro-C here."))
