@@ -12,15 +12,16 @@ Sources: AGENTS.md "Scientific distinctions to preserve", README.md "What this v
 
 **Units and calibration.**
 
-- No preset has an accepted physical clock (Section 11).
+- No preset has an accepted physical clock; the 1 kb fit exists but is limited by its small test box (Section 11).
 - Association inputs are hazards per encounter, not molar $k_\text{on}$ or $K_d$.
 
 **Physics and chemistry.**
 
 - Soft repulsion lets chains pass through each other; topology is not preserved.
-- Nucleosomes are on/off states on fixed beads, with no wrapped DNA, histone identity, tails or histone pool.
+- Nucleosomes are on/off states on fixed sites inside 1 kb beads, with no wrapped DNA, histone identity, tails or histone pool. The sites have no positions of their own: a factor bound to one site is tethered to the centre of its bead.
+- The rules that turn site states into bead-level forces and hazards (attraction weight, spreading weight, per-site binding at a 1 kb bead, shared remodeler rate) are coarse-graining assumptions until they are calibrated against the 200 bp reference.
 - IDRs are coarse bead chains, not sequences. Speckles and nucleoli are imposed fields, not self-assembled condensates. Attraction-mode condensates form by themselves, but their well depths are illustrative and they do not yet bind chromatin. Large clusters alone are not evidence of phase separation.
-- Cohesin barriers are perfect, unloaded cohesin reloads instantly, and there is no loading rate.
+- Unloaded cohesin reloads instantly, and there is no loading rate. Barriers can be leaky (a capture probability per CTCF site).
 - Transcription has no free polymerase pool, no polymerase traffic or backtracking, no introns, and RNA is a point particle with no forces or protein binding.
 - Tethers are anchor springs, with no lamina, pores or membrane mechanics.
 - Many couplings (enhancer contact gates, mark gates, stiffness changes during transcription, body responses) are configurable hypotheses, not fitted laws.

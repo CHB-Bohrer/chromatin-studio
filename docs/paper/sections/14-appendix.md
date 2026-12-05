@@ -13,7 +13,7 @@ This document lives in `docs/paper/` of the repository. Each section is its own 
 | 1 Introduction | `01-introduction.md` | `engine.py`, `schema.py` (limits), overall layout |
 | 2 Chromatin | `02-chromatin.md` | `engine.py` mechanics and integrator, `chromatin_contacts.py` |
 | 3 Proteins | `03-proteins.md` | `engine.py` binding and release, `kinetics.py` |
-| 4 Marks and nucleosomes | `04-marks-nucleosomes.md` | `engine.py` marks, nucleosomes, sliding |
+| 4 Marks and nucleosomes | `04-marks-nucleosomes.md` | `engine.py` marks, nucleosomes, sliding, bead interior (`nucleosomes_per_bead`); `tools/bead_interior_cost.py` |
 | 5 Cohesin | `05-cohesin.md` | `engine.py` cohesin |
 | 6 Nucleus | `06-nucleus.md` | `nucleus.py`, `engine.py` tethers and bodies |
 | 7 Transcription | `07-transcription.md` | `engine.py` regulation, `transcription.py` |

@@ -1,10 +1,28 @@
 # Chromatin Studio project status
 
-Last reviewed: **2026-12-01**. Application: **0.10.0**. Configuration format: **0.1**.
+Last reviewed: **2026-12-05**. Application: **0.10.0**. Configuration format: **0.1**.
 
-The application is a functioning local research prototype with a visual model builder, coupled simulation, live inspection, tests and an editable tutorial. The latest completed feature work is live 1D protein binding, nucleosome accessibility and chromatin remodeling. The current development task is preparing the project for sharing and making its state understandable to future contributors.
+The application is a functioning local research prototype with a visual model builder, coupled simulation, live inspection, tests and an editable tutorial. The latest completed feature work is the 1 kb bead interior: nucleosome sites inside each 1 kb bead, with the 1 kb model as the default. The current development task is preparing the project for sharing and making its state understandable to future contributors.
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
+
+## 1 kb focus: nucleosome sites inside 1 kb beads (2026-12-05)
+
+**Why.** The owner annotated the software paper and decided to focus on the 1 kb coarse-grained model while still simulating nucleosomes, marks, TF binding, remodeling and transcription inside coarse beads, with accurate calibration. On a decision card the owner chose one codebase: 1 kb is the only scale for new work and for the paper; the 200 bp model stays only as the calibration reference for the rules inside 1 kb beads (not a separate project). 10 kb is no longer a focus.
+
+**What changed (engine, schema, interface; optional; K = 1 replays exactly).**
+
+- `chromatin.nucleosomes_per_bead` K (1–16): marks and nucleosome occupancy live on a site lattice of N·K sites. Per-site binding clocks (bond stores `site`), per-site release, writers on their site, recruited coactivator and anchored remodeler rates shared over the anchor bead's K sites, polymerase reads/evicts the site under it, sliding on the site lattice across bead boundaries, spreading in nucleosome equivalents, bead stiffness weighted by occupied fraction, promoter/tether mark gates use "any site". Rules listed in CONTRACT.md.
+- `chromatin.state_interaction_combination` (`deepest` when absent, legacy; `sum`): wells add, and with K > 1 are weighted by marked fractions. Owner's note: "This force does not make sense if simply the larger energy is taken."
+- Optional `proteins[].facilitated_dissociation` `{rate, radius, competitors}`: release + rate × nearby free competitor molecules (reads positions only).
+- Preset `coarse_1kb` ("1 kb working model · 2 Mb"): Jusuf mechanics, K = 5, TF, p300 writer, HP1-like reader on an H3K9me3 domain, one gene with enhancer/promoter, nucleosomes, explicit transcription; illustrative rates. It is the app's startup model. Presets carry a `group` (main / reference); the picker shows 200 bp and 10 kb presets under "Calibration references".
+- Software paper: Sections 0–4, 7, 8, 10–14 updated for the 1 kb focus and the owner's margin questions; new figures `fig-bead-interior`, `fig-protein-modes`; `fig-potentials` redrawn with 1 kb values; prior work with citations in Section 1.5; calibration route in Section 11.
+
+**Evidence (cloud CPU, this session).** Python suite 296 passed, 13 skipped (platform/GPU); Node interface tests 10 of 10; new `tests/test_bead_interior.py` (8). Replay: snapshots of all 14 earlier presets after 3–40 steps are identical to `main` (positions, marks, occupancy, genome tracks, contact energy). Cost (`tools/bead_interior_cost.py`, 300 steps, one core): `coarse_1kb` 24.9 ms/step at K = 1, 27.5 at K = 5, 29.0 at K = 10; reactions 4.5 → 6.1 → 7.8 ms, motion about 21 ms unchanged. Sub-steps at step 0: 1 for every preset except `assembly` (2) and `phase_separation` (50). No scientific workload was run; `coarse_1kb` rates are placeholders.
+
+**Not done.** The coarse-graining weights (per-site hazard at a 1 kb bead, attraction and spreading weights, remodeler sharing) are uncalibrated. The HP1α and Donovan studies have not been rerun at 1 kb. The NumPy engine only for the full chemistry; OpenMM native refuses marks as before. The tutorial still shows 200 bp presets. The 70k-bead source-geometry clock fit has not been started (owner's PC was not reachable from this session).
+
+**Next concrete step.** Start the 70k-bead clock fit at dt 0.004 on the owner's GPU (owner's note: "We must finish this, do whatever is needed"). Then calibrate per-site binding for one human TF against the 200 bp reference, and rerun the HP1α study at 1 kb with and without facilitated dissociation.
 
 ## Review for the owner, and an equal-volume rerun scale (2026-12-01)
 

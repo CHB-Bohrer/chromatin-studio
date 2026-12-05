@@ -74,9 +74,15 @@ class Simulation:
             self.warnings[0] = "A physical mapping is attached (status: " + config["calibration"]["status"] + "). Coordinates and times remain reduced; inspect its baseline and fit diagnostics before biological interpretation."
         self.species = {p["id"]: p for p in config.get("proteins", [])}
         self.mark_config = {m["id"]: m for m in config.get("marks", [])}
-        self.marks = {key: np.zeros(self.n_chromatin, dtype=bool) for key in self.mark_config}
+        # Bead interior (optional): each chromatin bead holds K nucleosome
+        # sites on a fine 1D lattice of N*K sites. Marks and occupancy live on
+        # the sites; 3D mechanics stays on the beads. K = 1 (default) makes a
+        # site and a bead the same thing, with identical random draws.
+        self.sites_per_bead = int(self.chrom.get("nucleosomes_per_bead", 1))
+        self.n_sites = self.n_chromatin * self.sites_per_bead
+        self.marks = {key: np.zeros(self.n_sites, dtype=bool) for key in self.mark_config}
         for region in self.chrom.get("initial_marks", []):
-            self.marks[region["mark"]][int(region["start"]):int(region["end"]) + 1] = True
+            self.marks[region["mark"]][self._site_slice(region["start"], region["end"])] = True
         self.bodies = [b for b in config.get("bodies", []) if b.get("enabled", True)]
         # Optional whole-nucleus envelope and tethering elements. Disabled
         # (absent) by default, so legacy models keep identical forces and RNG use.
@@ -151,7 +157,7 @@ class Simulation:
             coverage[species][interval] = True
         self.nucleosome_config = copy.deepcopy(self.chrom.get("nucleosomes", {}))
         self.nucleosomes_enabled = bool(self.nucleosome_config.get("enabled", False))
-        self.nucleosome_occupied = np.ones(self.n_chromatin, dtype=bool)
+        self.nucleosome_occupied = np.ones(self.n_sites, dtype=bool)
         self.nucleosome_counters = {"endpoint_evictions": 0, "endpoint_reassemblies": 0,
                                     "mark_reset_intervals": 0, "slides": 0}
         if self.nucleosomes_enabled:
@@ -159,10 +165,10 @@ class Simulation:
             if occupancy == 0:
                 self.nucleosome_occupied[:] = False
             elif occupancy < 1:
-                self.nucleosome_occupied[:] = self.rng.random(self.n_chromatin) < occupancy
-            # Explicit intervals override the sampled initial state, in order.
+                self.nucleosome_occupied[:] = self.rng.random(self.n_sites) < occupancy
+            # Explicit intervals (in beads) override the sampled initial state, in order.
             for region in self.nucleosome_config.get("initial_regions", []):
-                self.nucleosome_occupied[int(region["start"]):int(region["end"]) + 1] = bool(region["occupied"])
+                self.nucleosome_occupied[self._site_slice(region["start"], region["end"])] = bool(region["occupied"])
             self._clear_vacant_marks()
         self.last_substeps = 1
         self.explicit_transcription = None
@@ -280,6 +286,47 @@ class Simulation:
                 affinity[particle["index"]] = float(body.get("protein_affinity", {}).get(particle["species"], 0)) / n
             self._body_affinities.append(affinity * float(body.get("strength", 1)))
 
+    # --- Bead interior: site <-> bead bookkeeping (read-only helpers) -------
+    def _site_slice(self, start, end):
+        """Sites of beads start..end inclusive."""
+        k = self.sites_per_bead
+        return slice(int(start) * k, (int(end) + 1) * k)
+
+    def _per_bead(self, values):
+        """View site values as (beads, K)."""
+        return np.asarray(values).reshape(self.n_chromatin, self.sites_per_bead)
+
+    def bead_mark_fraction(self, key):
+        """Fraction of a bead's nucleosome sites carrying a mark (0 or 1 when K = 1)."""
+        return self._per_bead(self.marks[key]).mean(axis=1)
+
+    def bead_marked(self, key):
+        """True where any site of the bead carries the mark (the bead flag when K = 1)."""
+        return self._per_bead(self.marks[key]).any(axis=1)
+
+    def bead_occupied_fraction(self):
+        """Fraction of a bead's nucleosome sites that are occupied."""
+        return self._per_bead(self.nucleosome_occupied).mean(axis=1)
+
+    def _occupancy_factor(self, occupied_value, vacant_value):
+        """Per-bead occupied/vacant factor, weighted by the occupied fraction.
+
+        For K = 1 the fraction is exactly 0 or 1, so this equals the original
+        per-bead choice bit for bit.
+        """
+        fraction = self.bead_occupied_fraction()
+        return fraction * float(occupied_value) + (1 - fraction) * float(vacant_value)
+
+    def _site_of(self, bond):
+        """Nucleosome site of a chromatin bond (the bead itself when K = 1)."""
+        return int(bond.get("site", bond["a"]))
+
+    def _bead_marks_view(self):
+        """Bead-level mark values for reports: flags (K = 1) or fractions (K > 1)."""
+        if self.sites_per_bead == 1:
+            return {key: flags.astype(int).tolist() for key, flags in self.marks.items()}
+        return {key: np.round(self.bead_mark_fraction(key), 4).tolist() for key in self.marks}
+
     def local_persistence(self):
         values = np.full(self.n_chromatin, float(self.chrom.get("persistence_length", 0)))
         for gene in self.genes:
@@ -287,9 +334,9 @@ class Simulation:
                 spec = gene["config"]
                 values[int(spec["start"]):int(spec["end"]) + 1] *= float(spec.get("persistence_multiplier", 1))
         if self.nucleosomes_enabled:
-            values *= np.where(self.nucleosome_occupied,
-                               float(self.nucleosome_config.get("occupied_persistence_multiplier", 1)),
-                               float(self.nucleosome_config.get("vacant_persistence_multiplier", 0.5)))
+            values *= self._occupancy_factor(
+                self.nucleosome_config.get("occupied_persistence_multiplier", 1),
+                self.nucleosome_config.get("vacant_persistence_multiplier", 0.5))
         return values
 
     def _build_attraction(self):
@@ -507,8 +554,19 @@ class Simulation:
 
     def _chromatin_contact_state(self):
         from .chromatin_contacts import compute_chromatin_contacts
-        return compute_chromatin_contacts(self.positions[:self.n_chromatin], self.marks,
-                                          self.chrom.get("state_interactions", []))
+        combination = self.chrom.get("state_interaction_combination", "deepest")
+        if self.sites_per_bead == 1:
+            return compute_chromatin_contacts(self.positions[:self.n_chromatin], self.marks,
+                                              self.chrom.get("state_interactions", []), combination)
+        # Bead interior: wells are weighted by the fraction of each bead's
+        # nucleosome sites carrying the mark (and with no mark, for "unmodified").
+        fractions = {key: self.bead_mark_fraction(key) for key in self.marks}
+        any_mark = (np.logical_or.reduce(list(self.marks.values())) if self.marks
+                    else np.zeros(self.n_sites, dtype=bool))
+        unmodified = 1.0 - self._per_bead(any_mark).mean(axis=1)
+        return compute_chromatin_contacts(self.positions[:self.n_chromatin], fractions,
+                                          self.chrom.get("state_interactions", []), combination,
+                                          unmodified=unmodified)
 
     def integration_substeps(self):
         """Conservative stability subdivision; chemistry still advances each dt.
@@ -604,8 +662,8 @@ class Simulation:
         association; beads without a listed mark use ``unmodified``.
         """
         mapping = self.species[species_id].get("mark_off_rate_multiplier") or {}
-        result = np.full(self.n_chromatin, float(mapping.get("unmodified", 1)))
-        mapped = np.zeros(self.n_chromatin, dtype=bool)
+        result = np.full(self.n_sites, float(mapping.get("unmodified", 1)))
+        mapped = np.zeros(self.n_sites, dtype=bool)
         for mark, flags in self.marks.items():
             if mark in mapping:
                 value = float(mapping[mark])
@@ -614,16 +672,16 @@ class Simulation:
                 mapped |= flags
         return result
 
-    def _mark_release_factor(self, species_id, bead):
+    def _mark_release_factor(self, species_id, site):
         mapping = self.species[species_id].get("mark_off_rate_multiplier")
         if not mapping:
             return 1.0
-        listed = [float(mapping[mark]) for mark, flags in self.marks.items() if mark in mapping and flags[bead]]
+        listed = [float(mapping[mark]) for mark, flags in self.marks.items() if mark in mapping and flags[site]]
         return min(listed) if listed else float(mapping.get("unmodified", 1))
 
     def _chromatin_off_rates(self, species_id, base_rate=None):
         protein = self.species[species_id]
-        rates = np.full(self.n_chromatin, float(protein.get("off_rate", 0) if base_rate is None else base_rate))
+        rates = np.full(self.n_sites, float(protein.get("off_rate", 0) if base_rate is None else base_rate))
         if self.nucleosomes_enabled:
             factors = protein.get("nucleosome_off_rate_multiplier", {})
             rates *= np.where(self.nucleosome_occupied, float(factors.get("occupied", 1)),
@@ -637,16 +695,40 @@ class Simulation:
         fallback = self.species[particle["species"]].get("off_rate", 0) if bond["kind"] == "chromatin" else 0
         rate = float(bond.get("off_rate", fallback))
         if bond["kind"] == "chromatin" and self.nucleosomes_enabled:
-            state = "occupied" if self.nucleosome_occupied[bond["a"]] else "vacant"
+            state = "occupied" if self.nucleosome_occupied[self._site_of(bond)] else "vacant"
             rate *= float(self.species[particle["species"]].get("nucleosome_off_rate_multiplier", {}).get(state, 1))
         if bond["kind"] == "chromatin":
-            rate *= self._mark_release_factor(particle["species"], bond["a"])
+            rate *= self._mark_release_factor(particle["species"], self._site_of(bond))
+            rate += self._facilitated_release(particle["species"], bond["a"])
         return rate
+
+    def _facilitated_release(self, species_id, bead):
+        """Optional facilitated dissociation: extra release hazard per nearby free competitor.
+
+        ``facilitated_dissociation = {"rate", "radius", "competitors"}`` adds
+        rate x (number of competitor molecules with no chromatin bond that have
+        a particle within radius of the bead). It reads positions and bonds
+        only and draws no random numbers; absent, it adds 0 (Graham et al. 2011).
+        """
+        spec = self.species[species_id].get("facilitated_dissociation")
+        if not spec or float(spec.get("rate", 0)) <= 0:
+            return 0.0
+        competitors = set(spec.get("competitors", []))
+        bound = {self._particle_info[b["b"]]["molecule"] for b in self.bindings if b["kind"] == "chromatin"}
+        radius2 = float(spec["radius"]) ** 2
+        centre = self.positions[bead]
+        nearby = set()
+        for p in self.protein_particles:
+            if p["species"] in competitors and p["molecule"] not in bound and p["molecule"] not in nearby:
+                delta = self.positions[p["index"]] - centre
+                if float(np.dot(delta, delta)) < radius2:
+                    nearby.add(p["molecule"])
+        return float(spec["rate"]) * len(nearby)
 
     def _chromatin_affinity(self, species_id):
         mapping = self.species[species_id].get("chromatin_affinity", {})
-        result = np.full(self.n_chromatin, float(mapping.get("unmodified", 0)))
-        mapped = np.zeros(self.n_chromatin, dtype=bool)
+        result = np.full(self.n_sites, float(mapping.get("unmodified", 0)))
+        mapped = np.zeros(self.n_sites, dtype=bool)
         for mark, flags in self.marks.items():
             if mark in mapping:
                 value = float(mapping[mark])
@@ -654,12 +736,16 @@ class Simulation:
                 result[flags & mapped] = np.maximum(result[flags & mapped], value)
                 mapped |= flags
         if species_id in self._region_affinity_multipliers:
-            result *= self._region_affinity_multipliers[species_id]
+            result *= np.repeat(self._region_affinity_multipliers[species_id], self.sites_per_bead)
         if self.nucleosomes_enabled:
             factors = self.species[species_id].get("nucleosome_affinity", {})
             result *= np.where(self.nucleosome_occupied, float(factors.get("occupied", 1)),
                                float(factors.get("vacant", 1)))
         return result
+
+    def _bead_affinity(self, species_id):
+        """Encounter multiplier of a whole bead: the sum over its sites (the site value when K = 1)."""
+        return self._per_bead(self._chromatin_affinity(species_id)).sum(axis=1)
 
     def _clear_vacant_marks(self):
         if self.nucleosomes_enabled:
@@ -682,19 +768,25 @@ class Simulation:
         coactivator's TF anchor. A paused polymerase remains engaged and can
         contribute the gene's optional remodeling hazard at its present bead.
         """
-        eviction = np.full(self.n_chromatin, float(self.nucleosome_config.get("eviction_rate", 0)))
-        reassembly = np.full(self.n_chromatin, float(self.nucleosome_config.get("reassembly_rate", 0)))
+        # Background hazards are per nucleosome site. With K sites per bead, an
+        # anchored remodeler's hazard is shared equally by the K sites of its
+        # anchor bead (its total catalytic rate is conserved); a polymerase acts
+        # on the site under it.
+        k = self.sites_per_bead
+        eviction = np.full(self.n_sites, float(self.nucleosome_config.get("eviction_rate", 0)))
+        reassembly = np.full(self.n_sites, float(self.nucleosome_config.get("reassembly_rate", 0)))
         if any(float(p.get("nucleosome_eviction_rate", 0)) or
                float(p.get("nucleosome_reassembly_rate", 0)) for p in self.species.values()):
             for molecule, bead in self._remodeling_targets():
                 protein = self.species[self.molecules[molecule]["species"]]
-                eviction[bead] += float(protein.get("nucleosome_eviction_rate", 0))
-                reassembly[bead] += float(protein.get("nucleosome_reassembly_rate", 0))
+                sites = self._site_slice(bead, bead)
+                eviction[sites] += float(protein.get("nucleosome_eviction_rate", 0)) / k
+                reassembly[sites] += float(protein.get("nucleosome_reassembly_rate", 0)) / k
         for gene in self.genes:
             rate = float(gene["config"].get("nucleosome_eviction_rate", 0))
             if rate and gene["polymerases"]:
-                beads = np.clip(np.floor(gene["polymerases"]).astype(int), 0, self.n_chromatin - 1)
-                np.add.at(eviction, beads, rate)
+                sites = np.clip(np.floor(np.asarray(gene["polymerases"]) * k).astype(int), 0, self.n_sites - 1)
+                np.add.at(eviction, sites, rate)
         return eviction, reassembly
 
     def _advance_nucleosomes(self, dt):
@@ -716,11 +808,11 @@ class Simulation:
             return
         total = eviction + reassembly
         positive = total > 0
-        transition = np.zeros(self.n_chromatin)
+        transition = np.zeros(self.n_sites)
         transition[positive] = _probability(total[positive], dt) / total[positive]
         final_vacant = eviction * transition
         final_occupied = reassembly * transition
-        uniforms = self.rng.random(self.n_chromatin)
+        uniforms = self.rng.random(self.n_sites)
         self.nucleosome_occupied[:] = np.where(occupied, uniforms >= final_vacant,
                                                uniforms < final_occupied)
         # Analytically final_vacant <= any_eviction; max protects the nesting
@@ -738,14 +830,18 @@ class Simulation:
             self._event("nucleosome", f"{counts['endpoint_evictions']} occupied→vacant; "
                         f"{counts['endpoint_reassemblies']} vacant→occupied; "
                         f"{counts['mark_reset_intervals']} occupied-site mark-reset intervals")
-        for bead in np.flatnonzero(occupied != self.nucleosome_occupied):
-            self._genomic_event("nucleosome_eviction" if occupied[bead] else "nucleosome_reassembly",
-                bead, dt, reason="turnover_endpoint", occupied=bool(self.nucleosome_occupied[bead]),
-                eviction_rate=float(eviction[bead]), reassembly_rate=float(reassembly[bead]))
-        for bead in np.flatnonzero(reset & self.nucleosome_occupied):
-            self._genomic_event("nucleosome_reset", bead, dt,
+        for site in np.flatnonzero(occupied != self.nucleosome_occupied):
+            self._genomic_event("nucleosome_eviction" if occupied[site] else "nucleosome_reassembly",
+                site // self.sites_per_bead, dt, reason="turnover_endpoint", occupied=bool(self.nucleosome_occupied[site]),
+                eviction_rate=float(eviction[site]), reassembly_rate=float(reassembly[site]), **self._site_field(site))
+        for site in np.flatnonzero(reset & self.nucleosome_occupied):
+            self._genomic_event("nucleosome_reset", site // self.sites_per_bead, dt,
                 reason="evicted_and_reassembled_within_interval", occupied=True,
-                eviction_rate=float(eviction[bead]), reassembly_rate=float(reassembly[bead]))
+                eviction_rate=float(eviction[site]), reassembly_rate=float(reassembly[site]), **self._site_field(site))
+
+    def _site_field(self, site):
+        """Extra event field naming the nucleosome site, only when beads hold several."""
+        return {"site": int(site)} if self.sites_per_bead > 1 else {}
 
     def _advance_nucleosome_sliding(self, dt):
         """Coarse remodeling hops, exact conditional on frozen protein anchors.
@@ -768,11 +864,14 @@ class Simulation:
         while targets:
             candidates, hazards = [], []
             for molecule, anchor, rate in targets:
+                # Sources: the anchor bead's sites and the site on either side
+                # (for K = 1, the anchor and its two neighbours, as before).
+                k = self.sites_per_bead
                 moves = [(source, destination)
-                         for source in range(max(0, anchor - 1), min(self.n_chromatin, anchor + 2))
+                         for source in range(max(0, anchor * k - 1), min(self.n_sites, (anchor + 1) * k + 1))
                          if self.nucleosome_occupied[source]
                          for destination in (source - 1, source + 1)
-                         if 0 <= destination < self.n_chromatin and not self.nucleosome_occupied[destination]]
+                         if 0 <= destination < self.n_sites and not self.nucleosome_occupied[destination]]
                 if not moves:
                     continue
                 candidates.extend((molecule, anchor, source, destination, rate) for source, destination in moves)
@@ -794,17 +893,26 @@ class Simulation:
                 flags[destination], flags[source] = flags[source], False
             self.nucleosome_counters["slides"] += 1
             count += 1
-            self._genomic_event("nucleosome_slide", source, dt, time=self.time + elapsed,
-                timing="sampled_slide", reason="anchored_remodeler", to_bead=int(destination),
+            k = self.sites_per_bead
+            self._genomic_event("nucleosome_slide", source // k, dt, time=self.time + elapsed,
+                timing="sampled_slide", reason="anchored_remodeler", to_bead=int(destination // k),
+                **({"site": int(source), "to_site": int(destination)} if k > 1 else {}),
                 molecule=int(molecule), species=self.molecules[molecule]["species"],
                 anchor_bead=int(anchor), rate=rate)
 
     def nucleosome_state(self):
         """Read occupancy without treating disabled occupancy as a measurement."""
+        if self.nucleosomes_enabled and self.sites_per_bead > 1:
+            per_bead = np.round(self.bead_occupied_fraction(), 4).tolist()
+            extra = {"sites_per_bead": self.sites_per_bead,
+                     "site_occupied": self.nucleosome_occupied.astype(int).tolist()}
+        else:
+            per_bead = self.nucleosome_occupied.astype(int).tolist() if self.nucleosomes_enabled else []
+            extra = {}
         return {"enabled": self.nucleosomes_enabled,
-                "occupied": self.nucleosome_occupied.astype(int).tolist() if self.nucleosomes_enabled else [],
+                "occupied": per_bead,
                 "occupied_fraction": float(np.mean(self.nucleosome_occupied)) if self.nucleosomes_enabled else None,
-                **self.nucleosome_counters}
+                **extra, **self.nucleosome_counters}
 
     def _advance_binding(self, dt, chromatin_tree=None):
         retained = []
@@ -828,8 +936,10 @@ class Simulation:
         # Optional limit on protein bonds per chromatin bead (all species together).
         # Absent: unlimited, as before. Checked only when a capture is accepted, so
         # the random draws are the same with or without it.
+        # With K nucleosome sites per bead the cap applies to each site.
         bead_capacity = self.chrom.get("binding_capacity")
-        used_bead = np.zeros(self.n_chromatin, dtype=int)
+        k_sites = self.sites_per_bead
+        used_bead = np.zeros(self.n_sites, dtype=int)
         existing = set()
         molecule_chromatin = set()
         for bond in self.bindings:
@@ -840,7 +950,7 @@ class Simulation:
                     used_site[index] += 1
             if bond["kind"] == "chromatin":
                 molecule_chromatin.add((self._particle_info[bond["b"]]["molecule"], bond["a"]))
-                used_bead[bond["a"]] += 1
+                used_bead[self._site_of(bond)] += 1
 
         def available(particle):
             return (particle["sticker"] and used_site[particle["index"]] < particle["capacity"]
@@ -851,14 +961,18 @@ class Simulation:
         if not active:
             return
         chromatin_tree = cKDTree(self.positions[:self.n_chromatin]) if chromatin_tree is None else chromatin_tree
+        # Per-site encounter hazards. A bead's hazard is the sum over its sites.
         binding_rates = {key: float(value.get("on_rate", 0)) * self._chromatin_affinity(key)
                          for key, value in self.species.items()}
+        bead_rates = (binding_rates if k_sites == 1 else
+                      {key: self._per_bead(value).sum(axis=1) for key, value in binding_rates.items()})
         active_indices = np.array([p["index"] for p in active], dtype=int)
         captures = self.radii[active_indices] + self.bond_length
         neighborhoods = chromatin_tree.query_ball_point(self.positions[active_indices], captures, return_sorted=True)
         for particle, capture, neighborhood in zip(active, captures, neighborhoods):
             index = particle["index"]
-            rates = binding_rates[particle["species"]]
+            rates = bead_rates[particle["species"]]
+            site_rates = binding_rates[particle["species"]]
             neighbors = np.asarray(neighborhood, dtype=int)
             if not neighbors.size:
                 continue
@@ -868,9 +982,19 @@ class Simulation:
             for chromatin in neighbors:
                 if (particle["molecule"], int(chromatin)) in molecule_chromatin:
                     continue
-                waiting = self.rng.exponential(1.0 / rates[chromatin])
-                if waiting < dt:
-                    candidates.append((waiting, int(chromatin), index, "chromatin", None))
+                if k_sites == 1:
+                    waiting = self.rng.exponential(1.0 / rates[chromatin])
+                    if waiting < dt:
+                        candidates.append((waiting, int(chromatin), index, "chromatin", None, int(chromatin)))
+                    continue
+                # Bead interior: one exponential clock per nucleosome site, so
+                # the factor binds a particular site with that site's hazard.
+                for site in range(int(chromatin) * k_sites, (int(chromatin) + 1) * k_sites):
+                    if site_rates[site] <= 0:
+                        continue
+                    waiting = self.rng.exponential(1.0 / site_rates[site])
+                    if waiting < dt:
+                        candidates.append((waiting, int(chromatin), index, "chromatin", None, site))
         cutoff = max([0] + [float(r["radius"]) for r in self.interactions.values() if float(r.get("on_rate", 0)) > 0])
         encounter_pairs = neighbor_pairs(self.positions[active_indices], cutoff)
         for left, right in encounter_pairs:
@@ -888,15 +1012,15 @@ class Simulation:
                 continue
             waiting = self.rng.exponential(1.0 / float(interaction["on_rate"]))
             if waiting < dt:
-                candidates.append((waiting, a["index"], b["index"], "protein", interaction))
+                candidates.append((waiting, a["index"], b["index"], "protein", interaction, None))
         # Exponential clocks order competing encounters and prevent overbooking sites.
-        for waiting, a, b, kind, interaction in sorted(candidates, key=lambda item: item[0]):
+        for waiting, a, b, kind, interaction, site in sorted(candidates, key=lambda item: item[0]):
             pa, pb = self._particle_info.get(a), self._particle_info[b]
             if not available(pb) or (pa is not None and not available(pa)):
                 continue
             if kind == "chromatin" and (pb["molecule"], a) in molecule_chromatin:
                 continue
-            if kind == "chromatin" and bead_capacity is not None and used_bead[a] >= int(bead_capacity):
+            if kind == "chromatin" and bead_capacity is not None and used_bead[site] >= int(bead_capacity):
                 continue
             if tuple(sorted((a, b))) in existing:
                 continue
@@ -904,12 +1028,15 @@ class Simulation:
                 off_rate = float(self.species[pb["species"]].get("off_rate", 0))
                 stiffness = 12.0
                 molecule_chromatin.add((pb["molecule"], a))
-                used_bead[a] += 1
+                used_bead[site] += 1
             else:
                 off_rate = float(interaction.get("off_rate", 0))
                 stiffness = float(interaction.get("strength", 1))
-            self.bindings.append({"a": a, "b": b, "kind": kind, "off_rate": off_rate,
-                                  "k": stiffness, "rest": float(self.radii[a] + self.radii[b])})
+            bond = {"a": a, "b": b, "kind": kind, "off_rate": off_rate,
+                    "k": stiffness, "rest": float(self.radii[a] + self.radii[b])}
+            if kind == "chromatin" and k_sites > 1:
+                bond["site"] = int(site)
+            self.bindings.append(bond)
             existing.add(tuple(sorted((a, b))))
             for particle in (pa, pb):
                 if particle is not None:
@@ -920,24 +1047,28 @@ class Simulation:
                 self._genomic_event("chromatin_bind", a, dt, time=self.time + waiting,
                     timing="sampled_encounter", reason="capture_encounter", particle=int(b),
                     molecule=int(pb["molecule"]), species=pb["species"],
-                    on_rate=float(binding_rates[pb["species"]][a]),
-                    off_rate=self._bond_off_rate(self.bindings[-1]))
+                    on_rate=float(binding_rates[pb["species"]][site]),
+                    off_rate=self._bond_off_rate(self.bindings[-1]), **self._site_field(site))
 
     def _advance_marks(self, dt, chromatin_tree=None):
         if not self.marks:
             return
         self._clear_vacant_marks()
-        write = {key: np.zeros(self.n_chromatin) for key in self.marks}
-        erase = {key: np.full(self.n_chromatin, float(self.mark_config[key].get("decay_rate", 0))) for key in self.marks}
+        # Hazards are per nucleosome site. A bound writer acts on the site it
+        # holds; a recruited coactivator shares its rate over the K sites of
+        # its anchor bead (identical to the per-bead rule when K = 1).
+        k = self.sites_per_bead
+        write = {key: np.zeros(self.n_sites) for key in self.marks}
+        erase = {key: np.full(self.n_sites, float(self.mark_config[key].get("decay_rate", 0))) for key in self.marks}
         for bond in self.bindings:
             if bond["kind"] != "chromatin":
                 continue
             protein = self.species[self._particle_info[bond["b"]]["species"]]
             rate = float(protein.get("catalytic_rate", 0))
             if protein.get("writer_mark") in write:
-                write[protein["writer_mark"]][bond["a"]] += rate
+                write[protein["writer_mark"]][self._site_of(bond)] += rate
             if protein.get("eraser_mark") in erase:
-                erase[protein["eraser_mark"]][bond["a"]] += rate
+                erase[protein["eraser_mark"]][self._site_of(bond)] += rate
         # Recruitment extends catalysis only to the actual TF anchor of an
         # existing one-hop protein bond. One coactivator can reach several
         # anchors, but duplicate IDR links/regions do not multiply its rate at
@@ -954,9 +1085,9 @@ class Simulation:
                 protein = self.species[self.molecules[molecule]["species"]]
                 rate = float(protein.get("catalytic_rate", 0))
                 if protein.get("writer_mark") in write:
-                    write[protein["writer_mark"]][bead] += rate
+                    write[protein["writer_mark"]][self._site_slice(bead, bead)] += rate / k
                 if protein.get("eraser_mark") in erase:
-                    erase[protein["eraser_mark"]][bead] += rate
+                    erase[protein["eraser_mark"]][self._site_slice(bead, bead)] += rate / k
         contact_radius = max([0] + [float(m["contact_radius"]) for m in self.mark_config.values() if float(m.get("spread_rate", 0)) > 0])
         contact_pairs = neighbor_pairs(self.positions[:self.n_chromatin], contact_radius, tree=chromatin_tree)
         delta = self.positions[contact_pairs[:, 0]] - self.positions[contact_pairs[:, 1]]
@@ -969,20 +1100,31 @@ class Simulation:
                 # Each undirected contact contributes its donor state to the
                 # opposite target. This exactly matches a dense adjacency dot
                 # product, with no N-by-N adjacency or displacement arrays.
-                donors = np.bincount(pairs[:, 0], weights=state[pairs[:, 1]], minlength=self.n_chromatin)
-                donors += np.bincount(pairs[:, 1], weights=state[pairs[:, 0]], minlength=self.n_chromatin)
+                if k == 1:
+                    donors = np.bincount(pairs[:, 0], weights=state[pairs[:, 1]], minlength=self.n_chromatin)
+                    donors += np.bincount(pairs[:, 1], weights=state[pairs[:, 0]], minlength=self.n_chromatin)
+                else:
+                    # Bead interior: donors are counted in nucleosome
+                    # equivalents. A contacting bead contributes its marked
+                    # fraction; the other sites of a site's own bead count the
+                    # same way (they are always within 1 kb). [Assumption: to
+                    # be calibrated against the nucleosome-resolution model.]
+                    marked = self._per_bead(state).sum(axis=1).astype(float)
+                    per_bead = np.bincount(pairs[:, 0], weights=marked[pairs[:, 1]], minlength=self.n_chromatin)
+                    per_bead += np.bincount(pairs[:, 1], weights=marked[pairs[:, 0]], minlength=self.n_chromatin)
+                    donors = (np.repeat(per_bead + marked, k) - state) / k
                 write[key] += spread * donors
             if self.nucleosomes_enabled:
                 write[key][~self.nucleosome_occupied] = 0
             total = write[key] + erase[key]
             positive = total > 0
-            flip = np.zeros(self.n_chromatin)
+            flip = np.zeros(self.n_sites)
             hazard = np.where(state, erase[key], write[key])
             flip[positive] = hazard[positive] / total[positive] * _probability(total[positive], dt)
-            changed = self.rng.random(self.n_chromatin) < flip
+            changed = self.rng.random(self.n_sites) < flip
             if np.any(changed):
                 state[changed] = ~state[changed]
-                self._event("mark", f"{key}: {int(changed.sum())} bead changes")
+                self._event("mark", f"{key}: {int(changed.sum())} {'bead' if k == 1 else 'nucleosome'} changes")
 
     def _load_cohesin(self, ignore=None):
         occupied = {bead for pair in self.cohesin if pair is not ignore for bead in pair}
@@ -1066,8 +1208,8 @@ class Simulation:
         rate = float(spec.get("attach_rate" if kind == "attach" else "detach_rate", 0))
         if self.nucleosomes_enabled:
             factors = spec.get("occupancy_attach_multiplier" if kind == "attach" else "occupancy_detach_multiplier", {})
-            rate *= float(factors.get("occupied" if self.nucleosome_occupied[bead] else "vacant", 1))
-        if kind == "attach" and spec.get("required_mark") and not self.marks[spec["required_mark"]][bead]:
+            rate *= float(self._occupancy_factor(factors.get("occupied", 1), factors.get("vacant", 1))[bead])
+        if kind == "attach" and spec.get("required_mark") and not self.bead_marked(spec["required_mark"])[bead]:
             return 0.0
         return rate
 
@@ -1141,9 +1283,9 @@ class Simulation:
     def _legacy_gene_on_rate(self, spec):
         promoter = int(spec["start"])
         required, repressive = spec.get("required_mark"), spec.get("repressive_mark")
-        if required and not self.marks[required][promoter]:
+        if required and not self.bead_marked(required)[promoter]:
             return 0.0
-        if repressive and self.marks[repressive][promoter]:
+        if repressive and self.bead_marked(repressive)[promoter]:
             return 0.0
         activators = set()
         for bond in self.bindings:
@@ -1232,7 +1374,7 @@ class Simulation:
                       "activation_contribution": float(region.get("activation_gain", 0)) * signal if active else 0.0,
                       "initiation_contribution": float(region.get("initiation_gain", 0)) * signal if active else 0.0}
             if include_marks:
-                record["mark_fractions"] = {mark: float(np.mean(flags[start:end + 1]))
+                record["mark_fractions"] = {mark: float(np.mean(flags[self._site_slice(start, end)]))
                                             for mark, flags in self.marks.items()}
             records.append(record)
         return records
@@ -1240,8 +1382,8 @@ class Simulation:
     def _gene_regulatory_rates(self, spec, region_records):
         required, repressive = spec.get("required_mark"), spec.get("repressive_mark")
         promoter = int(spec["start"])
-        required_present = bool(self.marks[required][promoter]) if required else None
-        repressive_present = bool(self.marks[repressive][promoter]) if repressive else None
+        required_present = bool(self.bead_marked(required)[promoter]) if required else None
+        repressive_present = bool(self.bead_marked(repressive)[promoter]) if repressive else None
         gate = (required_present is not False) and (repressive_present is not True)
         base_on, base_initiation = float(spec.get("on_rate", 0)), float(spec.get("initiation_rate", 0))
         regional = spec["id"] in self._regions_by_gene
@@ -1308,8 +1450,8 @@ class Simulation:
                            "speckle_gain": float(spec.get("speckle_gain", 0)),
                            "contact_mode": "released_rna_position" if explicit else "gene_contact"},
             "nucleosomes": {"enabled": self.nucleosomes_enabled,
-                            "promoter_occupied": bool(self.nucleosome_occupied[promoter]) if self.nucleosomes_enabled else None,
-                            "gene_occupied_fraction": float(np.mean(self.nucleosome_occupied[int(spec["start"]):int(spec["end"]) + 1])) if self.nucleosomes_enabled else None}}
+                            "promoter_occupied": bool(self.bead_occupied_fraction()[promoter] >= 0.5) if self.nucleosomes_enabled else None,
+                            "gene_occupied_fraction": float(np.mean(self.nucleosome_occupied[self._site_slice(spec["start"], spec["end"])])) if self.nucleosomes_enabled else None}}
         return {"id": spec["id"], "mode": "regions" if regional else "legacy",
                 "base_on_rate": base_on, "effective_on_rate": on_rate,
                 "base_initiation_rate": base_initiation,
@@ -1488,7 +1630,8 @@ class Simulation:
             particle = self._particle_info[bond["b"]]
             binding_sites.append({"bead": int(bond["a"]), "particle": int(bond["b"]),
                                   "molecule": int(particle["molecule"]), "species": particle["species"],
-                                  "off_rate": self._bond_off_rate(bond)})
+                                  "off_rate": self._bond_off_rate(bond),
+                                  **({"site": self._site_of(bond)} if self.sites_per_bead > 1 else {})})
             key = (bond["a"], particle["molecule"])
             if key not in seen:
                 occupancy[particle["species"]][bond["a"]] += 1
@@ -1496,15 +1639,20 @@ class Simulation:
         bp_per_bead = self.chrom.get("bp_per_bead", 1)
         return {"bp_per_bead": bp_per_bead,
                 "span_bp": self.n_chromatin * bp_per_bead,
-                "nucleosome_occupancy_runs": (_run_length_encode(self.nucleosome_occupied.astype(int))
-                                             if self.nucleosomes_enabled else []),
+                "nucleosome_occupancy_runs": ((_run_length_encode(self.nucleosome_occupied.astype(int))
+                                               if self.sites_per_bead == 1 else
+                                               _run_length_encode(np.round(self.bead_occupied_fraction(), 4)))
+                                              if self.nucleosomes_enabled else []),
+                "nucleosomes_per_bead": self.sites_per_bead,
                 "persistence_runs": _run_length_encode(self.local_persistence()),
-                "affinity_runs": {species_id: _run_length_encode(self._chromatin_affinity(species_id))
+                "affinity_runs": {species_id: _run_length_encode(self._bead_affinity(species_id))
                                   for species_id in self.species},
                 "on_rate_runs": {species_id: _run_length_encode(float(protein.get("on_rate", 0)) *
-                                                                self._chromatin_affinity(species_id))
+                                                                self._bead_affinity(species_id))
                                  for species_id, protein in self.species.items()},
-                "off_rate_runs": {species_id: _run_length_encode(self._chromatin_off_rates(species_id))
+                "off_rate_runs": {species_id: _run_length_encode(
+                                      self._chromatin_off_rates(species_id) if self.sites_per_bead == 1
+                                      else self._per_bead(self._chromatin_off_rates(species_id)).mean(axis=1))
                                   for species_id in self.species},
                 "binding_sites": binding_sites,
                 "tether_runs": _run_length_encode(self._tether_attached_array()),
@@ -1681,7 +1829,7 @@ class Simulation:
     def snapshot(self):
         chromatin = self.positions[:self.n_chromatin]
         bound = {self._particle_info[b["b"]]["molecule"] for b in self.bindings if b["kind"] == "chromatin"}
-        marked = np.any(np.asarray(list(self.marks.values())), axis=0) if self.marks else np.zeros(self.n_chromatin, bool)
+        marked = np.any(np.asarray(list(self.marks.values())), axis=0) if self.marks else np.zeros(self.n_sites, bool)
         rg = float(np.sqrt(np.mean(np.sum((chromatin - chromatin.mean(axis=0)) ** 2, axis=1))))
         bonds = [{"a": self.positions[b["a"]].tolist(), "b": self.positions[b["b"]].tolist(), "kind": b["kind"]}
                  for b in self.bindings]
@@ -1701,7 +1849,8 @@ class Simulation:
                 "proteins": [{"id": p["index"], "species": p["species"], "molecule": p["molecule"],
                               "position": self.positions[p["index"]].tolist(), "sticker": p["sticker"]} for p in self.protein_particles],
                 "protein_chains": copy.deepcopy(self.protein_chains), "bonds": bonds,
-                "marks": {key: flags.astype(int).tolist() for key, flags in self.marks.items()},
+                "marks": self._bead_marks_view(),
+                "nucleosomes_per_bead": self.sites_per_bead,
                 "genome_tracks": self.genome_tracks(),
                 "interaction_state": self.interaction_state(),
                 "regulation": regulation, "chromatin_contacts": chromatin_contacts,

@@ -622,7 +622,8 @@
       const rna=(row.genes||[]).reduce((a,g)=>{a.nascent+=Number(g.nascent)||0;a.unprocessed+=Number(g.unprocessed)||0;a.mature+=Number(g.mature)||0;return a;},{nascent:0,unprocessed:0,mature:0});
       return {time:row.time,step:row.step,...(row.metrics||{}),...rna};
     });
-    $("#preset-select").innerHTML='<option value="">Custom experiment</option>'+S.presets.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
+    const presetOption=p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`,mainPresets=S.presets.filter(p=>p.group!=="reference"),referencePresets=S.presets.filter(p=>p.group==="reference");
+    $("#preset-select").innerHTML='<option value="">Custom experiment</option>'+(referencePresets.length?`<optgroup label="1 kb models">${mainPresets.map(presetOption).join("")}</optgroup><optgroup label="Calibration references (200 bp, 10 kb)">${referencePresets.map(presetOption).join("")}</optgroup>`:S.presets.map(presetOption).join(""));
     if(S.capabilities?.backends?.length)$("#engine-select").innerHTML=S.capabilities.backends.map(b=>`<option value="${esc(b.id)}" ${b.available?"":"disabled"}>${b.id==="numpy"?"Brownian reference":b.id==="polychrom"?"Polychrom / OpenMM":esc(b.id)}${b.available?"":" · unavailable"}</option>`).join("");
     if(!Array.from($("#engine-select").options).some(o=>o.value===S.backend))$("#engine-select").add(new Option(S.backend,S.backend));
     $("#engine-select").value=S.backend;

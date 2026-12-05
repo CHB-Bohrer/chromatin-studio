@@ -464,7 +464,7 @@ def _polymer_sample(sim, replica, selected, detection_rng, efficiency):
                               "observed_positive": bool(nascent > 0 and detection_rng.random() < efficiency),
                               "position": sim.positions[start].tolist(),
                               "start_bp": start * sim.chrom["bp_per_bead"],
-                              "mark_fractions": {mark: float(np.mean(flags[start:end+1])) for mark, flags in sim.marks.items()},
+                              "mark_fractions": {mark: float(np.mean(sim.bead_mark_fraction(mark)[start:end+1])) for mark in sim.marks},
                               "speckle_contact": sim._gene_speckle_contact(spec)}
     return {"replica": replica, "time": float(sim.time), "genes": genes}
 

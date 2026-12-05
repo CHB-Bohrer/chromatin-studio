@@ -103,21 +103,25 @@ def default_config():
     }
 
 
+# "main": the 1 kb model the project focuses on. "reference": finer (200 bp)
+# and coarser (10 kb) models kept for calibrating the 1 kb bead interior and for
+# replaying earlier results; they are not the scale of new work (owner, 2026-12-05).
 PRESETS = [
-    {"id": "nuclear", "name": "Nuclear neighborhood", "description": "96 kb at 200 bp per bead (480 nucleosome units): six species, two nuclear landmarks, writers, IDRs and cohesin."},
-    {"id": "assembly", "name": "Multivalent assembly", "description": "Explicit flexible sticker chains with higher-order binding on 64 kb at 200 bp per bead; no imposed bodies."},
-    {"id": "epigenetic", "name": "Reader–writer memory", "description": "Mark-dependent binding and spreading on 96 kb at 200 bp per bead."},
-    {"id": "extrusion", "name": "Loop extrusion", "description": "Cohesin movement with directional barriers and a transcribing gene on 96 kb at 200 bp per bead."},
-    {"id": "twenty_mb", "name": "20 Mb chromatin", "description": "2,000 beads at 10 kb each, six protein species, six gene regions and 24 cohesins; illustrative reduced-unit dynamics."},
-    {"id": "regulatory_20mb", "name": "20 Mb regulatory landscape", "description": "Enhancers, promoters, TF–coactivator recruitment and mark-selective attraction at 10 kb per bead; sub-bead elements are unresolved."},
-    {"id": "nucleosome_locus", "name": "80 kb nucleosome-unit locus", "description": "400 beads at a chosen 200 bp repeat, with enhancers, promoters and coactivators; coarse nucleosome units, without wrapped-DNA geometry."},
-    {"id": "nucleosome_transcription", "name": "Nucleosome access & RNA · 80 kb", "description": "Dynamic occupancy, TF accessibility, local stiffness, individual polymerases and diffusing RNA at 200 bp per bead."},
-    {"id": "nucleosome_access", "name": "Live nucleosome access · 25.6 kb", "description": "128 nucleosome units, open regions, distinct TF access and residence preferences, and a recruited sliding/evicting remodeler. Illustrative kinetics."},
-    {"id": "transcription_20mb", "name": "20 Mb transcription landscape", "description": "Individual polymerases and RNA with effective occupancy/accessibility states in 10 kb bins; individual nucleosomes remain unresolved."},
-    {"id": "manuscript_locus", "name": "Manuscript hypotheses · 80 kb", "description": "Coarse nucleosome units, TF/coactivators, acetylation and Polycomb hypotheses, and optional nuclear-environment responses. Illustrative parameters, not a fit to the manuscript."},
-    {"id": "phase_separation", "name": "Phase separation · 80 kb", "description": "One-bead scaffold and client proteins with attraction-mode pair wells around an 80 kb chain at 200 bp per bead. Runs on the GPU engine; well depths are illustrative."},
-    {"id": "jusuf2026_1kb", "name": "Jusuf 2026 polymer · 2 Mb at 1 kb", "description": "One 2 Mb unit of the Jusuf et al. 2026 loop-extrusion model: 1 kb beads, their bond, angle and soft-core forces, 14 CTCF sites with capture probabilities, 11 sticky enhancer/promoter elements (3 kT) and 300 kb / 240 kb extruders. Reduced time; no fitted clock."},
-    {"id": "manuscript_20mb", "name": "Manuscript hypotheses · 20 Mb", "description": "The same candidate mechanisms across a 20 Mb coarse chain; occupancy represents 10 kb bins, not individual nucleosomes. Use matched ablations."},
+    {"id": "coarse_1kb", "group": "main", "name": "1 kb working model · 2 Mb", "description": "The main model: Jusuf et al. 2026 polymer and loop extrusion at 1 kb per bead, with five nucleosome sites inside every bead (occupancy, marks and bound factors per site), a TF, a coactivator that writes H3K27ac, an HP1 reader on an H3K9me3 domain and one transcribed gene. Rates are illustrative; no fitted clock."},
+    {"id": "jusuf2026_1kb", "group": "main", "name": "Jusuf 2026 polymer · 2 Mb at 1 kb", "description": "One 2 Mb unit of the Jusuf et al. 2026 loop-extrusion model: 1 kb beads, their bond, angle and soft-core forces, 14 CTCF sites with capture probabilities, 11 sticky enhancer/promoter elements (3 kT) and 300 kb / 240 kb extruders. Reduced time; no fitted clock."},
+    {"id": "nuclear", "group": "reference", "name": "Nuclear neighborhood", "description": "96 kb at 200 bp per bead (480 nucleosome units): six species, two nuclear landmarks, writers, IDRs and cohesin."},
+    {"id": "assembly", "group": "reference", "name": "Multivalent assembly", "description": "Explicit flexible sticker chains with higher-order binding on 64 kb at 200 bp per bead; no imposed bodies."},
+    {"id": "epigenetic", "group": "reference", "name": "Reader–writer memory", "description": "Mark-dependent binding and spreading on 96 kb at 200 bp per bead."},
+    {"id": "extrusion", "group": "reference", "name": "Loop extrusion", "description": "Cohesin movement with directional barriers and a transcribing gene on 96 kb at 200 bp per bead."},
+    {"id": "twenty_mb", "group": "reference", "name": "20 Mb chromatin", "description": "2,000 beads at 10 kb each, six protein species, six gene regions and 24 cohesins; illustrative reduced-unit dynamics."},
+    {"id": "regulatory_20mb", "group": "reference", "name": "20 Mb regulatory landscape", "description": "Enhancers, promoters, TF–coactivator recruitment and mark-selective attraction at 10 kb per bead; sub-bead elements are unresolved."},
+    {"id": "nucleosome_locus", "group": "reference", "name": "80 kb nucleosome-unit locus", "description": "400 beads at a chosen 200 bp repeat, with enhancers, promoters and coactivators; coarse nucleosome units, without wrapped-DNA geometry."},
+    {"id": "nucleosome_transcription", "group": "reference", "name": "Nucleosome access & RNA · 80 kb", "description": "Dynamic occupancy, TF accessibility, local stiffness, individual polymerases and diffusing RNA at 200 bp per bead."},
+    {"id": "nucleosome_access", "group": "reference", "name": "Live nucleosome access · 25.6 kb", "description": "128 nucleosome units, open regions, distinct TF access and residence preferences, and a recruited sliding/evicting remodeler. Illustrative kinetics."},
+    {"id": "transcription_20mb", "group": "reference", "name": "20 Mb transcription landscape", "description": "Individual polymerases and RNA with effective occupancy/accessibility states in 10 kb bins; individual nucleosomes remain unresolved."},
+    {"id": "manuscript_locus", "group": "reference", "name": "Manuscript hypotheses · 80 kb", "description": "Coarse nucleosome units, TF/coactivators, acetylation and Polycomb hypotheses, and optional nuclear-environment responses. Illustrative parameters, not a fit to the manuscript."},
+    {"id": "phase_separation", "group": "reference", "name": "Phase separation · 80 kb", "description": "One-bead scaffold and client proteins with attraction-mode pair wells around an 80 kb chain at 200 bp per bead. Runs on the GPU engine; well depths are illustrative."},
+    {"id": "manuscript_20mb", "group": "reference", "name": "Manuscript hypotheses · 20 Mb", "description": "The same candidate mechanisms across a 20 Mb coarse chain; occupancy represents 10 kb bins, not individual nucleosomes. Use matched ablations."},
 ]
 
 
@@ -353,6 +357,8 @@ def preset_config(identifier):
             dict(a="H3K27me3", b="H3K27me3", strength=.3, radius=1.5, min_separation=3))
     elif identifier == "jusuf2026_1kb":
         c = jusuf2026_config()
+    elif identifier == "coarse_1kb":
+        c = coarse_1kb_config()
     elif identifier == "phase_separation":
         # Coarse condensate: each protein is one bead; scaffolds attract each
         # other and clients attract scaffolds through smooth pair wells (kT).
@@ -399,6 +405,8 @@ JUSUF2026 = {
     "volume_density": 0.3, "processivity_kb": 300, "separation_kb": 240,
     "extrusion": "two-sided",
 }
+# Nucleosome sites per 1 kb bead (about a 200 bp repeat length).
+NUCLEOSOMES_PER_KB = 5
 # Pair-well depth that makes the combined E-P pair minimum -3 kT with
 # repulsion 6 (peak 3 kT) and radius 2: solved numerically (minimum at r = 0.82).
 JUSUF2026_EP_STRENGTH = 4.8
@@ -481,6 +489,62 @@ def jusuf2026_config(start=0, end=2000, bp_per_bead=1000, mechanics="jusuf2026",
                     # engine's extruder spring rests at bond_length and is capped
                     # at 20, so the stiffest allowed value is used.
                     "spring_k": 20.0 if mechanics == "jusuf2026" else c["cohesin"]["spring_k"]}
+    return c
+
+
+def coarse_1kb_config():
+    """The main 1 kb model: Jusuf 2026 baseline plus explicit regulation.
+
+    Every bead holds NUCLEOSOMES_PER_KB nucleosome sites (200 bp repeat).
+    Marks, occupancy and factor binding are per site; forces are per bead and
+    attraction wells are weighted by the marked fraction and summed. Protein,
+    mark and gene rates are illustrative placeholders, not calibrated values.
+    """
+    c = jusuf2026_config()
+    c["name"] = "1 kb working model · 2 Mb"
+    chrom = c["chromatin"]
+    chrom["nucleosomes_per_bead"] = NUCLEOSOMES_PER_KB
+    chrom["state_interaction_combination"] = "sum"
+    gene = {"id": "gene_a", "name": "Gene A", "start": 776, "end": 800,
+            "on_rate": 0.3, "off_rate": 0.2, "initiation_rate": 1.0, "elongation_rate": 3.0,
+            "processing_rate": 0.5, "rna_decay_rate": 0.03, "activator_species": "activator",
+            "required_mark": "H3K27ac", "repressive_mark": "H3K9me3", "speckle_gain": 1.0,
+            "persistence_multiplier": 1.0}
+    c["genes"] = [gene]
+    c["marks"] += [
+        {"id": "H3K9me3", "name": "H3K9me3", "color": "#8064b0", "decay_rate": 0.002, "spread_rate": 0.02, "contact_radius": 1.5},
+        {"id": "H3K27ac", "name": "H3K27ac", "color": "#dfaa49", "decay_rate": 0.01, "spread_rate": 0.0, "contact_radius": 1.5}]
+    chrom["initial_marks"] += [{"start": 1250, "end": 1399, "mark": "H3K9me3"},
+                               {"start": 743, "end": 747, "mark": "H3K27ac"},
+                               {"start": 773, "end": 777, "mark": "H3K27ac"}]
+    chrom["state_interactions"].append({"a": "H3K9me3", "b": "H3K9me3", "strength": 0.5,
+                                        "radius": 1.5, "min_separation": 3})
+    # Open (vacant) sites at the enhancer and promoter; elsewhere occupied.
+    regions = [("enhancer", 744, 746), ("promoter", 775, 777)]
+    chrom["nucleosomes"] = {"enabled": True, "initial_occupancy": 1.0,
+                            "initial_regions": [{"start": a, "end": b, "occupied": False} for _, a, b in regions],
+                            "eviction_rate": 0.002, "reassembly_rate": 0.02,
+                            "occupied_persistence_multiplier": 1.0, "vacant_persistence_multiplier": 1.0}
+    c["regulatory_regions"] = [
+        {"id": "gene_a_" + kind, "name": "Gene A " + kind, "color": "#648dc2" if kind == "enhancer" else "#d6a34a",
+         "kind": kind, "start": a, "end": b, "target_gene": "gene_a", "tf_species": "activator",
+         "coactivator_species": "p300", "tf_affinity_multiplier": 3.0, "activation_gain": 0.5,
+         "initiation_gain": 0.25, "coactivator_gain": 1.0, "contact_radius": 1.5, "enabled": True}
+        for kind, a, b in regions]
+    # Per-site hazards (a bead's encounter hazard is the sum over its sites).
+    c["proteins"] = [
+        _protein("activator", "Transcription factor", "#d6a34a", 24, valence=2, diffusion=0.8, on_rate=0.25,
+                 chromatin_affinity={"unmodified": 0.2, "H3K27ac": 2.0, "H3K9me3": 0.02},
+                 nucleosome_affinity={"occupied": 0.1, "vacant": 1.0},
+                 nucleosome_off_rate_multiplier={"occupied": 10.0, "vacant": 1.0}),
+        _protein("p300", "Coactivator (H3K27ac writer)", "#bfa357", 8, writer_mark="H3K27ac", on_rate=0.25,
+                 chromatin_affinity={"unmodified": 0.05, "H3K27ac": 1.0}, catalytic_rate=0.5),
+        _protein("hp1", "HP1-like reader", "#8d71bc", 40, on_rate=0.25, writer_mark="H3K9me3", catalytic_rate=0.05,
+                 chromatin_affinity={"unmodified": 0.02, "H3K9me3": 4.0},
+                 nucleosome_affinity={"occupied": 1.0, "vacant": 0.0})]
+    c["interactions"] = [{"a": "activator", "b": "p300", "strength": 2.0, "on_rate": 1.2, "off_rate": 0.4, "radius": 1.1},
+                         {"a": "hp1", "b": "hp1", "strength": 4.0, "on_rate": 1.2, "off_rate": 0.35, "radius": 1.1}]
+    c["transcription"] = {"enabled": True, "max_transcripts": 2000, "rna_diffusion": 0.3, "mature_rna_diffusion": 0.15}
     return c
 
 
@@ -597,8 +661,19 @@ def validate_config(config):
     for field, low, high in [("bond_length", 0.2, 2), ("bond_k", 1, 200),
                              ("diffusion", 0, 2), ("persistence_length", 0, 20), ("repulsion", 0, 100)]:
         number(chrom.get(field), "chromatin." + field, low, high)
-    if chrom.get("binding_capacity") is not None:     # optional; absent = unlimited protein bonds per bead
+    if chrom.get("binding_capacity") is not None:     # optional; absent = unlimited protein bonds per bead (per site with nucleosomes_per_bead > 1)
         number(chrom["binding_capacity"], "chromatin.binding_capacity", 1, 64, True)
+    # Optional bead interior: K nucleosome sites per bead, each with its own
+    # occupancy, marks and bound factors. Absent = 1 (a site is the bead).
+    sites = number(chrom.get("nucleosomes_per_bead", 1), "chromatin.nucleosomes_per_bead", 1, 16, True)
+    if isinstance(sites, (int, float)) and sites > 1:
+        if bp_per_bead and bp_per_bead / sites < 147:
+            warnings.append(f"{int(sites)} nucleosome sites in a {bp_per_bead:,.0f} bp bead leaves under 147 bp per site.")
+        warnings.append("Bead interior: marks, occupancy and binding are tracked per nucleosome site inside each bead; "
+                        "3D forces act on whole beads. How site states weight bead-level forces and encounter hazards "
+                        "is a coarse-graining assumption to be calibrated against the nucleosome-resolution model.")
+    if chrom.get("state_interaction_combination", "deepest") not in ("deepest", "sum"):
+        errors.append("chromatin.state_interaction_combination must be deepest or sum.")
     marks = arr(config.get("marks"), "marks", 256)
     species = arr(config.get("proteins"), "proteins", 1024)
     genes = arr(config.get("genes"), "genes", MAX_GENES)
@@ -643,7 +718,7 @@ def validate_config(config):
                 errors.append(path + ".occupied must be boolean.")
         if nuc.get("enabled"):
             warnings.append("Nucleosome eviction clears histone marks; reassembly starts unmarked. Occupancy changes affect new binding hazards, while existing protein tethers retain their off-rates.")
-            if bp_per_bead > 300:
+            if bp_per_bead / max(1, sites) > 300:
                 warnings.append("Occupancy is an effective binary state of a coarse genomic bin at this resolution, not the occupancy of one physical nucleosome.")
     if "transcription" in config:
         tr = obj(config["transcription"], "transcription")
@@ -719,6 +794,16 @@ def validate_config(config):
                            1000 if field == "nucleosome_off_rate_multiplier" else 20)
         for field in ("nucleosome_eviction_rate", "nucleosome_reassembly_rate", "nucleosome_sliding_rate"):
             number(p.get(field, 0), path + "." + field, 0, 20)
+        if p.get("facilitated_dissociation"):
+            # Optional: release speeds up with nearby free competitor molecules.
+            fd = obj(p["facilitated_dissociation"], path + ".facilitated_dissociation")
+            number(fd.get("rate"), path + ".facilitated_dissociation.rate", 0, 20)
+            number(fd.get("radius"), path + ".facilitated_dissociation.radius", 0.1, 5)
+            competitors = arr(fd.get("competitors"), path + ".facilitated_dissociation.competitors", 32)
+            if not competitors:
+                errors.append(path + ".facilitated_dissociation.competitors must name at least one species.")
+            for c_id in competitors:
+                reference(c_id, species_ids, path + ".facilitated_dissociation.competitors")
         for field in ("writer_mark", "eraser_mark"):
             reference(p.get(field), mark_ids, path + "." + field, True)
     if particle_count > MAX_PARTICLES:
