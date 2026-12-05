@@ -26,7 +26,7 @@ An enhancer contributes only while its nearest bead is within `contact_radius` o
 $$k_\text{ON} = k_\text{ON}^0 \times G_\text{mark} \times \Big(1 + \textstyle\sum g_\text{act}\, s\Big) \times F_\text{body},
 \qquad
 k_\text{init} = k_\text{init}^0 \times \Big(1 + \textstyle\sum g_\text{init}\, s\Big) \times F_\text{body}' .$$
-$G_\text{mark}$ is 0 or 1: it is 0 if the gene's start bead lacks a `required_mark` or carries a `repressive_mark`. $F_\text{body}$ is the optional nuclear-body response: for each body, a factor $\exp(w \ln m)$ with $w = \exp(-\tfrac12 d^2/r^2)$ falling off with the promoter's distance $d$ from the body. A gene with no regulatory elements uses a simpler older rule: $k_\text{ON} = k_\text{ON}^0 (1 + \text{number of bound activators in the gene})$.
+$G_\text{mark}$ is 0 or 1: it is 0 if the gene's start bead lacks a `required_mark` or carries a `repressive_mark`; in the 1 kb model a bead "carries" a mark when any of its five nucleosome sites does **[Assumption: a graded rule using the marked fraction is a candidate once transcription is calibrated]**. $F_\text{body}$ is the optional nuclear-body response: for each body, a factor $\exp(w \ln m)$ with $w = \exp(-\tfrac12 d^2/r^2)$ falling off with the promoter's distance $d$ from the body. A gene with no regulatory elements uses a simpler older rule: $k_\text{ON} = k_\text{ON}^0 (1 + \text{number of bound activators in the gene})$.
 
 Losing contact or a mark removes future gain, but does not instantly switch off an ON promoter or stop a polymerase. The promoter therefore has memory. All these rules are **hypotheses** with experimental precedents; the literature does not support one universal contact rule.
 

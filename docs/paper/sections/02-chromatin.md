@@ -9,14 +9,14 @@ Sources: README.md "Dynamics and reaction semantics", "Protein preferences and c
 # Chromatin as a polymer
 
 ::: {.box}
-**Short version.** Chromatin is a chain of beads joined by springs. The chain resists bending, beads push each other away softly, beads with chosen marks can attract each other, and everything is kept inside a soft wall. All particles move by overdamped Brownian motion.
+**Short version.** Chromatin is a chain of 1 kb beads joined by springs. The chain resists bending, beads push each other away softly, and beads whose nucleosomes carry chosen marks attract each other in proportion to how many marked nucleosomes they hold. Every particle is kept inside a sphere: nothing stops it at the boundary, but a spring-like force pushes it back once it crosses (a "soft wall"). All particles move by overdamped Brownian motion.
 :::
 
 ## The chain
 
 The chromatin is $N$ beads in a row. Neighbours are joined by a harmonic spring with stiffness $k_b$ (`bond_k`) and rest length $b$ (`bond_length`):
 $$U_\text{bond} = \tfrac{1}{2} k_b \,(r_{i,i+1} - b)^2 .$$
-The springs are soft on purpose. At 10 kb per bead a bead is a fluctuating blob, not a rigid unit, so a fixed bond length would not be physically motivated. In the equilibrated Fbn2 model, bonds vary by about 16% and only 0.5% stretch past 1.5 times their rest length.
+In the 1 kb model the spring is the one Jusuf et al. (2026) use, $k_b = 200\,k_BT/b^2$. With that stiffness a bond's length fluctuates by about $\sqrt{k_BT/k_b} \approx 7\%$ of its rest length: the bonds behave almost like fixed links, but no rigid constraint is needed in the integrator.
 
 ## Bending stiffness
 
@@ -32,21 +32,27 @@ The polymer check in Section 10 confirms this.
 
 Beads that overlap push apart with a smooth, bounded energy
 $$U_\text{rep} = \tfrac{\varepsilon}{2}\left(1 - \frac{r^2}{\sigma^2}\right)^2 \quad (r < \sigma),$$
-where $\sigma$ is the sum of the two radii. Because the energy is finite at $r = 0$ (about 4 $k_BT$ in the presets), two chain segments can occasionally pass through each other. This is a known simplification: the model does not preserve knots or entanglements. Stronger repulsion would fix that if a question needs it.
+where $\sigma$ is the sum of the two radii. Because the energy is finite at $r = 0$ (3 $k_BT$ in the 1 kb model, the value Jusuf et al. use), two chain segments can occasionally pass through each other. This is a known simplification: the model does not preserve knots or entanglements. Stronger repulsion would fix that if a question needs it.
 
 ## Mark-dependent attraction
 
 You can add rules of the form "beads with mark A attract beads with mark B". Each rule is a smooth well of depth $\epsilon$ and range $R$:
 $$U_\text{attr}(r) = -\epsilon \left(1 - \frac{r^2}{R^2}\right)^2 \quad (r < R).$$
-Pairs closer than a minimum distance along the chain (default 3 beads) are skipped so that the rule acts between distant parts of the chain. If several rules apply to one pair, only the deepest well counts; wells do not add up. Because marks change during a run, the energy landscape changes too. This is a deliberate, non-equilibrium coupling and not a claim that a mark is itself a force.
+Pairs closer than a minimum distance along the chain (default 3 beads) are skipped so that the rule acts between distant parts of the chain.
+
+**Scaling with the bead's contents.** A 1 kb bead holds five nucleosomes, and only some of them may carry the mark. Each well is therefore multiplied by a weight $w$ built from the fraction $f$ of each bead's nucleosome sites that carry the mark: $w = f_A(i)\,f_A(j)$ for a rule between beads $i$ and $j$ on the same mark, and the probability that either orientation matches for a rule between two marks. A fully marked pair feels the full depth $\epsilon$; a pair with half of each bead marked feels a quarter of it; unmarked beads feel nothing. This product is the simplest mean-field way to coarse-grain nucleosome–nucleosome attraction into a bead–bead attraction **[Assumption]**, and its overall scale has to be calibrated against the 200 bp reference model (Section 11).
+
+**Several rules on one pair add up.** If two rules apply to one pair (for example H3K9me3–H3K9me3 and H3K27me3–H3K27me3 on beads that carry both), their wells add, as independent attractions do. This is the rule in the 1 kb model (`state_interaction_combination = "sum"`). Earlier models used only the deepest well, so that two rules describing the same contact would not be counted twice. That rule is kept only so that models saved before this change replay exactly; it is used when the setting is absent.
+
+Because marks change during a run, the energy landscape changes too. This is a deliberate, non-equilibrium coupling and not a claim that a mark is itself a force.
 
 ## Confinement
 
 All particles are kept inside a sphere of radius $R_c$ by a soft harmonic wall:
 $$U_\text{wall} = \tfrac{1}{2} k_w \,(|\mathbf{x}| - R_c)^2 \quad (|\mathbf{x}| > R_c).$$
-This is the chromosome territory. An optional larger nuclear envelope is described in Section 6.
+"Soft" means the wall is a force, not a hard boundary: a particle can step a little past $R_c$ and is then pulled back, harder the further it goes. This keeps the integrator smooth. It stands for the chromosome territory. In the 1 kb model the sphere is sized so that the chain fills 30% of its volume, the density Jusuf et al. use, and the wall is gentle ($k_w = 1$). An optional larger nuclear envelope is described in Section 6.
 
-![**The pair energies used by the model**, in reduced units with typical preset values. Soft repulsion is finite at contact, so chains can cross. The attraction well is optional and only acts between beads with chosen marks. The wall is zero inside and rises outside.](figures/fig-potentials.svg){#fig:potentials width=100%}
+![**The pair energies used by the model**, in reduced units with the 1 kb model's values. Soft repulsion peaks at 3 $k_BT$ at full overlap, so chains can cross. The attraction well is optional and only acts between beads whose nucleosomes carry chosen marks; with half of each bead's nucleosomes marked it is a quarter as deep (dashed). The wall is zero inside the sphere and rises gently outside.](figures/fig-potentials.svg){#fig:potentials width=100%}
 
 ## How particles move
 
@@ -55,6 +61,8 @@ $$\mathbf{x}(t + \Delta t) = \mathbf{x}(t) + D\,\mathbf{F}\,\Delta t + \sqrt{2 D
 Here $D$ is the particle's diffusion coefficient and $\mathbf{F}$ the total force. There is no inertia and no hydrodynamic coupling between particles.
 
 To keep this stable, the engine looks at the stiffest force acting on each particle and, if needed, splits one step into several smaller sub-steps so that $D \cdot \text{stiffness} \cdot \Delta t_\text{sub} \le 0.35$. This is a safety net against blow-ups, not a guarantee of accuracy. If more than 1,000 sub-steps would be needed the engine refuses and asks for a smaller time step. If coordinates ever become non-finite or fly far outside the wall, the engine stops with an error instead of clipping them.
+
+**How often does this happen?** Rarely, and it should stay rare: frequent sub-stepping means the chosen $\Delta t$ is too large for the forces. Measured on 2026-12-05 (`tools/bead_interior_cost.py`), every preset needs one sub-step (none) except two calibration references: the multivalent-assembly preset needs 2, and the phase-separation preset needs 50 because of the steep core between attracting proteins. Neither is a 1 kb model; the phase-separation case should get a smaller $\Delta t$ before it is used again. Over 300 steps of the default 1 kb model no step was split.
 
 ## Does it work?
 

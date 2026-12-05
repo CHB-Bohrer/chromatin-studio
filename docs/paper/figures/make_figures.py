@@ -224,25 +224,136 @@ def fig_step():
 
 @figure("fig-potentials")
 def fig_potentials():
+    """Pair energies with the 1 kb model's values (Jusuf et al. 2026 forces)."""
     import numpy as np
     fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.2))
     r = np.linspace(0, 1.6, 200)
-    eps, sigma = 8.0, 1.0
+    eps, sigma = 6.0, 1.0
     axes[0].plot(r, np.where(r < sigma, eps / 2 * (1 - r ** 2 / sigma ** 2) ** 2, 0), color=BLUE)
     axes[0].set_title("Soft repulsion", loc="left")
     axes[0].set_xlabel("distance r / σ")
     axes[0].set_ylabel("energy (kT)")
     R, depth = 1.5, 1.0
     r2 = np.linspace(0, 2, 200)
-    axes[1].plot(r2, np.where(r2 < R, -depth * (1 - r2 ** 2 / R ** 2) ** 2, 0), color=BLUE)
+    for f, ls, label in ((1.0, "-", "both beads fully marked"), (0.5, "--", "half of each bead marked")):
+        axes[1].plot(r2, np.where(r2 < R, -depth * f * f * (1 - r2 ** 2 / R ** 2) ** 2, 0), ls, color=BLUE,
+                     lw=2 if ls == "-" else 1.5, label=label)
     axes[1].set_title("Mark attraction (optional)", loc="left")
     axes[1].set_xlabel("distance r / bond length")
-    rr = np.linspace(0, 1.4, 200)
-    axes[2].plot(rr, np.where(rr > 1, 0.5 * 30 * (rr - 1) ** 2, 0), color=BLUE)
-    axes[2].set_title("Confining wall", loc="left")
-    axes[2].set_xlabel("radius |x| / R_c  (R_c = 1)")
+    axes[1].legend(loc="lower right", fontsize=6.5)
+    d = np.linspace(-1, 2, 200)
+    axes[2].plot(d, np.where(d > 0, 0.5 * 1.0 * d ** 2, 0), color=BLUE)
+    axes[2].set_title("Confining wall (k_w = 1)", loc="left")
+    axes[2].set_xlabel("distance past the wall (bond lengths)")
     fig.tight_layout()
     save(fig, "fig-potentials")
+
+
+@figure("fig-bead-interior")
+def fig_bead_interior():
+    """Cartoon of one 1 kb bead holding five nucleosome sites (no data)."""
+    from matplotlib.patches import Circle
+    fig, ax = plt.subplots(figsize=(7.2, 3.0))
+    ax.set_xlim(0, 10.5)
+    ax.set_ylim(-0.45, 4.3)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    purple, grey = "#8064b0", "#bdbdbd"
+    # Neighbouring beads and springs (3D polymer level).
+    for x in (0.9, 6.1):
+        ax.add_patch(Circle((x, 2.2), 0.55, fc="#f3f6fb", ec=BLUE, lw=1.3))
+    ax.plot([1.45, 1.95], [2.2, 2.2], color=MUTED, lw=1.5)
+    ax.plot([5.05, 5.55], [2.2, 2.2], color=MUTED, lw=1.5)
+    ax.add_patch(Circle((3.5, 2.2), 1.55, fc="#f3f6fb", ec=BLUE, lw=1.6))
+    ax.text(3.5, 4.05, "one 1 kb bead: a 3D particle", ha="center", fontsize=8.5, color=INK)
+    # Five nucleosome sites on the bead's 1D lattice.
+    states = ["marked", "marked", "vacant", "plain", "marked"]
+    xs = [2.38, 2.94, 3.5, 4.06, 4.62]
+    ax.plot([2.1, 4.9], [2.2, 2.2], color=INK, lw=1.0, zorder=1)
+    for x, st in zip(xs, states):
+        if st == "vacant":
+            ax.add_patch(Circle((x, 2.2), 0.22, fc="white", ec=MUTED, lw=1.1, ls="--", zorder=2))
+        else:
+            ax.add_patch(Circle((x, 2.2), 0.22, fc=purple if st == "marked" else grey, ec="white", lw=1.0, zorder=2))
+    # A factor bound at the vacant site, a reader on a marked site.
+    ax.add_patch(Circle((3.5, 2.75), 0.17, fc=ORANGE, ec="white", zorder=3))
+    ax.plot([3.5, 3.5], [2.42, 2.58], color=ORANGE, lw=1.2)
+    ax.add_patch(Circle((2.38, 1.62), 0.17, fc=AQUA, ec="white", zorder=3))
+    ax.plot([2.38, 2.38], [1.79, 1.98], color=AQUA, lw=1.2)
+    ax.text(3.5, -0.2, "5 nucleosome sites (200 bp each)\non a 1D lattice inside the bead", ha="center",
+            fontsize=8, color=MUTED)
+    # Legend and rules.
+    lx = 7.2
+    items = [(purple, "occupied, marked (e.g. H3K9me3)"), (grey, "occupied, unmarked"), ("white", "vacant site"),
+             (ORANGE, "TF bound at one site"), (AQUA, "reader bound at one site")]
+    for k, (color, label) in enumerate(items):
+        y = 3.75 - 0.36 * k
+        ax.add_patch(Circle((lx, y), 0.12, fc=color, ec=MUTED if color == "white" else "white", lw=1.0,
+                            ls="--" if color == "white" else "-"))
+        ax.text(lx + 0.25, y, label, va="center", fontsize=7.6, color=INK)
+    rules = ("Bead encounter hazard = sum over its sites\n"
+             "Release uses the state of the bound site\n"
+             "Attraction well × marked fraction of each bead\n"
+             "Marks, turnover and sliding: per site")
+    ax.text(lx - 0.15, 1.05, rules, va="center", fontsize=7.6, color=INK, linespacing=1.5)
+    save(fig, "fig-bead-interior")
+
+
+@figure("fig-protein-modes")
+def fig_protein_modes():
+    """Cartoons of the two protein-protein modes, with the attraction curve drawn from its formula."""
+    import numpy as np
+    from matplotlib.patches import Circle
+    fig, axes = plt.subplots(1, 3, figsize=(7.4, 2.5), gridspec_kw={"width_ratios": [1, 1.25, 1]})
+    a = axes[0]
+    a.set_xlim(0, 4)
+    a.set_ylim(-0.7, 3)
+    a.set_aspect("equal")
+    a.axis("off")
+    a.set_title("Bond mode", loc="left")
+    pts = [(0.8, 1.5), (2.0, 2.2), (3.2, 1.5), (2.0, 0.8)]
+    for (x1, y1), (x2, y2) in [(pts[0], pts[1]), (pts[1], pts[2]), (pts[1], pts[3])]:
+        a.plot([x1, x2], [y1, y2], color=MUTED, lw=1.3, zorder=1)
+    for x, y in pts:
+        a.add_patch(Circle((x, y), 0.3, fc=BLUE, ec="white", zorder=2))
+    a.text(2.0, -0.45, "springs form and break with\nhazards; valence caps bonds", ha="center", fontsize=7.2,
+           color=MUTED)
+    b = axes[1]
+    sigma, rc, eps = 0.6, 1.0, 1.5
+    r = np.linspace(0.33, 1.15, 400)
+    s = np.clip((r - sigma) / (rc - sigma), 0, 1)
+    well = -eps * (1 - s ** 2) ** 2
+    w = sigma / 2 ** (1 / 6)
+    rr = np.maximum(r, sigma / 2)
+    core = np.where(r < sigma, 4 * ((w / rr) ** 12 - (w / rr) ** 6) + 1, 0.0)
+    b.plot(r, well + core, color=BLUE, label="total (well + core)")
+    b.plot(r, well, "--", color=REF, lw=1.4, label="well only")
+    b.axvline(sigma, color=MUTED, lw=0.8, ls=":")
+    b.axvline(rc, color=MUTED, lw=0.8, ls=":")
+    b.text(sigma, 2.6, " σ = contact", fontsize=7, color=MUTED)
+    b.text(rc, 2.6, " r_c", fontsize=7, color=MUTED)
+    b.set_ylim(-2, 3)
+    b.set_xlabel("centre distance r")
+    b.set_ylabel("energy (kT)")
+    b.set_title("Attraction mode (ε = 1.5 kT)", loc="left")
+    b.legend(loc="upper right", fontsize=7, bbox_to_anchor=(1.0, 0.85))
+    c = axes[2]
+    c.set_xlim(0, 4)
+    c.set_ylim(0, 3)
+    c.set_aspect("equal")
+    c.axis("off")
+    c.set_title("A bonded cluster", loc="left")
+    cluster = [(1.6, 1.7), (2.2, 1.9), (2.0, 1.3), (2.6, 1.4), (1.5, 1.1)]
+    for k in range(len(cluster) - 1):
+        (x1, y1), (x2, y2) = cluster[k], cluster[k + 1]
+        c.plot([x1, x2], [y1, y2], color=MUTED, lw=1.0, zorder=1)
+    for x, y in cluster:
+        c.add_patch(Circle((x, y), 0.26, fc=AQUA, ec="white", zorder=2))
+    c.annotate("", xy=(3.5, 1.5), xytext=(2.95, 1.5), arrowprops=dict(arrowstyle="-|>", color=MUTED, lw=1.0))
+    c.text(2.0, 0.1, "n linked molecules: bigger, and\ncentre diffuses ≈ D/n (no hydrodynamics)",
+           ha="center", fontsize=7.2, color=MUTED)
+    fig.tight_layout()
+    save(fig, "fig-protein-modes")
 
 
 # ---------------------------------------------------------------- Section 2: polymer
@@ -320,7 +431,9 @@ def relaxation(name, block, key, title, ylabel, size=(4.4, 3.0)):
     d = data("extra-checks.json")[block]
     fig, ax = plt.subplots(figsize=size)
     reference(ax, d["grid"], d["theory"])
-    model(ax, d["times"], d[key], d[key + "_sem"], label="Engine, mean ± SEM")
+    sem = max(d[key + "_sem"])
+    model(ax, d["times"], d[key], d[key + "_sem"],
+          label=f"Engine, mean ± SEM (≤ {sem:.3f})")
     ax.set_xlabel("reduced time")
     ax.set_ylabel(ylabel)
     ax.set_title(title, loc="left")

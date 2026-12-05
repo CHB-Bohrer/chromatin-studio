@@ -96,8 +96,10 @@ class ExplicitTranscription:
     def _speed(self, spec, position):
         speed = float(spec.get("elongation_rate", 0))
         if getattr(self.sim, "nucleosomes_enabled", False):
-            bead = min(int(math.floor(position)), int(spec["end"]))
-            if self.sim.nucleosome_occupied[bead]:
+            k = getattr(self.sim, "sites_per_bead", 1)
+            # The polymerase reads the nucleosome site under it (the bead when K = 1).
+            site = min(int(math.floor(position * k)), (int(spec["end"]) + 1) * k - 1)
+            if self.sim.nucleosome_occupied[site]:
                 speed *= float(spec.get("occupied_elongation_multiplier", 1))
         return speed
 

@@ -45,6 +45,8 @@ With attraction wells, the GPU uses a fixed sub-step count that allows for up to
 
 Models with chromatin binding, marks, cohesin or genes still run on the CPU. A native GPU path for that chemistry is future work (Section 13).
 
+**Cost of the default 1 kb model.** On one cloud CPU core the 2 Mb default (2,000 beads, 10,000 nucleosome sites, 72 proteins, cohesin, one gene) takes about 28 ms per step: about 21 ms to move the particles and 6 ms for all reactions. The nucleosome sites inside the beads add about 10% (Section 4). Reaching hours of real time therefore depends on the 3D motion moving to the GPU, not on the bookkeeping.
+
 ## Running at scale
 
 From the interface you can export any draft model as a cluster bundle: the validated model, job settings, Slurm scripts and hashes. On the cluster, `python -m chromatin_studio.batch` checks the hashes and runs one replica per job, streaming results to disk with the actual backend recorded. The app prepares jobs but does not submit them.

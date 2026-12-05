@@ -2,13 +2,14 @@
 Section: Calibration to physical units
 Update when: a calibration attempt is run, accepted or rejected, or the calibration tools change.
 Code: chromatin_studio/calibration.py, chromatin_studio/kinetics.py, chromatin_studio/components/core.py (PROVISIONAL_CLOCK).
-Sources: docs/PROJECT_STATUS.md "Physical calibration is unfinished", references/hansen/, docs/JUSUF2026.md (source calibration of the 1 kb preset).
+Sources: docs/PROJECT_STATUS.md "Physical calibration is unfinished", references/hansen/, docs/JUSUF2026.md (source calibration and this engine's 1 kb clock),
+         tools/calibration/jusuf2026-clock/ (branch feat/70k-source-geometry), tools/bead_interior_cost.py.
 -->
 
 # Calibration: from reduced units to nanometres and seconds
 
 ::: {.box}
-**Short version.** Comparing the simulated motion of two points on a 2 Mb chain with live-cell tracking of the Fbn2 locus gives about **47 nm and 0.2 s per reduced unit**. The fit is good on the training data, but the held-out data set fails, the time estimate depends strongly on the assumed localisation noise, and the mapping has not been accepted. It is used only, and always labelled, as provisional.
+**Short version.** Two clocks exist, neither accepted. The 1 kb model fitted to live-cell tracking of the Fbn2 locus gives **47.1 nm and 0.0755 s per reduced unit**, but its 2 Mb box is too small for the 515 kb probe pair, so the fit must be redone in the source's full 70 Mb geometry; that run is set up and needs about one to two days of GPU time. An older 10 kb fit gave 47 nm and 0.2 s. A polymer clock fixes units only; the processes inside each 1 kb bead (binding, release, marks, turnover) need their own calibration, planned below in three tiers.
 :::
 
 ## The method
@@ -33,18 +34,28 @@ The baseline model (2,000 beads × 10 kb, cohesin depleted) was run with 8 repli
 
 ![**The clock depends on the noise model.** Fitted seconds per reduced time unit (left axis, bars) and fit error (right axis, line) when the assumed localisation-noise offset is scaled by $s$; $s = 1$ is the reference correction. A ±20% change in noise moves the clock by −21% to +48%, while length barely changes. Values from `docs/PROJECT_STATUS.md` (2026-11-08).](figures/cal-noise.svg){#fig:noise width=80%}
 
-## The 1 kb baseline and its source calibration
+## The 1 kb model: source calibration and this engine's clock
 
 Jusuf et al. (2026) calibrated their own simulation in the same way: the bare chain (no extrusion, no attraction), two monomers 515 kb apart, fitted to the Fbn2 data in cohesin-depleted cells. They report about **21 nm per 1 kb monomer**, **48 µs per integration step** and, with their extrusion settings, **550 bp/s per cohesin leg**.
 
-These numbers do not carry over directly. Their 48 µs is per step of a different integrator, with its own mass and friction, so the 1 kb preset needs its own clock fitted to the same data. That fit is **in progress**. It has two built-in checks: the fitted length should come out near 21 nm, because the forces and density are the same, and with the fitted clock the cohesin rates set to 550 bp/s should reproduce the source's 1D behaviour in seconds.
+These numbers do not carry over directly. Their 48 µs is per step of a different integrator, with its own mass and friction, so the 1 kb model needs its own clock fitted to the same data.
+
+**The first 1 kb fit (2026-11-30, GPU, 4 replicas of 85 million steps).** It gives **47.1 nm per bead** (95%: 46.8–47.8) and **0.0755 s per reduced unit** (95%: 0.072–0.079), with a good fit to the training data (log error 0.058). The length check fails for a clear reason: in one 2 Mb unit at the source's density the sphere is small, and the 515 kb pair already fills it. The local chain does match the source: extrapolating its short-range statistics gives **21.2 nm per bead against their 21 nm**. So the clock above belongs to the small test box, not to the model. The fix is to run the source's own geometry: one 70,000-bead chain (35 copies of the unit) in a sphere of radius 38.2, with no periodic copies. A time-step check showed $\Delta t = 0.008$ is slightly too large (bond length off by 0.05%, 5 standard errors), so two trajectories at $\Delta t = 0.004$ are needed, about 20–43 hours on the project's GPU. The scripts are ready (`tools/calibration/jusuf2026-clock/`); the run is the next step (Section 13).
 
 Their settings imply a mean cohesin residence of about 4.5 min away from CTCF, against roughly 22 min measured for cohesin overall (Hansen et al. 2017). Residence differs between cohesin populations and conditions, so this is an open point to revisit when the fit is in, not a verdict on either value. Separately, a clock scan of the 200 bp model against single-nucleosome motion is under review; at kb scales the two resolutions differ by about a factor of two in spatial size, which the 1 kb fit will test directly.
 
-## What is needed to accept it
+## What is needed to accept the polymer clock
 
+- The 70,000-bead fit above, with its built-in checks: length near 21 nm, and with the fitted clock the cohesin speed of 550 bp/s should reproduce the source's looping in seconds.
 - A held-out criterion that allows for the measured difference between acquisitions.
 - An independent measurement of localisation noise for this data set (this would constrain the clock more than more simulation).
-- A decision on the length estimator (single pair or pooled interior pairs).
 
-Even once accepted, one polymer clock gives consistent units; it does not calibrate protein binding, marks or transcription. Each of those needs its own data.
+## Calibrating what happens inside a 1 kb bead
+
+A polymer clock gives consistent units; it does not calibrate protein binding, marks or transcription. In the 1 kb model those processes live on the nucleosome sites inside each bead, and their coarse-graining rules (Section 4) carry free scales. The plan has three tiers, each run one mechanism at a time as the component studies already are.
+
+1. **Site-level rates from experiments.** Rates that belong to one nucleosome come from single-molecule and live-cell measurements: factor binding and release from nucleosomal versus naked sites, reader residence on marked arrays, nucleosome turnover. These are the experiments Section 10 already compares against (Donovan et al.; Kilic et al.), extended to human factors.
+2. **Coarse-graining factors from the 200 bp reference.** For each rule that maps sites to a bead (per-site binding hazard at a 1 kb bead, attraction weight, spreading weight, remodeler sharing) run the same question twice: in the 200 bp reference, where each nucleosome is its own bead and has the tier-1 rates, and in the 1 kb model. Choose the single 1 kb factor that reproduces the reference's observable (bound fraction and residence for binding; contact frequency between marked domains for attraction; domain growth for spreading). Each is one short scan on the CPU. The 200 bp runs only need to cover a window of tens of kb, because they calibrate local rules.
+3. **Predictions to test the whole.** With the factors fixed, the combined 1 kb model is compared with data it was not fitted to, such as HP1α residence against mark density at 1 kb, Fbn2 looping with cohesin, or bursting at an enhancer-driven gene. Only these count as tests of the model.
+
+The order is: polymer clock (in progress), then binding (tier 1 and 2 for one human factor), then marks and readers (rerun the HP1α study at 1 kb), then nucleosome turnover and remodeling, then transcription. Each step needs its own data; the computational cost is small next to the 3D runs, because the reaction bookkeeping is about a tenth of a step (Section 4).
