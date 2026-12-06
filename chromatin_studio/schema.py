@@ -492,6 +492,17 @@ def jusuf2026_config(start=0, end=2000, bp_per_bead=1000, mechanics="jusuf2026",
     return c
 
 
+# Bead-interior correction for an HP1-like reader at 5 sites per 1 kb bead, per count
+# class "marked,unmodified": (capture factor, release factor) on the engine's per-site
+# rule, 1 at a fully marked bead. Fitted 2026-12-06 against the nucleosome-resolution
+# reference (tools/calibration/bead-interior/engine_table.py, lookup method), with
+# the reference reader's unmodified affinity 0.05 and release x1.6.
+HP1_BEAD_RATES_K5 = {"mark": "H3K9me3", "classes": {k: {"on": v[0], "off": v[1]} for k, v in {
+    "0,1": (1.6016, 1.919), "0,2": (1.7313, 1.8084), "0,3": (1.7079, 1.7811), "0,4": (1.6453, 1.6822), "0,5": (1.8787, 1.6092), "1,0": (1.3644, 1.404), "1,1": (1.3905, 1.4108), "1,2": (1.3506, 1.3997), "1,3": (1.3868, 1.4165), "1,4": (1.3208, 1.471), "2,0": (1.2343, 1.269), "2,1": (1.2424, 1.2774), "2,2": (1.251, 1.2736), "2,3": (1.2316, 1.2976), "3,0": (1.1336, 1.1568), "3,1": (1.1494, 1.1579), "3,2": (1.1517, 1.1708), "4,0": (1.0403, 1.0621), "4,1": (1.0563, 1.0754), "5,0": (1.0, 1.0)}.items()}}
+# Mark-spreading factor on the 1/K donor weights at 5 sites per bead (same calibration).
+INTERIOR_SPREAD_FACTOR_K5 = 1.72
+
+
 def coarse_1kb_config():
     """The main 1 kb model: Jusuf 2026 baseline plus explicit regulation.
 
@@ -512,7 +523,8 @@ def coarse_1kb_config():
             "persistence_multiplier": 1.0}
     c["genes"] = [gene]
     c["marks"] += [
-        {"id": "H3K9me3", "name": "H3K9me3", "color": "#8064b0", "decay_rate": 0.002, "spread_rate": 0.02, "contact_radius": 1.5},
+        {"id": "H3K9me3", "name": "H3K9me3", "color": "#8064b0", "decay_rate": 0.002, "spread_rate": 0.02, "contact_radius": 1.5,
+         "interior_spread_factor": INTERIOR_SPREAD_FACTOR_K5},
         {"id": "H3K27ac", "name": "H3K27ac", "color": "#dfaa49", "decay_rate": 0.01, "spread_rate": 0.0, "contact_radius": 1.5}]
     chrom["initial_marks"] += [{"start": 1250, "end": 1399, "mark": "H3K9me3"},
                                {"start": 743, "end": 747, "mark": "H3K27ac"},
@@ -542,6 +554,7 @@ def coarse_1kb_config():
         _protein("hp1", "HP1-like reader", "#8d71bc", 40, on_rate=0.25, writer_mark="H3K9me3", catalytic_rate=0.05,
                  chromatin_affinity={"unmodified": 0.02, "H3K9me3": 4.0},
                  nucleosome_affinity={"occupied": 1.0, "vacant": 0.0})]
+    c["proteins"][-1]["bead_rate_table"] = copy.deepcopy(HP1_BEAD_RATES_K5)
     c["interactions"] = [{"a": "activator", "b": "p300", "strength": 2.0, "on_rate": 1.2, "off_rate": 0.4, "radius": 1.1},
                          {"a": "hp1", "b": "hp1", "strength": 4.0, "on_rate": 1.2, "off_rate": 0.35, "radius": 1.1}]
     c["transcription"] = {"enabled": True, "max_transcripts": 2000, "rna_diffusion": 0.3, "mature_rna_diffusion": 0.15}
@@ -741,6 +754,8 @@ def validate_config(config):
         for field in ("decay_rate", "spread_rate"):
             number(m.get(field), f"marks[{k}].{field}", 0, 10)
         number(m.get("contact_radius"), f"marks[{k}].contact_radius", 0.1, 5)
+        if m.get("interior_spread_factor") is not None:   # optional, K > 1 only; absent = 1
+            number(m["interior_spread_factor"], f"marks[{k}].interior_spread_factor", 0, 10)
     for k, r in enumerate(arr(chrom.get("initial_marks"), "chromatin.initial_marks", 512)):
         r = obj(r, f"initial_marks[{k}]")
         region(r, f"initial_marks[{k}]")
@@ -810,6 +825,17 @@ def validate_config(config):
                 errors.append(path + ".facilitated_dissociation.competitors must name at least one species.")
             for c_id in competitors:
                 reference(c_id, species_ids, path + ".facilitated_dissociation.competitors")
+        if p.get("bead_rate_table"):
+            # Optional calibrated bead-interior correction (count class -> capture/release factors).
+            table = obj(p["bead_rate_table"], path + ".bead_rate_table")
+            reference(table.get("mark"), mark_ids, path + ".bead_rate_table.mark")
+            for key, value in obj(table.get("classes"), path + ".bead_rate_table.classes").items():
+                parts = str(key).split(",")
+                if len(parts) != 2 or not all(x.strip().isdigit() for x in parts):
+                    errors.append(f"{path}.bead_rate_table.classes keys must be 'marked,unmodified' counts: {key!r}.")
+                for factor in ("on", "off"):
+                    number(obj(value, f"{path}.bead_rate_table.classes.{key}").get(factor, 1),
+                           f"{path}.bead_rate_table.classes.{key}.{factor}", 0, 100)
         for field in ("writer_mark", "eraser_mark"):
             reference(p.get(field), mark_ids, path + "." + field, True)
     if particle_count > MAX_PARTICLES:

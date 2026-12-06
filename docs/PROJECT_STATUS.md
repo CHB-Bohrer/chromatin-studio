@@ -11,6 +11,7 @@ The production presets remain in **reduced units**. No accepted empirical length
 - New `tools/calibration/bead-interior/`: a batched PyTorch copy of the engine's reader rules on a nucleosome chain (parity with the CPU engine within 3–9%), 243 site patterns per 1 kb bead, the Kilic 2015 12-nucleosome arrays, and four ways to set bead rates: count-class lookup, the engine's mean-field sum rule, a small neural surrogate, Markov lumping of a fitted rebinding kernel.
 - Residence log-RMSE against the reference: lookup 0.050, lumping 0.051, surrogate 0.067 (cross-validated), mean-field 0.151. Count of marked sites dominates; arrangement moves residence about 6%. Mean-field misses unmodified arrival by about 2x.
 - Spreading: within-bead contact probability is 0.99 for neighbours and falls to about 0.1 at 9 nucleosomes; the engine's flat 1/K weight spreads domains about 1.7x too slowly.
+- In the engine: optional protein `bead_rate_table` (count-class capture and release factors, 1 at a fully marked bead) and mark `interior_spread_factor`; `coarse_1kb` uses the HP1 table and 1.72 for H3K9me3. Absent = unchanged; 6 new tests.
 - Run data: `chromatin-runs/bead-interior/` (see `LOCAL_DATA.md`). Paper Section 11 has three new figures. The PDF was not rebuilt.
 - 70k clock run: died twice (app update 2026-12-01, CUDA illegal address 2026-12-06 when another process shared the GPU). `run_70k.py --mode prodcont` resumes from the last frame; `analyze_70k.py --allow-partial` reads chained segments. Partial result: 20.97 nm per bead, 0.00376 s per unit, holdout fails.
 

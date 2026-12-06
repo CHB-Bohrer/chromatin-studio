@@ -728,6 +728,40 @@ class Simulation:
         listed = [float(mapping[mark]) for mark, flags in self.marks.items() if mark in mapping and flags[site]]
         return min(listed) if listed else float(mapping.get("unmodified", 1))
 
+    def _bead_rate_classes(self, species_id, beads=None):
+        """Count class (marked, unmodified-occupied sites) of beads for a species' bead_rate_table."""
+        spec = self.species[species_id]["bead_rate_table"]
+        flags = self._per_bead(self.marks[spec["mark"]])
+        occupied = self._per_bead(self.nucleosome_occupied) if self.nucleosomes_enabled else np.ones_like(flags)
+        if beads is not None:
+            flags, occupied = flags[beads], occupied[beads]
+        marked = (flags & occupied).sum(axis=-1)
+        return marked, occupied.sum(axis=-1) - marked
+
+    def _bead_rate_factors(self, species_id, which, beads=None):
+        """Optional bead-interior correction (K > 1): per-bead capture ('on') or release ('off') factor.
+
+        ``bead_rate_table = {"mark", "classes": {"m,u": {"on", "off"}}}`` maps the
+        count class of a bead (m sites with the mark, u occupied sites without it)
+        to factors on the engine's per-site rule, fitted against the nucleosome-
+        resolution reference (tools/calibration/bead-interior). Classes not
+        listed take 1. Absent or K = 1: 1, and no extra random numbers are drawn.
+        """
+        spec = self.species[species_id].get("bead_rate_table")
+        if not spec or self.sites_per_bead == 1:
+            return 1.0 if beads is not None and np.ndim(beads) == 0 else np.ones(self.n_chromatin if beads is None else len(beads))
+        marked, unmodified = self._bead_rate_classes(species_id, beads)
+        cache = self.__dict__.setdefault("_bead_rate_grids", {})
+        if (species_id, which) not in cache:
+            k = self.sites_per_bead
+            grid = np.ones((k + 1, k + 1))
+            for key, value in spec["classes"].items():
+                m, u = (int(x) for x in str(key).split(","))
+                if m <= k and u <= k:
+                    grid[m, u] = float(value.get(which, 1.0))
+            cache[(species_id, which)] = grid
+        return cache[(species_id, which)][marked, unmodified]
+
     def _chromatin_off_rates(self, species_id, base_rate=None):
         protein = self.species[species_id]
         rates = np.full(self.n_sites, float(protein.get("off_rate", 0) if base_rate is None else base_rate))
@@ -737,6 +771,8 @@ class Simulation:
                               float(factors.get("vacant", 1)))
         if protein.get("mark_off_rate_multiplier"):
             rates *= self._mark_release_factors(species_id)
+        if protein.get("bead_rate_table") and self.sites_per_bead > 1:
+            rates *= np.repeat(self._bead_rate_factors(species_id, "off"), self.sites_per_bead)
         return rates
 
     def _bond_off_rate(self, bond):
@@ -748,6 +784,8 @@ class Simulation:
             rate *= float(self.species[particle["species"]].get("nucleosome_off_rate_multiplier", {}).get(state, 1))
         if bond["kind"] == "chromatin":
             rate *= self._mark_release_factor(particle["species"], self._site_of(bond))
+            if self.species[particle["species"]].get("bead_rate_table") and self.sites_per_bead > 1:
+                rate *= float(self._bead_rate_factors(particle["species"], "off", np.int64(bond["a"])))
             rate += self._facilitated_release(particle["species"], bond["a"])
         return rate
 
@@ -1013,6 +1051,11 @@ class Simulation:
         # Per-site encounter hazards. A bead's hazard is the sum over its sites.
         binding_rates = {key: float(value.get("on_rate", 0)) * self._chromatin_affinity(key)
                          for key, value in self.species.items()}
+        if k_sites > 1:
+            # Optional calibrated bead-interior correction of the capture hazard.
+            for key, value in self.species.items():
+                if value.get("bead_rate_table"):
+                    binding_rates[key] = binding_rates[key] * np.repeat(self._bead_rate_factors(key, "on"), k_sites)
         bead_rates = (binding_rates if k_sites == 1 else
                       {key: self._per_bead(value).sum(axis=1) for key, value in binding_rates.items()})
         active_indices = np.array([p["index"] for p in active], dtype=int)
@@ -1156,12 +1199,14 @@ class Simulation:
                     # Bead interior: donors are counted in nucleosome
                     # equivalents. A contacting bead contributes its marked
                     # fraction; the other sites of a site's own bead count the
-                    # same way (they are always within 1 kb). [Assumption: to
-                    # be calibrated against the nucleosome-resolution model.]
+                    # same way (they are always within 1 kb).
                     marked = self._per_bead(state).sum(axis=1).astype(float)
                     per_bead = np.bincount(pairs[:, 0], weights=marked[pairs[:, 1]], minlength=self.n_chromatin)
                     per_bead += np.bincount(pairs[:, 1], weights=marked[pairs[:, 0]], minlength=self.n_chromatin)
                     donors = (np.repeat(per_bead + marked, k) - state) / k
+                    # Optional calibrated factor (about 1.7 at 5 sites per bead,
+                    # tools/calibration/bead-interior); absent = 1.
+                    donors = donors * float(spec.get("interior_spread_factor", 1.0))
                 write[key] += spread * donors
             if self.nucleosomes_enabled:
                 write[key][~self.nucleosome_occupied] = 0
