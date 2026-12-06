@@ -18,7 +18,7 @@ This is the short front page. The detailed record is [docs/PROJECT_STATUS.md](do
 
 ## Next
 - [ask] Start the 70k-bead clock fit (dt 0.004, two trajectories, ~20–43 h GPU) on Home_PC. Owner's paper note authorizes it ("do whatever is needed"); start it as soon as the PC is reachable.
-- [ask] Choose a human TF data set for the nucleosome study (owner: "I want human TFs").
+- [ask] Calibrate first in mouse ES cells with Sox2 (owner, 2026-12-06): Fbn2 clock, Sox2 tracking, Zuin 2022 Sox2 enhancer data and mESC Micro-C from one cell type; a human line follows. Pick the Sox2 data sets.
 - [ask] Calibrate per-site binding at a 1 kb bead against the 200 bp reference for one factor.
 - [ask] Rerun the HP1α study at 1 kb, with and without facilitated dissociation.
 - [ask] Calibrate attraction and spreading weights against the 200 bp reference.
@@ -28,7 +28,7 @@ This is the short front page. The detailed record is [docs/PROJECT_STATUS.md](do
 - [auto] Update the tutorial to open on the 1 kb default model.
 
 ## Waiting on the owner
-- The human TF data set choice.
+- Which Sox2 data sets to use (tracking, nucleosome binding).
 
 ## Where to look
 - [AGENTS.md](AGENTS.md): rules and scientific distinctions. [CONTRACT.md](CONTRACT.md): configuration, API and reaction semantics.
