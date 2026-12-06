@@ -13,6 +13,8 @@ nucleosome) and compare four ways of setting them. Run data stays outside the re
 | `episodes.py` | Bond logs to bead visits (merge gap 1.0, as the study), array episodes and rebinding events. |
 | `calibrate.py`, `analyze.py` | The four methods (below) and their scores; `plots.py` draws Figures 1–6 from `results.pkl` (a separate process: numpy's LAPACK and torch's OpenMP runtime collide in this Windows env). |
 | `engine_table.py` | Turns the lookup result into the engine's `bead_rate_table` (capture and release factors per count class, relative to the engine's per-site rule, 1 at a fully marked bead). Output is `HP1_BEAD_RATES_K5` in `chromatin_studio/schema.py`. |
+| `species.py`, `run_classes.py`, `class_analysis.py` | Every factor of `coarse_1kb` (HP1-like reader, Sox2-like TF, p300) with literature site-kind affinities; each count class of its kinds in 8 arrangements x 8 replicas; tables and Figures 8-9 per association hazard. |
+| `paper_figures.py` | The paper's method, reference-check, held-out, arrangement and hazard figures (`docs/paper/figures/cal-bead-*.png`). |
 | `spreading.py`, `spreading_analysis.py` | Contact probability c(\|i−j\|) on the reference chain and mark spreading inside beads (Figure 7). |
 
 Bead-level quantities per configuration: residence on the bead including rebinding inside it,
@@ -39,3 +41,11 @@ python spreading_analysis.py RUNS/contacts-r1.5.json OUT
 ```
 
 In the engine (2026-12-06): `coarse_1kb`'s HP1-like reader uses the count table and H3K9me3 uses `interior_spread_factor` 1.72. The table was fitted with the reference reader's affinity ratio (unmodified 0.05 of marked) and release ratio (x1.6); `coarse_1kb`'s placeholder reader has a smaller unmodified affinity, so the unmodified classes there are an extrapolation.
+
+Second round (2026-12-06 evening, CPU, 7 processes x 2 threads, about 1 h):
+
+```
+for h in 0.8 0.2 3.2: run_classes.py --species {hp1,activator} --on-rate h --chunk {0,1}/2 --out RUNS_B ; run_classes.py --species p300 --on-rate h --out RUNS_B
+python class_analysis.py RUNS_B OUT_B
+python paper_figures.py RUNS OUT RUNS_B docs/paper/figures
+```

@@ -144,6 +144,9 @@ class Simulation:
         self._enabled_regions = [region for region in self.regulatory_regions if region.get("enabled", True)]
         self._regions_by_gene = {}
         self._region_affinity_multipliers = {}
+        # Optional per-region release factor for the region's TF (specific-site residence,
+        # e.g. Sox2 12-15 s against 0.8 s nonspecific); absent = 1. Overlaps take the smallest.
+        self._region_release_multipliers = {}
         coverage = {}
         for region in self._enabled_regions:
             self._regions_by_gene.setdefault(region["target_gene"], []).append(region)
@@ -158,6 +161,10 @@ class Simulation:
             covered = coverage[species][interval]
             multiplier = float(region.get("tf_affinity_multiplier", 1))
             values[:] = np.where(covered, np.maximum(values, multiplier), multiplier)
+            if region.get("tf_release_multiplier") is not None:
+                release = self._region_release_multipliers.setdefault(species, np.ones(self.n_chromatin))
+                factor = float(region["tf_release_multiplier"])
+                release[interval] = np.where(covered, np.minimum(release[interval], factor), factor)
             coverage[species][interval] = True
         self.nucleosome_config = copy.deepcopy(self.chrom.get("nucleosomes", {}))
         self.nucleosomes_enabled = bool(self.nucleosome_config.get("enabled", False))
@@ -791,6 +798,8 @@ class Simulation:
             rates *= self._mark_release_factors(species_id)
         if protein.get("bead_rate_table") and self.sites_per_bead > 1:
             rates *= np.repeat(self._bead_rate_factors(species_id, "off"), self.sites_per_bead)
+        if species_id in self._region_release_multipliers:
+            rates *= np.repeat(self._region_release_multipliers[species_id], self.sites_per_bead)
         return rates
 
     def _bond_off_rate(self, bond):
@@ -804,6 +813,8 @@ class Simulation:
             rate *= self._mark_release_factor(particle["species"], self._site_of(bond))
             if self.species[particle["species"]].get("bead_rate_table") and self.sites_per_bead > 1:
                 rate *= float(self._bead_rate_factors(particle["species"], "off", np.int64(bond["a"])))
+            if particle["species"] in self._region_release_multipliers:
+                rate *= float(self._region_release_multipliers[particle["species"]][bond["a"]])
             rate += self._facilitated_release(particle["species"], bond["a"])
         return rate
 

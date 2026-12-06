@@ -92,6 +92,16 @@ class BeadRateTableTests(unittest.TestCase):
         with self.assertRaises(ConfigError):
             checked_config(config)
 
+    def test_region_release_multiplier_slows_release_at_specific_sites(self):
+        config = preset_config("coarse_1kb")
+        for region in config["regulatory_regions"]:
+            region["tf_release_multiplier"] = 0.1
+        sim = Simulation(checked_config(config))
+        start = config["regulatory_regions"][0]["start"]
+        rates = sim._per_bead(sim._chromatin_off_rates("activator"))
+        self.assertAlmostEqual(rates[start, 0] / rates[100, 0], 0.1 * sim._bead_rate_factors("activator", "off")[start]
+                               / sim._bead_rate_factors("activator", "off")[100], places=6)
+
     def test_default_model_uses_the_calibration(self):
         config = checked_config(preset_config("coarse_1kb"))
         hp1 = next(p for p in config["proteins"] if p["id"] == "hp1")

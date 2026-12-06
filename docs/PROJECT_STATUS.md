@@ -6,6 +6,12 @@ The application is a functioning local research prototype with a visual model bu
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
 
+## Bead-interior tables for every factor, held-out tests, method in the paper (2026-12-06, evening)
+
+- `bead_rate_table` keyed by count classes of site kinds (vacant, unmodified, marks); `coarse_1kb` carries tables for the HP1-like reader, the Sox2-like TF and p300, literature affinities (Kilic 2015, Chen 2014, Li 2019, Soufi 2012, Ferrie 2023; assumed magnitudes marked in `species.py`), and an optional region `tf_release_multiplier` for specific sites.
+- Reference runs per factor at h = 0.2, 0.8, 3.2 (`run_classes.py`, data `chromatin-runs/bead-interior/runs-2026-12-06b/`). Held-out (fit on half the arrangements, predict the other half): residence log RMSE 0.048/0.063/0.026 vs noise 0.077/0.066/0.033 (rule 0.35/0.39/0.16); arrival 0.14/0.12/0.04 vs noise 0.08/0.08/0.05. Two independent HP1 runs agree to 0.050. Factors depend on h (within 20% of 1 at 0.2, up to 3.5 at 3.2).
+- Paper Section 11.6.1 rewritten as a step-by-step method with five new figures (`paper_figures.py`); PDF rebuilt.
+
 ## Bead-interior calibration and the 70k clock resume (2026-12-06)
 
 - New `tools/calibration/bead-interior/`: a batched PyTorch copy of the engine's reader rules on a nucleosome chain (parity with the CPU engine within 3–9%), 243 site patterns per 1 kb bead, the Kilic 2015 12-nucleosome arrays, and four ways to set bead rates: count-class lookup, the engine's mean-field sum rule, a small neural surrogate, Markov lumping of a fitted rebinding kernel.
