@@ -4,7 +4,7 @@
   "tagline": "A visual builder and simulator for chromatin, reacting proteins, histone marks, cohesin and transcription.",
   "kind": "Research software",
   "stage": "Research prototype",
-  "as_of": "2026-12-05",
+  "as_of": "2026-12-06",
   "repo": "CHB-Bohrer/chromatin-studio",
   "links": [
     {
@@ -141,12 +141,12 @@
           {
             "name": "2. Baseline physical calibration",
             "state": "partial",
-            "note": "Done: MSD import, analysis and fitting tools, and processing of public Fbn2 reference data. Not done: equilibrated baseline runs, a defensible spatial mapping, an accepted experimental clock and held-out agreement. A first 1 kb clock fit to the same Fbn2 data shows that the one-region preset's small confining sphere sets the fitted length, while the local chain matches the source's about 21 nm per 1 kb; a fit in the source's full geometry is planned. At one nucleosome per bead (200 bp), a geometric length plus a fit to live-cell nucleosome motion gives about 13 nm and 13 microseconds per unit (needs review; main uncertainty the camera model). The source's own calibration (550 bp/s extrusion) belongs to its integrator and is not reused directly."
+            "note": "Done: MSD import, analysis and fitting tools, and processing of public Fbn2 reference data. Not done: equilibrated baseline runs, a defensible spatial mapping, an accepted experimental clock and held-out agreement. A first 1 kb clock fit to the same Fbn2 data shows that the one-region preset's small confining sphere sets the fitted length, while the local chain matches the source's about 21 nm per 1 kb; a fit in the source's full geometry is planned. At one nucleosome per bead (200 bp), a geometric length plus a fit to live-cell nucleosome motion gives about 13 nm and 13 microseconds per unit (needs review; main uncertainty the camera model). The source's own calibration (550 bp/s extrusion) belongs to its integrator and is not reused directly. 70k-bead clock run partly done (2026-12-06), resuming."
           },
           {
             "name": "3. Calibrate the biological mechanisms",
             "state": "partial",
-            "note": "Started: each mechanism is tested alone against a reference, including nucleosome and histone-mark effects on protein binding. Still to do: finish the cohesin comparison, refine the Sox2 and HP1 scans and test a facilitated-dissociation rule for HP1, then fit protein mobility, residence times and transcription separately before combining mechanisms. Protein mobility in the coarse presets is far below measured values and is not yet on the polymer clock."
+            "note": "Started: each mechanism is tested alone against a reference, including nucleosome and histone-mark effects on protein binding. Still to do: finish the cohesin comparison, refine the Sox2 and HP1 scans and test a facilitated-dissociation rule for HP1, then fit protein mobility, residence times and transcription separately before combining mechanisms. Protein mobility in the coarse presets is far below measured values and is not yet on the polymer clock. First bead-interior calibration done (2026-12-06): count-based bead rates match the nucleosome reference within 5%."
           },
           {
             "name": "4. Validate and speed up GPU and cluster runs",

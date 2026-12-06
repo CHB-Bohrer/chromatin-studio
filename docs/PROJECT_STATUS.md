@@ -6,6 +6,14 @@ The application is a functioning local research prototype with a visual model bu
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
 
+## Bead-interior calibration and the 70k clock resume (2026-12-06)
+
+- New `tools/calibration/bead-interior/`: a batched PyTorch copy of the engine's reader rules on a nucleosome chain (parity with the CPU engine within 3–9%), 243 site patterns per 1 kb bead, the Kilic 2015 12-nucleosome arrays, and four ways to set bead rates: count-class lookup, the engine's mean-field sum rule, a small neural surrogate, Markov lumping of a fitted rebinding kernel.
+- Residence log-RMSE against the reference: lookup 0.050, lumping 0.051, surrogate 0.067 (cross-validated), mean-field 0.151. Count of marked sites dominates; arrangement moves residence about 6%. Mean-field misses unmodified arrival by about 2x.
+- Spreading: within-bead contact probability is 0.99 for neighbours and falls to about 0.1 at 9 nucleosomes; the engine's flat 1/K weight spreads domains about 1.7x too slowly.
+- Run data: `chromatin-runs/bead-interior/` (see `LOCAL_DATA.md`). Paper Section 11 has three new figures. The PDF was not rebuilt.
+- 70k clock run: died twice (app update 2026-12-01, CUDA illegal address 2026-12-06 when another process shared the GPU). `run_70k.py --mode prodcont` resumes from the last frame; `analyze_70k.py --allow-partial` reads chained segments. Partial result: 20.97 nm per bead, 0.00376 s per unit, holdout fails.
+
 ## 1 kb focus: nucleosome sites inside 1 kb beads (2026-12-05)
 
 **Why.** The owner annotated the software paper and decided to focus on the 1 kb coarse-grained model while still simulating nucleosomes, marks, TF binding, remodeling and transcription inside coarse beads, with accurate calibration. On a decision card the owner chose one codebase: 1 kb is the only scale for new work and for the paper; the 200 bp model stays only as the calibration reference for the rules inside 1 kb beads (not a separate project). 10 kb is no longer a focus.

@@ -18,6 +18,8 @@ import numpy as np
 ap = argparse.ArgumentParser()
 ap.add_argument("src"); ap.add_argument("model"); ap.add_argument("out"); ap.add_argument("traj", nargs="+")
 ap.add_argument("--window", default="20,200")
+ap.add_argument("--max-frames", type=int, default=0, help="use only the first N frames of each trajectory (0 = all)")
+ap.add_argument("--allow-partial", action="store_true", help="accept an interrupted segment (status running/failed): its whole frames are used")
 ap.add_argument("--bootstrap", type=int, default=400)
 ap.add_argument("--lags", type=int, default=90)
 ap.add_argument("--edge", type=int, default=1000)
@@ -54,14 +56,34 @@ L = lambda r2: 1000 * math.sqrt(M_FIT / r2)
 
 def per_segment(d):
     m = json.load(open(os.path.join(d, "manifest.json")))
-    assert m["status"] == "complete", d
+    assert m["status"] == "complete" or a.allow_partial, d
     n, fi = m["beads"], m["frame_interval_reduced"]
-    X = np.memmap(os.path.join(d, "coords.f32"), dtype=np.float32, mode="r").reshape(-1, n, 3)
-    F = len(X)
+    # A continued trajectory: earlier segments first (their whole frames), then this one.
+    parts = []
+    for seg_dir in m.get("previous_segments", []) + [d]:
+        f = os.path.join(seg_dir, "coords.f32")
+        whole = os.path.getsize(f) // (n * 3 * 4)
+        parts.append(np.memmap(f, dtype=np.float32, mode="r", shape=(whole, n, 3)))
+    bounds = np.cumsum([0] + [len(x) for x in parts])
+
+    class Frames:
+        def __len__(self):
+            return int(bounds[-1])
+
+        def __getitem__(self, sl):
+            lo, hi = sl.start, min(sl.stop, int(bounds[-1]))
+            out = []
+            for j, x in enumerate(parts):
+                a0, a1 = max(lo, bounds[j]), min(hi, bounds[j + 1])
+                if a1 > a0:
+                    out.append(x[a0 - bounds[j]:a1 - bounds[j]])
+            return np.concatenate(out)
+    X = Frames()
+    F = min(len(X), a.max_frames) if a.max_frames else len(X)
     starts = np.arange(EDGE, n - EDGE - SEP)
     R = np.empty((F, len(starts), 3), dtype=np.float32)
     for s in range(0, F, 200):
-        B = np.asarray(X[s:s + 200])
+        B = np.asarray(X[s:min(s + 200, F)])
         R[s:s + 200] = B[:, starts + SEP] - B[:, starts]
     segs = [(k, min(k + SEG, len(starts))) for k in range(0, len(starts), SEG)]
     segs = [s for s in segs if s[1] - s[0] >= SEG // 2]
@@ -86,7 +108,7 @@ def per_segment(d):
     del R
     return {"name": os.path.basename(d.rstrip("/\\")), "seed": m["seed"], "dt": m["dt"], "lag": (offsets * fi).tolist(),
             "seg_msd": msd, "seg_r2": r2, "burn_in": m.get("burn_in"), "frames": F, "frame_interval": fi,
-            "estimator_check_max_rel_diff": check, "pairs": int(len(starts)), "segments": len(segs)}
+            "estimator_check_max_rel_diff": check, "pairs": int(len(starts)), "segments": len(segs), "trajectory_segments": len(parts), "status": m["status"]}
 
 
 def curve(lag, msd, label):
