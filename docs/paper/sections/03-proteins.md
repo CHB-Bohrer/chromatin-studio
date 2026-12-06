@@ -77,7 +77,7 @@ Because $k_\text{on}$ is a hazard per close encounter, the bound fraction you se
 
 ## Does it work?
 
-**Free diffusion.** One non-binding species, as single beads and as 4-bead IDR chains, should spread with $\text{MSD} = 6Dt$ at the configured diffusion coefficient. All 6 checks pass. At the longest lag the MSD is about 1% below $6Dt$ for beads (4.75 against 4.80) and 1.5% below for IDR chains (4.73), more than the standard error. This small shortfall was also seen on the Windows machine and is probably soft collisions and the wall. At about 1% it is too small to matter for the questions this model asks, so it is not being pursued further.
+**Free diffusion.** One non-binding species, as single beads and as 4-bead IDR chains, should spread with $\text{MSD} = 6Dt$ at the configured diffusion coefficient. All 6 checks pass. At the longest lag the MSD is about 1% below $6Dt$ for beads (4.75 against 4.80) and 1.5% below for IDR chains (4.73), more than the standard error. This small shortfall was also seen on the Windows machine and is probably soft collisions and the wall. At about 1% it is too small to matter for the questions this model asks, so it is not being pursued further. On the provisional 200 bp clock (Section 11) one reduced diffusion unit is about 12.5 µm²/s, so typical free transcription-factor values of 1–10 µm²/s correspond to roughly 0.08–0.8 reduced. At this resolution protein mobility can sit on the same clock as the polymer.
 
 ![**Free proteins diffuse at the configured rate.** Mean-square displacement against lag time for bead and IDR forms, against $6Dt$. Study `protein_diffusion`.](figures/val-diffusion.svg){#fig:diffusion width=100%}
 

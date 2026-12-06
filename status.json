@@ -141,7 +141,7 @@
           {
             "name": "2. Baseline physical calibration",
             "state": "partial",
-            "note": "Done: MSD import, analysis and fitting tools, and processing of public Fbn2 reference data. Not done: equilibrated baseline runs, a defensible spatial mapping, an accepted experimental clock and held-out agreement. A first 1 kb clock fit to the same Fbn2 data shows that the one-region preset's small confining sphere sets the fitted length, while the local chain matches the source's about 21 nm per 1 kb; a fit in the source's full geometry is planned. The source's own calibration (550 bp/s extrusion) belongs to its integrator and is not reused directly."
+            "note": "Done: MSD import, analysis and fitting tools, and processing of public Fbn2 reference data. Not done: equilibrated baseline runs, a defensible spatial mapping, an accepted experimental clock and held-out agreement. A first 1 kb clock fit to the same Fbn2 data shows that the one-region preset's small confining sphere sets the fitted length, while the local chain matches the source's about 21 nm per 1 kb; a fit in the source's full geometry is planned. At one nucleosome per bead (200 bp), a geometric length plus a fit to live-cell nucleosome motion gives about 13 nm and 13 microseconds per unit (needs review; main uncertainty the camera model). The source's own calibration (550 bp/s extrusion) belongs to its integrator and is not reused directly."
           },
           {
             "name": "3. Calibrate the biological mechanisms",

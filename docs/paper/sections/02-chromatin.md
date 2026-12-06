@@ -1,7 +1,7 @@
 <!--
 Section: Chromatin as a polymer, and how particles move
 Update when: any force term, the integrator, or the confinement changes.
-Code: chromatin_studio/engine.py (_mechanics, _brownian_move, integration_substeps, local_persistence),
+Code: chromatin_studio/engine.py (_mechanics, _brownian_move, integration_substeps, local_persistence, _self_attraction_force),
       chromatin_studio/chromatin_contacts.py, chromatin_studio/neighbors.py.
 Sources: README.md "Dynamics and reaction semantics", "Protein preferences and chromatin attraction".
 -->
@@ -45,6 +45,12 @@ Pairs closer than a minimum distance along the chain (default 3 beads) are skipp
 **Several rules on one pair add up.** If two rules apply to one pair (for example H3K9me3–H3K9me3 and H3K27me3–H3K27me3 on beads that carry both), their wells add, as independent attractions do. This is the rule in the 1 kb model (`state_interaction_combination = "sum"`). Earlier models used only the deepest well, so that two rules describing the same contact would not be counted twice. That rule is kept only so that models saved before this change replay exactly; it is used when the setting is absent.
 
 Because marks change during a run, the energy landscape changes too. This is a deliberate, non-equilibrium coupling and not a claim that a mark is itself a force.
+
+## Uniform nucleosome attraction (optional)
+
+Real chromatin compacts partly because nucleosomes stick to each other. The optional setting `self_attraction` adds the same weak well between every pair of non-neighbouring chromatin beads, regardless of marks:
+$$U_\text{self}(r) = -\epsilon \,\big(1-u^2\big)^2, \qquad u = \min\!\Big(\max\!\Big(\tfrac{r-b}{r_c-b},0\Big),1\Big),$$
+with depth $\epsilon$ (`strength`) and cutoff $r_c$ (`range` times the bond length $b$). The well is flat at $-\epsilon$ when beads touch and fades smoothly to zero at $r_c$. It is off by default, runs on the GPU backend too (forces agree with the CPU engine to $10^{-12}$), and has **not yet been fitted**. Fitting it needs measured distances versus genomic separation (Section 11).
 
 ## Confinement
 

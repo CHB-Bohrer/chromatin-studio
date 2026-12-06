@@ -160,6 +160,22 @@ def build_system(sim):
         well.setForceGroup(4)
         system.addForce(well)
         forces["attraction"] = well
+    well = getattr(sim, "self_attraction", None)
+    if well is not None:
+        # Same uniform nucleosome-nucleosome well as Simulation._self_attraction_force.
+        attraction = mm.CustomNonbondedForce(
+            "-weps*(1-u*u)^2; u=min(max((r-wsig)/(wrc-wsig), 0), 1)")
+        attraction.addGlobalParameter("weps", float(well["eps"]))
+        attraction.addGlobalParameter("wsig", float(well["sigma"]))
+        attraction.addGlobalParameter("wrc", float(well["cutoff"]))
+        for _ in range(n):
+            attraction.addParticle([])
+        attraction.createExclusionsFromBonds(bonds, 1)   # identical exclusions to the repulsion (CUDA)
+        attraction.setNonbondedMethod(mm.CustomNonbondedForce.CutoffNonPeriodic)
+        attraction.setCutoffDistance(float(well["cutoff"]))
+        attraction.setForceGroup(5)
+        system.addForce(attraction)
+        forces["self_attraction"] = attraction
 
     if sim.confinement_stiffness > 0:
         # The tiny offset keeps the radial derivative finite at the origin

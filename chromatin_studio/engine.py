@@ -54,6 +54,10 @@ class Simulation:
         self.n_chromatin = int(config["chromatin"]["beads"])
         self.chrom = config["chromatin"]
         self.bond_length = float(self.chrom["bond_length"])
+        # Excluded-volume size of a chromatin bead. Defaults to the bond rest
+        # length (neighbours just touch); ``bead_diameter`` decouples the two,
+        # e.g. an 11 nm nucleosome core on a 15-20 nm centre spacing.
+        self.bead_radius = float(self.chrom.get("bead_diameter", self.bond_length)) / 2
         self.engine = backend
         self.dynamics = dynamics
         self.time = 0.0
@@ -185,11 +189,11 @@ class Simulation:
 
     def _initialize_particles(self):
         positions = [np.zeros(3)]
-        radii = [self.bond_length / 2] * self.n_chromatin
+        radii = [self.bead_radius] * self.n_chromatin
         diffusion = [float(self.chrom.get("diffusion", 0.1))] * self.n_chromatin
-        max_radius = max([self.bond_length / 2] + [float(p.get("radius", 0.3)) for p in self.species.values()])
+        max_radius = max([self.bead_radius] + [float(p.get("radius", 0.3)) for p in self.species.values()])
         growing = GrowingNeighbors(cell_size=1.3 * max_radius, max_radius=max_radius)
-        growing.add(0, positions[0], self.bond_length / 2)
+        growing.add(0, positions[0], self.bead_radius)
         tangent = self._random_direction()
         persistence = float(self.chrom.get("persistence_length", 0.0))
         keep = math.exp(-self.bond_length / persistence) if persistence > 0 else 0.0
@@ -206,7 +210,7 @@ class Simulation:
                     direction += 0.5 * self._random_direction()
                     direction /= np.linalg.norm(direction)
                     point = positions[-1] + self.bond_length * direction
-                if growing.is_clear(point, self.bond_length / 2):
+                if growing.is_clear(point, self.bead_radius):
                     candidate = point
                     tangent = direction
                     break
@@ -222,7 +226,7 @@ class Simulation:
                 del positions[trim:]
                 tangent = self._random_direction()
                 continue
-            growing.add(len(positions), candidate, self.bond_length / 2)
+            growing.add(len(positions), candidate, self.bead_radius)
             positions.append(candidate)
         self.protein_particles = []
         self.molecules = []
@@ -275,6 +279,12 @@ class Simulation:
         excluded.update((a, b) for a, b, _, _ in self.idr_bonds)
         self._excluded_pair_codes = np.array(sorted(a * len(self.positions) + b for a, b in excluded), dtype=np.int64)
         self._repulsion_cutoff = 2 * float(np.max(self.radii))
+        # Optional uniform chromatin-chromatin well (nucleosome attraction).
+        well = self.chrom.get("self_attraction") or {}
+        self.self_attraction = None
+        if float(well.get("strength", 0)) > 0:
+            self.self_attraction = {"eps": float(well["strength"]), "sigma": 2 * self.bead_radius,
+                                    "cutoff": float(well.get("range", 1.5)) * 2 * self.bead_radius}
         self.initialization_backtracks = backtracks
         self._body_affinities = []
         for body in self.bodies:
@@ -426,6 +436,39 @@ class Simulation:
         np.add.at(stiffness, j, curvature)
         return force, energy, stiffness, np.column_stack([i, j])
 
+    def _self_attraction_force(self, x):
+        """Uniform nucleosome-nucleosome well, U = -eps*(1-u^2)^2 with
+        u = clip((r-sigma)/(rc-sigma), 0, 1): flat at -eps inside contact,
+        smooth to zero at the cutoff rc. Bonded neighbours (i, i+1) are
+        excluded, as for the soft repulsion."""
+        a = self.self_attraction
+        n = self.n_chromatin
+        xc = x[:n]
+        forces = np.zeros((n, 3))
+        pairs = neighbor_pairs(xc, a["cutoff"])
+        if pairs.size:
+            pairs = pairs[pairs[:, 1] - pairs[:, 0] > 1]
+        if not pairs.size:
+            return forces, 0.0
+        delta = xc[pairs[:, 0]] - xc[pairs[:, 1]]
+        r = np.sqrt(np.einsum("ij,ij->i", delta, delta))
+        width = a["cutoff"] - a["sigma"]
+        u = np.clip((r - a["sigma"]) / width, 0.0, 1.0)
+        energy = float(-a["eps"] * np.sum((1 - u * u) ** 2))
+        dudr = np.where((u > 0) & (u < 1), 1.0 / width, 0.0)
+        du = 4 * a["eps"] * u * (1 - u * u) * dudr          # dU/dr >= 0: attractive
+        force = (-du / np.maximum(r, 1e-12))[:, None] * delta
+        np.add.at(forces, pairs[:, 0], force)
+        np.add.at(forces, pairs[:, 1], -force)
+        return forces, energy
+
+    def _self_attraction_curvature(self):
+        """Static per-bead Hessian bound: up to 12 contacts (close packing)."""
+        a = self.self_attraction
+        width = a["cutoff"] - a["sigma"]
+        pair = 4 * a["eps"] / width ** 2 + 1.54 * a["eps"] / (width * a["sigma"])
+        return 12 * pair
+
     def _repulsion_pairs(self):
         """Actual nonbonded soft-core contacts, with no stored N-by-N arrays."""
         pairs = neighbor_pairs(self.positions, self._repulsion_cutoff)
@@ -500,6 +543,10 @@ class Simulation:
             np.add.at(f, pairs[:, 0], force)
             np.add.at(f, pairs[:, 1], -force)
             energy += float(0.5 * eps * np.sum(q ** 2))
+        if self.self_attraction is not None:
+            f_well, e_well = self._self_attraction_force(x)
+            f[:self.n_chromatin] += f_well
+            energy += e_well
         if self.chrom.get("state_interactions"):
             contacts = self._chromatin_contact_state()
             f[:self.n_chromatin] += contacts["forces"]
@@ -590,6 +637,8 @@ class Simulation:
             stiffness[right] += float(self.cohesin_config.get("spring_k", 0))
         stiffness[:self.n_chromatin] += 8 * self.local_persistence() / self.bond_length ** 3
         stiffness += 2 * float(self.chrom.get("repulsion", 0)) / (2 * self.radii) ** 2
+        if self.self_attraction is not None:
+            stiffness[:self.n_chromatin] += self._self_attraction_curvature()
         if self.chrom.get("state_interactions"):
             stiffness[:self.n_chromatin] += self._chromatin_contact_state()["stiffness"]
         if self._attraction is not None:

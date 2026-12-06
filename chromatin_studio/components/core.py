@@ -31,6 +31,25 @@ PROVISIONAL_CLOCK = {"length_nm_per_unit": 47.2, "time_s_per_unit": 0.205,
                      "time_s_per_unit_range": [0.13, 0.32], "status": "needs_review",
                      "scope": "2,000 beads x 10 kb Fbn2 baseline mechanics only"}
 
+# Provisional mapping of the 200 bp nucleosome-unit polymer (status needs_review;
+# see references/nucleosome_msd and docs/PROJECT_STATUS.md). Length is geometric
+# (bead diameter = bond 0.85 = one 11 nm nucleosome core); time is fitted to
+# live-cell single-nucleosome MSD (HeLa, 0.05-0.5 s).
+NUCLEOSOME_CLOCK = {"length_nm_per_unit": 12.94, "time_s_per_unit": 1.34e-5,
+                    "time_s_per_unit_range": [9.5e-6, 1.78e-5], "status": "needs_review",
+                    "camera_model_range": [8.9e-6, 3.6e-5],
+                    "scope": "200 bp beads, bond 0.85, bond_k 45, persistence 2, repulsion 8, diffusion 0.08, "
+                             "0.34 mM domain (2,000 beads in radius 10.2)"}
+
+
+def clock_for(bp_per_bead):
+    """The provisional clock whose fingerprint scope matches this resolution."""
+    if int(bp_per_bead) == 200:
+        return NUCLEOSOME_CLOCK
+    if int(bp_per_bead) == 10000:
+        return PROVISIONAL_CLOCK
+    raise ValueError(f"No polymer clock exists for {bp_per_bead} bp per bead.")
+
 
 def bare_config(beads, *, seed=1, dt=0.002, radius=60.0, name="component study", **chromatin):
     """A validated model with chromatin only; every other mechanism is absent."""

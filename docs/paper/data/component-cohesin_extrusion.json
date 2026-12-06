@@ -3,23 +3,23 @@
  "title": "Loop extrusion by a single cohesin",
  "question": "Do loop growth, residence and barrier stalling follow the configured rates?",
  "scale": "standard",
- "analyzed_utc": "2026-11-25T17:29:25+00:00",
+ "analyzed_utc": "2026-11-26T13:58:51+00:00",
  "application_version": "0.10.0",
  "source_matches_current": true,
  "changed_since_run": [],
  "complete_jobs": 16,
  "expected_jobs": 16,
  "check_summary": {
-  "total": 6,
-  "passed": 6,
+  "total": 5,
+  "passed": 5,
   "by_evidence": {
    "numerical_check": {
     "total": 1,
     "passed": 1
    },
    "analytical_reference": {
-    "total": 3,
-    "passed": 3
+    "total": 2,
+    "passed": 2
    },
    "experimental_reference": {
     "total": 2,
@@ -33,14 +33,14 @@
    "label": "Loop growth speed",
    "evidence": "analytical_reference",
    "unit": "beads per reduced time",
-   "observed": 0.010256375283543846,
-   "expected": 0.0102541478,
-   "sem": 1.1378147754674666e-05,
+   "observed": 3.349588706760743e-05,
+   "expected": 3.35e-05,
+   "sem": 1.0510124656416459e-08,
    "note": null,
    "tolerance": 0.03,
-   "allowed": 0.000307624434,
-   "deviation": 2.2274835438460677e-06,
-   "relative_deviation": 0.00021722756364464218,
+   "allowed": 1.005e-06,
+   "deviation": 4.112932392572239e-09,
+   "relative_deviation": 0.0001227741012708131,
    "rule": "|observed - expected| <= max(tolerance x |expected|, 3 x sem)",
    "passed": true
   },
@@ -49,30 +49,14 @@
    "label": "Mean residence",
    "evidence": "analytical_reference",
    "unit": "reduced time",
-   "observed": 6464.3803333333335,
-   "expected": 6436.419630873908,
-   "sem": 68.9014629778792,
+   "observed": 98527731.34432346,
+   "expected": 98507462.68656716,
+   "sem": 830299.4463648736,
    "note": "Interval-endpoint timing adds up to one reaction interval.",
    "tolerance": 0.05,
-   "allowed": 321.82098154369544,
-   "deviation": 27.960702459425193,
-   "relative_deviation": 0.00434413914302676,
-   "rule": "|observed - expected| <= max(tolerance x |expected|, 3 x sem)",
-   "passed": true
-  },
-  {
-   "id": "processivity",
-   "label": "Mean loop size at unloading",
-   "evidence": "analytical_reference",
-   "unit": "beads",
-   "observed": 65.33534769558653,
-   "expected": 66.9999981978025,
-   "sem": 0.5792055811217652,
-   "note": "Residences that reached a chain end are excluded, which biases this slightly low.",
-   "tolerance": 0.1,
-   "allowed": 6.69999981978025,
-   "deviation": 1.664650502215963,
-   "relative_deviation": 0.024845530552127106,
+   "allowed": 4925373.134328358,
+   "deviation": 20268.65775629878,
+   "relative_deviation": 0.00020575758631394218,
    "rule": "|observed - expected| <= max(tolerance x |expected|, 3 x sem)",
    "passed": true
   },
@@ -81,14 +65,14 @@
    "label": "Loop growth in physical units",
    "evidence": "experimental_reference",
    "unit": "kb/s",
-   "observed": 0.5003109894411633,
+   "observed": 0.49993861294936465,
    "expected": 0.5,
-   "sem": 0.0005550315977890081,
-   "note": "Input-matched to Kim 2019 (0.5 kb/s average) through the provisional clock (needs_review); Davidson 2019 reports up to 2.1 kb/s. Confirms unit conversion only.",
+   "sem": 0.00015686753218532027,
+   "note": "Input-matched to Kim 2019 (0.5 kb/s average) through the clock of this resolution (needs_review); Davidson 2019 reports up to 2.1 kb/s. Confirms unit conversion only.",
    "tolerance": 0.05,
    "allowed": 0.025,
-   "deviation": 0.00031098944116325633,
-   "relative_deviation": 0.0006219788823265127,
+   "deviation": 6.13870506353531e-05,
+   "relative_deviation": 0.0001227741012707062,
    "rule": "|observed - expected| <= max(tolerance x |expected|, 3 x sem)",
    "passed": true
   },
@@ -97,14 +81,14 @@
    "label": "Residence in physical units",
    "evidence": "experimental_reference",
    "unit": "min",
-   "observed": 22.086632805555556,
+   "observed": 22.004526666898908,
    "expected": 22.0,
-   "sem": 0.2354133318410873,
+   "sem": 0.18543354302148843,
    "note": "Input-matched to Hansen 2017 (about 22 min) through the provisional clock.",
    "tolerance": 0.05,
    "allowed": 1.1,
-   "deviation": 0.0866328055555563,
-   "relative_deviation": 0.003937854797979832,
+   "deviation": 0.004526666898907905,
+   "relative_deviation": 0.0002057575863139957,
    "rule": "|observed - expected| <= max(tolerance x |expected|, 3 x sem)",
    "passed": true
   },
@@ -124,35 +108,41 @@
   }
  ],
  "findings": [
-  "With one extruder and impermeable convergent barriers 800 kb apart, both anchors are held 0.006 of the time (\u00b1 0.001). Barriers never release a stalled leg; only cohesin unloading does."
+  "Processivity is not testable here: the expected loop at unloading (660 kb) is not small compared with the 800 kb chain, so most residences reach a chain end. In cells, barriers and other extruders limit loops first.",
+  "With one extruder and impermeable convergent barriers 16 kb apart, both anchors are held 0.020 of the time (\u00b1 0.002). Barriers never release a stalled leg; only cohesin unloading does."
  ],
  "figures": [],
  "summary": {
-  "expected_speed": 0.0102541478,
-  "expected_residence": 6436.419630873908,
+  "expected_speed": 3.35e-05,
+  "expected_residence": 98507462.68656716,
   "mapping": {
-   "length_nm_per_unit": 47.2,
-   "time_s_per_unit": 0.205,
+   "length_nm_per_unit": 12.94,
+   "time_s_per_unit": 1.34e-05,
    "time_s_per_unit_range": [
-    0.13,
-    0.32
+    9.5e-06,
+    1.78e-05
    ],
    "status": "needs_review",
-   "scope": "2,000 beads x 10 kb Fbn2 baseline mechanics only"
+   "camera_model_range": [
+    8.9e-06,
+    3.6e-05
+   ],
+   "scope": "200 bp beads, bond 0.85, bond_k 45, persistence 2, repulsion 8, diffusion 0.08, 0.34 mM domain (2,000 beads in radius 10.2)"
   }
  },
  "parameters": {
-  "beads": 2000,
-  "bp_per_bead": 10000,
-  "step_rate": 0.0051270739,
-  "off_rate": 0.00015536588,
-  "reaction_interval": 2.0,
-  "residences": 1500,
+  "beads": 4000,
+  "bp_per_bead": 200,
+  "speed_kb_per_s": 0.5,
+  "residence_s": 1320.0,
+  "leg_steps_per_interval": 2.0,
+  "barrier_half_beads": 40,
+  "residences": 1000,
   "replicas": 8,
   "seed": 51
  },
  "environment": {
-  "python": "3.13.18",
-  "platform": "Linux-6.18.44-fc-v880-x86_64-with-glibc2.39"
+  "python": "3.12.16",
+  "platform": "Windows-11-10.0.22631-SP0"
  }
 }

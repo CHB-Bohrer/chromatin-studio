@@ -1,7 +1,8 @@
 <!--
 Section: Calibration to physical units
 Update when: a calibration attempt is run, accepted or rejected, or the calibration tools change.
-Code: chromatin_studio/calibration.py, chromatin_studio/kinetics.py, chromatin_studio/components/core.py (PROVISIONAL_CLOCK).
+Code: chromatin_studio/calibration.py, chromatin_studio/kinetics.py, chromatin_studio/components/core.py (PROVISIONAL_CLOCK, NUCLEOSOME_CLOCK),
+      references/nucleosome_msd/ (200 bp clock: reference.json, run_clock200.py, fit_clock200.py).
 Sources: docs/PROJECT_STATUS.md "Physical calibration is unfinished", references/hansen/, docs/JUSUF2026.md (source calibration and this engine's 1 kb clock),
          tools/calibration/jusuf2026-clock/ (branch feat/70k-source-geometry), tools/bead_interior_cost.py.
 -->
@@ -49,6 +50,20 @@ Their settings imply a mean cohesin residence of about 4.5 min away from CTCF, a
 - The 70,000-bead fit above, with its built-in checks: length near 21 nm, and with the fitted clock the cohesin speed of 550 bp/s should reproduce the source's looping in seconds.
 - A held-out criterion that allows for the measured difference between acquisitions.
 - An independent measurement of localisation noise for this data set (this would constrain the clock more than more simulation).
+
+## A second clock at one nucleosome per bead (200 bp)
+
+At 200 bp per bead the reduced mechanics are the same, but the length and time scales are different. They were fitted separately (2026-11-26, status `needs_review`):
+
+1. **Length from geometry, not fitted.** In the engine a bead's excluded-volume diameter equals the rest bond length (0.85 units). Setting that diameter to one nucleosome core (11 nm) gives **12.94 nm per unit**.
+2. **Domain size from a measurement.** Live-cell nucleosomes stay within a constraint radius of about 132 nm (Iida et al. 2022, corrected 2025). The calibration chain is 2,000 nucleosomes (400 kb) inside a soft wall of that radius. **[Assumption]** That domain size implies 0.34 mM nucleosomes, which lies inside the 0.13–0.5 mM range from the literature, a consistency check that did not have to pass.
+3. **Time fitted to nucleosome motion.** The target is the HeLa single-nucleosome MSD, 0.018 t^0.44 µm² over 0.05–0.5 s (Shinkai et al. 2016). The simulation is passed through a model of the camera before comparison: positions are averaged over the 50 ms exposure (**[Assumption]** exposure equals frame interval) and 15.6 nm localization noise is added.
+
+**Result:** about **13.4 µs per reduced unit** (replica bootstrap 9.5–17.8 µs), with log error 0.049 and MSD slope 0.48 against 0.44 measured. At $\Delta t$ = 0.002 that is about $4\times10^7$ steps per second of biological time, so this resolution suits questions on the scale of seconds. A fully flexible chain cannot match the curve shape, so the bending stiffness was kept. As at 10 kb, the camera model dominates the uncertainty: dropping the blur gives 36 µs and dropping the noise gives 9 µs.
+
+![**The 200 bp clock.** Left: measured single-nucleosome MSD (diamonds) and the simulated MSD after the camera model at the fitted clock, for the stiff chain used (blue) and a fully flexible chain at its own best fit (orange), 4 and 2 replicas. Right: at the same lags, the centre of a 10 kb block of the 200 bp model moves about 10× more than one bead of the Fbn2-fitted 10 kb model. The two clocks are not consistent. Data: `data/clock-200bp.json` (runs of 2026-11-25/26).](figures/cal-200bp.svg){#fig:cal200 width=100%}
+
+**Why the disagreement matters.** A 10 kb bead should move like the centre of the 50 nucleosomes it stands for. It moves about 10× less, which means its friction is about 30× higher than coarse-graining the nucleosome model would give. The 10 kb clock is therefore trustworthy only on the minutes-scale window it was fitted to. To switch between resolutions, the coarse model has to be refitted to match both this short-time reference and the Fbn2 curves. The optional nucleosome attraction (Section 2) is a candidate for the extra slowing at long times. This is the basis of the proposed multiscale design, with coarse beads that carry an explicit list of their nucleosomes (`docs/MULTISCALE_DESIGN.md`).
 
 ## Calibrating what happens inside a 1 kb bead
 
