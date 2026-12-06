@@ -30,7 +30,7 @@ The production presets remain in **reduced units**. No accepted empirical length
 
 **Not done.** The coarse-graining weights (per-site hazard at a 1 kb bead, attraction and spreading weights, remodeler sharing) are uncalibrated. The HP1α and Donovan studies have not been rerun at 1 kb. The NumPy engine only for the full chemistry; OpenMM native refuses marks as before. The tutorial still shows 200 bp presets. The 70k-bead source-geometry clock fit has not been started (owner's PC was not reachable from this session).
 
-**Next concrete step.** Start the 70k-bead clock fit at dt 0.004 on the owner's GPU (owner's note: "We must finish this, do whatever is needed"). Then calibrate per-site binding for one human TF against the 200 bp reference, and rerun the HP1α study at 1 kb with and without facilitated dissociation.
+**Next concrete step.** Start the 70k-bead clock fit at dt 0.004 on the owner's GPU (owner's note: "We must finish this, do whatever is needed"). Then calibrate per-site binding for Sox2 in mouse ES cells (owner decision 2026-12-06: mESC Sox2 first, a human line later) against the 200 bp reference, and rerun the HP1α study at 1 kb with and without facilitated dissociation.
 
 ## Review for the owner, and an equal-volume rerun scale (2026-12-01)
 

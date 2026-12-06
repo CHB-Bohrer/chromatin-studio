@@ -19,7 +19,7 @@ This is the short front page. The detailed record is [docs/PROJECT_STATUS.md](do
 
 ## Next
 - [auto] Finish the 70k clock run (resumed 2026-12-06), analyse the chained segments.
-- [ask] Choose a human TF data set for the nucleosome study (owner: "I want human TFs").
+- [ask] Calibrate first in mouse ES cells with Sox2 (owner, 2026-12-06): Fbn2 clock, Sox2 tracking, Zuin 2022 Sox2 enhancer data and mESC Micro-C from one cell type; a human line follows. Pick the Sox2 data sets.
 - [ask] Adopt a bead-interior rule in the engine (count lookup recommended) and a spreading factor of about 1.7.
 - [ask] Rerun the HP1α study at 1 kb, with and without facilitated dissociation.
 - [ask] Sweep cohesin residence 4.5–22 min at the accepted clock; run `fbn2_cohesin`.
@@ -28,7 +28,7 @@ This is the short front page. The detailed record is [docs/PROJECT_STATUS.md](do
 - [auto] Update the tutorial to open on the 1 kb default model.
 
 ## Waiting on the owner
-- The human TF data set choice.
+- Which Sox2 data sets to use (tracking, nucleosome binding).
 
 ## Where to look
 - [AGENTS.md](AGENTS.md): rules and scientific distinctions. [CONTRACT.md](CONTRACT.md): configuration, API and reaction semantics.
