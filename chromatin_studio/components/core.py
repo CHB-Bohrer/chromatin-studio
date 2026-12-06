@@ -41,6 +41,16 @@ NUCLEOSOME_CLOCK = {"length_nm_per_unit": 12.94, "time_s_per_unit": 1.34e-5,
                     "scope": "200 bp beads, bond 0.85, bond_k 45, persistence 2, repulsion 8, diffusion 0.08, "
                              "0.34 mM domain (2,000 beads in radius 10.2)"}
 
+# Clock of the 1 kb Jusuf 2026 baseline (jusuf2026_1kb / coarse_1kb mechanics), fitted in the
+# source geometry: one 70,000-bead chain in a sphere of radius 38.2, two trajectories of 250,000
+# units at dt 0.004 (native OpenMM, 2026-12-06), against the Fbn2 515 kb pair in RAD21-depleted
+# mESC (Gabriele et al. 2022), 20-200 s. Pooled acquisitions: 21.3 nm, 3.40 ms per unit. The
+# two pre-registered acquisition halves give 4.01 ms (fit half) and 1.92 ms (holdout half): the
+# data differ by 1.5x in MSD between halves, so time is known to about a factor of two.
+KB1_CLOCK = {"length_nm_per_unit": 21.3, "time_s_per_unit": 3.40e-3,
+             "time_s_per_unit_range": [1.92e-3, 4.01e-3], "status": "needs_review",
+             "scope": "1 kb beads, jusuf2026 mechanics (bond 1, source density), 70,000-bead source geometry"}
+
 
 def clock_for(bp_per_bead):
     """The provisional clock whose fingerprint scope matches this resolution."""
@@ -48,6 +58,8 @@ def clock_for(bp_per_bead):
         return NUCLEOSOME_CLOCK
     if int(bp_per_bead) == 10000:
         return PROVISIONAL_CLOCK
+    if int(bp_per_bead) == 1000:
+        return KB1_CLOCK
     raise ValueError(f"No polymer clock exists for {bp_per_bead} bp per bead.")
 
 

@@ -6,6 +6,11 @@ The application is a functioning local research prototype with a visual model bu
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
 
+## 1 kb clock finished (2026-12-06, late)
+
+- 70k-bead source geometry, two trajectories of 250,000 units at dt 0.004 (`analysis-70k/` in the 1kb-clock data folder). Length 21.2 nm (95% 20.6–21.8). Time 4.01 ms/unit on the fit half (seeds within 4%, log error 0.053); holdout half fails at that clock (0.42) because its MSD is 1.5x larger at every lag; alone it gives 1.92 ms (0.036). All acquisitions: 21.3 nm, 3.40 ms → `KB1_CLOCK` in `components/core.py` (needs review, range 1.9–4.0 ms). Figure `cal-1kb-clock.png` (`plot_70k_final.py`).
+- Protein rates converted in the paper (HP1 7 s, Sox2 13.3/0.82 s, p300 26 s → 4.9e-4, 2.6e-4/4.1e-3, 1.3e-4 per unit); not applied to `coarse_1kb` yet.
+
 ## Bead-interior tables for every factor, held-out tests, method in the paper (2026-12-06, evening)
 
 - `bead_rate_table` keyed by count classes of site kinds (vacant, unmodified, marks); `coarse_1kb` carries tables for the HP1-like reader, the Sox2-like TF and p300, literature affinities (Kilic 2015, Chen 2014, Li 2019, Soufi 2012, Ferrie 2023; assumed magnitudes marked in `species.py`), and an optional region `tf_release_multiplier` for specific sites.
