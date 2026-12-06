@@ -12,6 +12,7 @@ nucleosome) and compare four ways of setting them. Run data stays outside the re
 | `parity.py` | Batched reference against the CPU engine's `hp1_mark_density` run (hazard 1.0). |
 | `episodes.py` | Bond logs to bead visits (merge gap 1.0, as the study), array episodes and rebinding events. |
 | `calibrate.py`, `analyze.py` | The four methods (below) and their scores; `plots.py` draws Figures 1–6 from `results.pkl` (a separate process: numpy's LAPACK and torch's OpenMP runtime collide in this Windows env). |
+| `engine_table.py` | Turns the lookup result into the engine's `bead_rate_table` (capture and release factors per count class, relative to the engine's per-site rule, 1 at a fully marked bead). Output is `HP1_BEAD_RATES_K5` in `chromatin_studio/schema.py`. |
 | `spreading.py`, `spreading_analysis.py` | Contact probability c(\|i−j\|) on the reference chain and mark spreading inside beads (Figure 7). |
 
 Bead-level quantities per configuration: residence on the bead including rebinding inside it,
@@ -36,3 +37,5 @@ python spreading.py RUNS/contacts-r1.5.json
 python analyze.py RUNS OUT ; python plots.py OUT ; python parity.py RUNS/kilic-h1.npz engine_hp1_2026-11-22.json OUT/parity-h1.json
 python spreading_analysis.py RUNS/contacts-r1.5.json OUT
 ```
+
+In the engine (2026-12-06): `coarse_1kb`'s HP1-like reader uses the count table and H3K9me3 uses `interior_spread_factor` 1.72. The table was fitted with the reference reader's affinity ratio (unmodified 0.05 of marked) and release ratio (x1.6); `coarse_1kb`'s placeholder reader has a smaller unmodified affinity, so the unmodified classes there are an extrapolation.
