@@ -1,0 +1,38 @@
+# Bead-interior calibration (1 kb beads, K = 5 nucleosome sites)
+
+How should a 1 kb bead's rates depend on the states of the five nucleosome sites inside it?
+These scripts measure bead-level rates in a nucleosome-resolution reference (one bead per
+nucleosome) and compare four ways of setting them. Run data stays outside the repository
+(`LOCAL_DATA.md`: `chromatin-runs/bead-interior/`). First run: 2026-12-06.
+
+| Script | What it does |
+| --- | --- |
+| `gpu_reference.py` | Batched PyTorch copy of the engine's rules for one reader on a nucleosome chain (bonds, bending, wall, Euler–Maruyama; release then capture each step; competing-exponential capture). Runs on CUDA or CPU. |
+| `run_reference.py` | `--job kilic`: 12-nucleosome arrays at 0–100% H3K9me3 and the mononucleosome (the `hp1_mark_density` design, 128 replicas per case). `--job patterns`: three beads of 5 sites; the centre bead takes all 3^5 = 243 site patterns (no nucleosome / unmodified / H3K9me3), random flanks, 16 replicas each. |
+| `parity.py` | Batched reference against the CPU engine's `hp1_mark_density` run (hazard 1.0). |
+| `episodes.py` | Bond logs to bead visits (merge gap 1.0, as the study), array episodes and rebinding events. |
+| `calibrate.py`, `analyze.py` | The four methods (below) and their scores; `plots.py` draws Figures 1–6 from `results.pkl` (a separate process: numpy's LAPACK and torch's OpenMP runtime collide in this Windows env). |
+| `spreading.py`, `spreading_analysis.py` | Contact probability c(\|i−j\|) on the reference chain and mark spreading inside beads (Figure 7). |
+
+Bead-level quantities per configuration: residence on the bead including rebinding inside it,
+arrival rate from bulk, and the probability that a visit ends in bulk rather than at a neighbour.
+
+Methods: **lookup** (pooled reference values per count class: n H3K9me3, n unmodified; 21 classes),
+**mean-field** (the engine's sum rule with rebinding p = λA/(1+λA), fitted on the two homogeneous
+beads only), **surrogate** (small neural network on one-hot site states, five-fold cross-validated,
+mirror-symmetric), **Markov lumping** (site-to-site rebinding kernel w(d) fitted by maximum
+likelihood on all release events, lumped exactly onto the bead with the fundamental matrix).
+
+Environment on Home_PC: `simlive` conda env (torch 2.14 + CUDA, matplotlib); run `plots.py` and
+`spreading_analysis.py` with the env root and `Library/bin` on PATH.
+
+Commands used (2026-12-06, CPU, because the GPU was reserved for the 70k clock run):
+
+```
+python run_reference.py --job kilic --on-rate 1.0 --replicas 128 --time 10000 --out RUNS
+python run_reference.py --job kilic --on-rate 0.8 --replicas 128 --time 10000 --seed 2027 --out RUNS
+python run_reference.py --job patterns --on-rate 0.8 --replicas 16 --time 5000 --chunk J/4 --out RUNS   # J = 0..3
+python spreading.py RUNS/contacts-r1.5.json
+python analyze.py RUNS OUT ; python plots.py OUT ; python parity.py RUNS/kilic-h1.npz engine_hp1_2026-11-22.json OUT/parity-h1.json
+python spreading_analysis.py RUNS/contacts-r1.5.json OUT
+```

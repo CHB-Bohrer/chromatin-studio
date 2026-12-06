@@ -10,6 +10,11 @@ Modes
     "budget reached, not levelled").
     Production: --prod-units units, float32 frames (all beads) every --frame-units units to
     coords.f32 (frames x beads x 3), frame 0 = first production state.
+  prodcont: continue an interrupted production (--continue-from DIR, the previous segment).
+    Starts from the last whole frame of DIR/coords.f32 (float32), with a new noise seed
+    (seed + 1,000,003 x segment), and writes the frames that follow it (not the start frame)
+    until the original production target (burn-in end + --prod-units) is reached. The
+    analyzer concatenates segments listed in manifest["previous_segments"].
 Output is never overwritten. Not an RNG-exact restart format.
 """
 import argparse, hashlib, json, math, os, platform, sys, time
@@ -22,7 +27,7 @@ p.add_argument("--src", required=True, type=Path)
 p.add_argument("--model", required=True, type=Path)
 p.add_argument("--seed", required=True, type=int, help="model seed: sets the initial fold and the noise stream")
 p.add_argument("--dt", type=float, required=True)
-p.add_argument("--mode", choices=["dtcheck", "burnprod"], required=True)
+p.add_argument("--mode", choices=["dtcheck", "burnprod", "prodcont"], required=True)
 p.add_argument("--units", type=float, default=0, help="dtcheck: reduced units to run")
 p.add_argument("--frame-units", type=float, required=True)
 p.add_argument("--check-units", type=float, default=1000)
@@ -32,6 +37,7 @@ p.add_argument("--plateau-window", type=float, default=100000)
 p.add_argument("--plateau-tol", type=float, default=0.015)
 p.add_argument("--prod-units", type=float, default=250000)
 p.add_argument("--output", required=True, type=Path)
+p.add_argument("--continue-from", type=Path, help="prodcont: the interrupted (or previous) production segment")
 a = p.parse_args()
 sys.path.insert(0, str(a.src))
 import chromatin_studio
@@ -45,7 +51,21 @@ config["simulation"]["dt"] = a.dt
 config["seed"] = a.seed
 config = checked_config(config)
 t0 = time.monotonic()
-sim = NativePolymerSimulation(config, platform="CUDA", precision="mixed")
+prev = None
+if a.mode == "prodcont":
+    prev = json.loads((a.continue_from / "manifest.json").read_text())
+    if prev["seed"] != a.seed or prev["dt"] != a.dt or "burn_in" not in prev:
+        sys.exit("continue-from must be a production segment of the same seed and dt")
+    segment = int(prev.get("segment", 0)) + 1
+    nb = prev["beads"]
+    frames_prev = (a.continue_from / "coords.f32").stat().st_size // (nb * 3 * 4)
+    start = np.memmap(a.continue_from / "coords.f32", dtype=np.float32, mode="r").reshape(-1, nb, 3)[frames_prev - 1].astype(float)
+    t_last = prev.get("segment_start_time", prev["production_start_time"]) + (frames_prev - 1 + (1 if prev.get("segment") else 0)) * prev["frame_interval_reduced"]
+    sim = NativePolymerSimulation(config, platform="CUDA", precision="mixed", noise_seed=a.seed + 1_000_003 * segment)
+    sim.set_positions(start)
+    sim._sim.step_count, sim._sim.time = int(round(t_last / a.dt)), float(t_last)
+else:
+    sim = NativePolymerSimulation(config, platform="CUDA", precision="mixed")
 init_s = time.monotonic() - t0
 n = sim.n_chromatin
 SEP, EDGE = 515, 1000
@@ -108,6 +128,28 @@ try:
             _, x = record("dtcheck"); coords.write(x.astype(np.float32).tobytes()); coords.flush()
         coords.close()
         manifest.update(frame_interval_reduced=a.frame_units, frames=total // fs + 1)
+    elif a.mode == "prodcont":
+        fi = prev["frame_interval_reduced"]
+        target = prev["burn_in"]["end_step"] + steps_for(a.prod_units)
+        manifest.update(segment=segment, burn_in=prev["burn_in"], production_start_time=prev["production_start_time"],
+                        frame_interval_reduced=fi, segment_start_time=float(sim.time),
+                        continued_from=str(a.continue_from), continued_from_frames=int(frames_prev),
+                        start_positions="float32 last whole frame of continued_from/coords.f32",
+                        previous_segments=prev.get("previous_segments", []) + [str(a.continue_from)],
+                        coords_file="coords.f32: frames that follow the previous segment's last frame (start frame not repeated)")
+        write_manifest()
+        coords = open(a.output / "coords.f32", "xb")
+        fs = steps_for(fi); k = 0
+        while sim.step_count < target:
+            sim.step(fs); k += 1
+            _, x = record("prod"); coords.write(x.astype(np.float32).tobytes()); coords.flush()
+            if k % 50 == 0:
+                el = time.monotonic() - started
+                manifest.update(production_frames=k, elapsed_seconds=el, steps_per_second=k * fs / el,
+                                eta_hours=(target - sim.step_count) / (k * fs / el) / 3600)
+                write_manifest()
+        coords.close()
+        manifest.update(production_frames=k)
     else:
         cs = steps_for(a.check_units)
         hist = [record("burn")[0]]
