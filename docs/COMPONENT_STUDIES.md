@@ -14,7 +14,7 @@ Every check in a report carries one of these labels. They are never merged.
 
 An experimental pass is not a calibration. Several experimental checks are *input-matched* (the rate was set from the measurement, so the check only confirms unit conversion) or *tuned* (a scan point was selected to match). Each such check says so in its `note`. Only checks described as predictions test the model.
 
-Studies that convert to seconds or nanometres use the provisional polymer mapping (`needs_review`, 2,000 beads × 10 kb only). Their comparisons are conditional on it.
+Studies that convert to seconds or nanometres use a provisional polymer mapping (`needs_review`). That is the clock of their resolution: 10 kb (`PROVISIONAL_CLOCK`, Fbn2, 2,000 × 10 kb mechanics) for `tf_binding` and `fbn2_cohesin`, and 200 bp (`NUCLEOSOME_CLOCK`, live-cell nucleosome MSD) for `cohesin_extrusion` and `protein_diffusion`. Their comparisons are conditional on it. The two clocks are not mutually consistent (see PROJECT_STATUS.md, 2026-11-26).
 
 ## The studies
 

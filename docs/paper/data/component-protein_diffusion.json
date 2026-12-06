@@ -3,7 +3,7 @@
  "title": "Free protein diffusion",
  "question": "Does a free molecule's centre of mass diffuse with the configured coefficient?",
  "scale": "standard",
- "analyzed_utc": "2026-11-25T17:40:24+00:00",
+ "analyzed_utc": "2026-11-26T13:57:47+00:00",
  "application_version": "0.10.0",
  "source_matches_current": true,
  "changed_since_run": [],
@@ -97,14 +97,14 @@
    "label": "idr MSD at t = 0.4",
    "evidence": "analytical_reference",
    "unit": "reduced length^2",
-   "observed": 1.1911138695528087,
+   "observed": 1.1911138695528092,
    "expected": 1.2000000000000002,
-   "sem": 0.001111479192933886,
+   "sem": 0.001111479192934168,
    "note": "Dilute probes; the confining wall and soft collisions are negligible here.",
    "tolerance": 0.05,
    "allowed": 0.06000000000000001,
-   "deviation": 0.008886130447191443,
-   "relative_deviation": 0.007405108705992868,
+   "deviation": 0.008886130447190999,
+   "relative_deviation": 0.007405108705992498,
    "rule": "|observed - expected| <= max(tolerance x |expected|, 3 x sem)",
    "passed": true
   },
@@ -113,20 +113,20 @@
    "label": "idr MSD at t = 1.6",
    "evidence": "analytical_reference",
    "unit": "reduced length^2",
-   "observed": 4.727153898308368,
+   "observed": 4.727153898308349,
    "expected": 4.800000000000001,
-   "sem": 0.011875052668077821,
+   "sem": 0.011875052668062314,
    "note": "Dilute probes; the confining wall and soft collisions are negligible here.",
    "tolerance": 0.05,
    "allowed": 0.24000000000000005,
-   "deviation": 0.07284610169163308,
-   "relative_deviation": 0.015176271185756889,
+   "deviation": 0.07284610169165173,
+   "relative_deviation": 0.015176271185760775,
    "rule": "|observed - expected| <= max(tolerance x |expected|, 3 x sem)",
    "passed": true
   }
  ],
  "findings": [
-  "Under the provisional 10 kb polymer mapping (needs_review), D = 0.5 reduced is 0.0054 um^2/s and the schema maximum of 5 is 0.054 um^2/s. Free nuclear transcription factors are typically reported at roughly 1-10 um^2/s by single-molecule tracking (order of magnitude; not re-verified in this study), so protein mobility in the coarse presets is not on the polymer clock and must be calibrated separately."
+  "Under the provisional 200 bp nucleosome mapping (needs_review), D = 0.5 reduced is 6.25 um^2/s (4.70-8.81 over the clock's range), and the schema maximum of 5 is 62 um^2/s. Free nuclear transcription factors are typically reported at roughly 1-10 um^2/s by single-molecule tracking (order of magnitude; not re-verified here), i.e. about 0.08-0.80 reduced. At this resolution protein mobility can therefore be set on the polymer clock; it still needs its own measurement."
  ],
  "figures": [
   {
@@ -149,7 +149,7 @@
       0.05562657380482433,
       0.06188631426527141,
       0.06885047255971347,
-      0.07659831786679867,
+      0.07659831786679869,
       0.08521803964285743,
       0.09480775143391715,
       0.10547660764816466,
@@ -166,14 +166,14 @@
       0.34087215857142983,
       0.3792310057356686,
       0.42190643059265864,
-      0.46938418400185056,
+      0.4693841840018506,
       0.5222046790839238,
-      0.5809691424457298,
+      0.58096914244573,
       0.6463464576116583,
       0.7190807785564335,
       0.7999999999999999,
       0.8900251808771897,
-      0.9901810282443425,
+      0.9901810282443426,
       1.1016075609554155,
       1.225573085868779,
       1.3634886342857195,
@@ -191,7 +191,7 @@
       0.166879721414473,
       0.1856589427958142,
       0.2065514176791404,
-      0.22979495360039603,
+      0.22979495360039606,
       0.25565411892857226,
       0.2844232543017514,
       0.31642982294449395,
@@ -210,12 +210,12 @@
       1.2657192917779758,
       1.4081525520055518,
       1.5666140372517714,
-      1.7429074273371894,
+      1.7429074273371898,
       1.939039372834975,
       2.1572423356693005,
       2.4,
       2.670075542631569,
-      2.9705430847330274,
+      2.970543084733028,
       3.3048226828662464,
       3.676719257606337,
       4.090465902857159,
@@ -267,18 +267,18 @@
      ],
      "y": [
       0.2990298807839183,
-      1.1911138695528087,
-      4.727153898308368
+      1.1911138695528092,
+      4.727153898308349
      ],
      "low": [
       0.29887803000811275,
-      1.1900023903598749,
-      4.71527884564029
+      1.190002390359875,
+      4.715278845640286
      ],
      "high": [
       0.29918173155972383,
-      1.1922253487457426,
-      4.739028950976445
+      1.1922253487457433,
+      4.739028950976412
      ]
     }
    ],
@@ -287,16 +287,20 @@
   }
  ],
  "summary": {
-  "reduced_to_um2_per_s": 0.010867512195121954,
+  "reduced_to_um2_per_s": 12.495791044776118,
   "mapping": {
-   "length_nm_per_unit": 47.2,
-   "time_s_per_unit": 0.205,
+   "length_nm_per_unit": 12.94,
+   "time_s_per_unit": 1.34e-05,
    "time_s_per_unit_range": [
-    0.13,
-    0.32
+    9.5e-06,
+    1.78e-05
    ],
    "status": "needs_review",
-   "scope": "2,000 beads x 10 kb Fbn2 baseline mechanics only"
+   "camera_model_range": [
+    8.9e-06,
+    3.6e-05
+   ],
+   "scope": "200 bp beads, bond 0.85, bond_k 45, persistence 2, repulsion 8, diffusion 0.08, 0.34 mM domain (2,000 beads in radius 10.2)"
   }
  },
  "parameters": {
@@ -315,7 +319,7 @@
   "seed": 21
  },
  "environment": {
-  "python": "3.13.18",
-  "platform": "Linux-6.18.44-fc-v880-x86_64-with-glibc2.39"
+  "python": "3.12.16",
+  "platform": "Windows-11-10.0.22631-SP0"
  }
 }

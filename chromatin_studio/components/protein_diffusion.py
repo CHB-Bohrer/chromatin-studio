@@ -13,7 +13,7 @@ transcription-factor mobility is visible.
 import numpy as np
 
 from ..engine import Simulation
-from .core import (ANALYTICAL, PROVISIONAL_CLOCK, bare_config, check, error_bar, figure, mean_sem, protein, series,
+from .core import (ANALYTICAL, NUCLEOSOME_CLOCK, bare_config, check, error_bar, figure, mean_sem, protein, series,
                    source, validated)
 
 STUDY = {
@@ -40,9 +40,9 @@ def cases(params):
 
 
 def simulate(params, case, seed, save_partial):
-    # Kept at the earlier 1 kb label: this study converts units with the 10 kb
-    # provisional clock, and no 200 bp clock exists yet.
-    config = bare_config(8, seed=seed, dt=params["dt"], radius=params["radius"], repulsion=8.0, bp_per_bead=1000)
+    # Probes diffuse next to a short 200 bp nucleosome-unit chain; units convert
+    # with the 200 bp clock (the probe dynamics themselves do not use it).
+    config = bare_config(8, seed=seed, dt=params["dt"], radius=params["radius"], repulsion=8.0, bp_per_bead=200)
     config["proteins"] = [protein("probe", params["count"], diffusion=params["diffusion"],
                                   representation=case["representation"], idr_beads=4)]
     sim = Simulation(validated(config))
@@ -94,13 +94,19 @@ def analyze(params, results):
             series=[series("Free diffusion, 6Dt", grid, 6 * params["diffusion"] * grid, role="reference",
                            style="line")] + plotted,
             note="IDR probes are tracked by their centre of mass."))
-    length_um = PROVISIONAL_CLOCK["length_nm_per_unit"] / 1000.0
-    scale = length_um ** 2 / PROVISIONAL_CLOCK["time_s_per_unit"]
-    findings = [
-        f"Under the provisional 10 kb polymer mapping (needs_review), D = {params['diffusion']} reduced is "
-        f"{params['diffusion'] * scale:.4f} um^2/s and the schema maximum of 5 is {5 * scale:.3f} um^2/s. "
-        "Free nuclear transcription factors are typically reported at roughly 1-10 um^2/s by single-molecule "
-        "tracking (order of magnitude; not re-verified in this study), so protein mobility in the coarse "
-        "presets is not on the polymer clock and must be calibrated separately."]
+    clock = NUCLEOSOME_CLOCK
+    findings = []
+    scale = None
+    if clock["time_s_per_unit"]:
+        scale = (clock["length_nm_per_unit"] / 1000.0) ** 2 / clock["time_s_per_unit"]
+        low, high = (clock["length_nm_per_unit"] / 1000.0) ** 2 / np.array(clock["time_s_per_unit_range"][::-1])
+        findings.append(
+            f"Under the provisional 200 bp nucleosome mapping (needs_review), D = {params['diffusion']} reduced is "
+            f"{params['diffusion'] * scale:.2f} um^2/s ({params['diffusion'] * low:.2f}-{params['diffusion'] * high:.2f} "
+            f"over the clock's range), and the schema maximum of 5 is {5 * scale:.0f} um^2/s. Free nuclear "
+            "transcription factors are typically reported at roughly 1-10 um^2/s by single-molecule tracking "
+            f"(order of magnitude; not re-verified here), i.e. about {1 / scale:.2f}-{10 / scale:.2f} reduced. "
+            "At this resolution protein mobility can therefore be set on the polymer clock; it still needs its "
+            "own measurement.")
     return {"checks": checks, "findings": findings, "figures": figures,
-            "summary": {"reduced_to_um2_per_s": scale, "mapping": PROVISIONAL_CLOCK}}
+            "summary": {"reduced_to_um2_per_s": scale, "mapping": clock}}

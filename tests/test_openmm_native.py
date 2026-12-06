@@ -69,10 +69,10 @@ class ParityTests(unittest.TestCase):
         relaxed = sim.positions.copy()
         return {"relaxed": relaxed, "expanded": 1.9 * relaxed, "compressed": 0.6 * relaxed}
 
-    def assert_parity(self, platform, precision, force_tol, energy_tol):
+    def assert_parity(self, platform, precision, force_tol, energy_tol, config=None):
         from chromatin_studio.engine import Simulation
         from chromatin_studio.openmm_native import NativePolymerSimulation
-        config = small_polymer()
+        config = config or small_polymer()
         reference = Simulation(config)
         native = NativePolymerSimulation(config, platform=platform, precision=precision)
         # Same seed -> exactly the reference engine's initial conformation.
@@ -88,6 +88,11 @@ class ParityTests(unittest.TestCase):
 
     def test_reference_platform_reproduces_engine_forces_exactly(self):
         self.assert_parity("Reference", "double", 1e-12, 1e-12)
+
+    def test_reference_platform_reproduces_self_attraction_exactly(self):
+        config = small_polymer()
+        config["chromatin"]["self_attraction"] = {"strength": 1.5, "range": 1.6}
+        self.assert_parity("Reference", "double", 1e-12, 1e-12, config=checked_config(config))
 
     def test_cuda_mixed_precision_parity(self):
         if not platform_registered("CUDA"):
