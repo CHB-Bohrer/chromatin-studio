@@ -19,7 +19,8 @@ gives:
   to its hazard (the engine's earliest-clock rule, same law).
 
 Site states: 0 = no nucleosome (inert: affinity 0), 1 = unmodified,
-2 = H3K9me3. Every bond is logged on the device as (site, t_bind, t_unbind).
+2 = H3K9me3 by default; with ``kind_affinity``/``kind_release`` in the params,
+state j is any site kind with that affinity and release factor (species.py). Every bond is logged on the device as (site, t_bind, t_unbind).
 Parity with the engine is checked in ``parity.py`` against the
 hp1_mark_density study (same parameters, engine run 2026-11-22).
 """
@@ -41,8 +42,12 @@ class Reference:
         states = torch.as_tensor(np.asarray(states), dtype=torch.long, device=device)
         self.B, self.N = states.shape
         self.states = states
-        aff = torch.tensor([0.0, p["unmodified_affinity"], 1.0], device=device)
-        rel = torch.tensor([0.0, p["off_rate"] * p["unmodified_release"], p["off_rate"]], device=device)
+        if "kind_affinity" in p:      # general species: one affinity and release factor per site kind
+            aff = torch.tensor([float(v) for v in p["kind_affinity"]], device=device)
+            rel = torch.tensor([p["off_rate"] * float(v) for v in p["kind_release"]], device=device)
+        else:                         # HP1 study: 0 no nucleosome, 1 unmodified, 2 H3K9me3
+            aff = torch.tensor([0.0, p["unmodified_affinity"], 1.0], device=device)
+            rel = torch.tensor([0.0, p["off_rate"] * p["unmodified_release"], p["off_rate"]], device=device)
         self.hazard = on_rate * aff[states]                       # capture hazard per bead (B, N)
         self.release = rel[states]                                # release hazard per bead
         self.capture2 = (p["reader_radius"] + p["bond_length"]) ** 2

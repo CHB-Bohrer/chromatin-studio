@@ -493,12 +493,20 @@ def jusuf2026_config(start=0, end=2000, bp_per_bead=1000, mechanics="jusuf2026",
 
 
 # Bead-interior correction for an HP1-like reader at 5 sites per 1 kb bead, per count
-# class "marked,unmodified": (capture factor, release factor) on the engine's per-site
+# class "vacant,unmodified,H3K9me3": (capture factor, release factor) on the engine's per-site
 # rule, 1 at a fully marked bead. Fitted 2026-12-06 against the nucleosome-resolution
 # reference (tools/calibration/bead-interior/engine_table.py, lookup method), with
 # the reference reader's unmodified affinity 0.05 and release x1.6.
-HP1_BEAD_RATES_K5 = {"mark": "H3K9me3", "classes": {k: {"on": v[0], "off": v[1]} for k, v in {
-    "0,1": (1.6016, 1.919), "0,2": (1.7313, 1.8084), "0,3": (1.7079, 1.7811), "0,4": (1.6453, 1.6822), "0,5": (1.8787, 1.6092), "1,0": (1.3644, 1.404), "1,1": (1.3905, 1.4108), "1,2": (1.3506, 1.3997), "1,3": (1.3868, 1.4165), "1,4": (1.3208, 1.471), "2,0": (1.2343, 1.269), "2,1": (1.2424, 1.2774), "2,2": (1.251, 1.2736), "2,3": (1.2316, 1.2976), "3,0": (1.1336, 1.1568), "3,1": (1.1494, 1.1579), "3,2": (1.1517, 1.1708), "4,0": (1.0403, 1.0621), "4,1": (1.0563, 1.0754), "5,0": (1.0, 1.0)}.items()}}
+HP1_BEAD_RATES_K5 = {"kinds": ["vacant", "unmodified", "H3K9me3"], "classes": {k: {"on": v[0], "off": v[1]} for k, v in {
+    "4,1,0": (1.6016, 1.919), "3,2,0": (1.7313, 1.8084), "2,3,0": (1.7079, 1.7811), "1,4,0": (1.6453, 1.6822), "0,5,0": (1.8787, 1.6092), "4,0,1": (1.3644, 1.404), "3,1,1": (1.3905, 1.4108), "2,2,1": (1.3506, 1.3997), "1,3,1": (1.3868, 1.4165), "0,4,1": (1.3208, 1.471), "3,0,2": (1.2343, 1.269), "2,1,2": (1.2424, 1.2774), "1,2,2": (1.251, 1.2736), "0,3,2": (1.2316, 1.2976), "2,0,3": (1.1336, 1.1568), "1,1,3": (1.1494, 1.1579), "0,2,3": (1.1517, 1.1708), "1,0,4": (1.0403, 1.0621), "0,1,4": (1.0563, 1.0754), "0,0,5": (1.0, 1.0)}.items()}}
+# Same calibration for the Sox2-like TF (kinds vacant, unmodified, H3K9me3; 1 at five
+# nucleosome-free sites) and p300 (kinds unmodified, H3K27ac; 1 at five H3K27ac sites),
+# from tools/calibration/bead-interior/class_analysis.py (run 2026-12-06b, hazard 0.8).
+ACTIVATOR_BEAD_RATES_K5 = {"kinds": ["vacant", "unmodified", "H3K9me3"], "classes": {k: {"on": v[0], "off": v[1]} for k, v in {
+    "0,0,5": (1.573, 2.241), "0,1,4": (1.725, 1.814), "0,2,3": (1.915, 1.693), "0,3,2": (1.637, 1.688), "0,4,1": (1.648, 1.703), "0,5,0": (1.597, 1.718), "1,0,4": (1.425, 1.461), "1,1,3": (1.352, 1.438), "1,2,2": (1.332, 1.433), "1,3,1": (1.377, 1.451), "1,4,0": (1.393, 1.424), "2,0,3": (1.216, 1.301), "2,1,2": (1.324, 1.293), "2,2,1": (1.253, 1.276), "2,3,0": (1.222, 1.299), "3,0,2": (1.191, 1.153), "3,1,1": (1.14, 1.184), "3,2,0": (1.092, 1.216), "4,0,1": (1.063, 1.133), "4,1,0": (1.079, 1.084), "5,0,0": (1.0, 1.0)}.items()}}
+
+P300_BEAD_RATES_K5 = {"kinds": ["unmodified", "H3K27ac"], "classes": {k: {"on": v[0], "off": v[1]} for k, v in {
+    "0,5": (1.0, 1.0), "1,4": (1.095, 1.061), "2,3": (1.098, 1.115), "3,2": (1.183, 1.154), "4,1": (1.297, 1.253), "5,0": (1.372, 1.343)}.items()}}
 # Mark-spreading factor on the 1/K donor weights at 5 sites per bead (same calibration).
 INTERIOR_SPREAD_FACTOR_K5 = 1.72
 
@@ -525,7 +533,8 @@ def coarse_1kb_config():
     c["marks"] += [
         {"id": "H3K9me3", "name": "H3K9me3", "color": "#8064b0", "decay_rate": 0.002, "spread_rate": 0.02, "contact_radius": 1.5,
          "interior_spread_factor": INTERIOR_SPREAD_FACTOR_K5},
-        {"id": "H3K27ac", "name": "H3K27ac", "color": "#dfaa49", "decay_rate": 0.01, "spread_rate": 0.0, "contact_radius": 1.5}]
+        {"id": "H3K27ac", "name": "H3K27ac", "color": "#dfaa49", "decay_rate": 0.01, "spread_rate": 0.0, "contact_radius": 1.5,
+         "interior_spread_factor": INTERIOR_SPREAD_FACTOR_K5}]
     chrom["initial_marks"] += [{"start": 1250, "end": 1399, "mark": "H3K9me3"},
                                {"start": 743, "end": 747, "mark": "H3K27ac"},
                                {"start": 773, "end": 777, "mark": "H3K27ac"}]
@@ -543,18 +552,25 @@ def coarse_1kb_config():
          "coactivator_species": "p300", "tf_affinity_multiplier": 3.0, "activation_gain": 0.5,
          "initiation_gain": 0.25, "coactivator_gain": 1.0, "contact_radius": 1.5, "enabled": True}
         for kind, a, b in regions]
-    # Per-site hazards (a bead's encounter hazard is the sum over its sites).
+    # Per-site hazards (a bead's encounter hazard is the sum over its sites). Relative
+    # affinities and release factors follow the literature where it exists (sources and
+    # assumptions in tools/calibration/bead-interior/species.py, 2026-12-06):
+    # HP1alpha, Kilic et al. 2015 (unmodified 0.05 of H3K9me3, release x1.6); Sox2-like TF,
+    # Chen et al. 2014 and Li et al. 2019 (nucleosomal sites x0.1 association, release
+    # unchanged; H3K9me3 a further x0.1, Soufi et al. 2012; no H3K27ac reading); p300,
+    # Ferrie et al. 2023 (recruited mainly by TFs; bromodomain preference x2, assumed).
     c["proteins"] = [
-        _protein("activator", "Transcription factor", "#d6a34a", 24, valence=2, diffusion=0.8, on_rate=0.25,
-                 chromatin_affinity={"unmodified": 0.2, "H3K27ac": 2.0, "H3K9me3": 0.02},
-                 nucleosome_affinity={"occupied": 0.1, "vacant": 1.0},
-                 nucleosome_off_rate_multiplier={"occupied": 10.0, "vacant": 1.0}),
+        _protein("activator", "Transcription factor (Sox2-like)", "#d6a34a", 24, valence=2, diffusion=0.8, on_rate=0.25,
+                 chromatin_affinity={"unmodified": 0.2, "H3K9me3": 0.02},
+                 nucleosome_affinity={"occupied": 0.1, "vacant": 1.0}),
         _protein("p300", "Coactivator (H3K27ac writer)", "#bfa357", 8, writer_mark="H3K27ac", on_rate=0.25,
-                 chromatin_affinity={"unmodified": 0.05, "H3K27ac": 1.0}, catalytic_rate=0.5),
+                 chromatin_affinity={"unmodified": 0.5, "H3K27ac": 1.0}, catalytic_rate=0.5),
         _protein("hp1", "HP1-like reader", "#8d71bc", 40, on_rate=0.25, writer_mark="H3K9me3", catalytic_rate=0.05,
-                 chromatin_affinity={"unmodified": 0.02, "H3K9me3": 4.0},
+                 chromatin_affinity={"unmodified": 0.2, "H3K9me3": 4.0}, mark_off_rate_multiplier={"unmodified": 1.6},
                  nucleosome_affinity={"occupied": 1.0, "vacant": 0.0})]
     c["proteins"][-1]["bead_rate_table"] = copy.deepcopy(HP1_BEAD_RATES_K5)
+    c["proteins"][0]["bead_rate_table"] = copy.deepcopy(ACTIVATOR_BEAD_RATES_K5)
+    c["proteins"][1]["bead_rate_table"] = copy.deepcopy(P300_BEAD_RATES_K5)
     c["interactions"] = [{"a": "activator", "b": "p300", "strength": 2.0, "on_rate": 1.2, "off_rate": 0.4, "radius": 1.1},
                          {"a": "hp1", "b": "hp1", "strength": 4.0, "on_rate": 1.2, "off_rate": 0.35, "radius": 1.1}]
     c["transcription"] = {"enabled": True, "max_transcripts": 2000, "rna_diffusion": 0.3, "mature_rna_diffusion": 0.15}
@@ -826,13 +842,15 @@ def validate_config(config):
             for c_id in competitors:
                 reference(c_id, species_ids, path + ".facilitated_dissociation.competitors")
         if p.get("bead_rate_table"):
-            # Optional calibrated bead-interior correction (count class -> capture/release factors).
+            # Optional calibrated bead-interior correction (count class of site kinds -> capture/release factors).
             table = obj(p["bead_rate_table"], path + ".bead_rate_table")
-            reference(table.get("mark"), mark_ids, path + ".bead_rate_table.mark")
+            kinds = arr(table.get("kinds"), path + ".bead_rate_table.kinds", 8)
+            for kind in kinds:
+                reference(kind, mark_ids | {"unmodified", "vacant"}, path + ".bead_rate_table.kinds")
             for key, value in obj(table.get("classes"), path + ".bead_rate_table.classes").items():
                 parts = str(key).split(",")
-                if len(parts) != 2 or not all(x.strip().isdigit() for x in parts):
-                    errors.append(f"{path}.bead_rate_table.classes keys must be 'marked,unmodified' counts: {key!r}.")
+                if len(parts) != len(kinds) or not all(x.strip().isdigit() for x in parts):
+                    errors.append(f"{path}.bead_rate_table.classes keys must be one count per kind: {key!r}.")
                 for factor in ("on", "off"):
                     number(obj(value, f"{path}.bead_rate_table.classes.{key}").get(factor, 1),
                            f"{path}.bead_rate_table.classes.{key}.{factor}", 0, 100)
@@ -985,6 +1003,8 @@ def validate_config(config):
         for field in ("tf_affinity_multiplier", "activation_gain", "initiation_gain", "coactivator_gain"):
             number(r.get(field), path + "." + field, 0, 20)
         number(r.get("contact_radius"), path + ".contact_radius", .2, 5)
+        if r.get("tf_release_multiplier") is not None:   # optional; absent = 1
+            number(r["tf_release_multiplier"], path + ".tf_release_multiplier", 0.001, 100)
         if not isinstance(r.get("enabled"), bool):
             errors.append(path + ".enabled must be boolean.")
         target = r.get("target_gene")

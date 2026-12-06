@@ -8,7 +8,7 @@ This is the short front page. The detailed record is [docs/PROJECT_STATUS.md](do
 ## Where things stand
 - One scale for new work: **1 kb per bead**, Jusuf et al. 2026 polymer and loop extrusion as the baseline. Default model `coarse_1kb`: every bead holds 5 nucleosome sites (occupancy, marks, bound factors per site); forces on beads, reactions on sites. 200 bp models are kept only as the calibration reference; 10 kb only for earlier results (owner, 2026-12-05).
 - Reduced units. 70k-bead source-geometry clock, partial (108k units per seed): 20.97 nm per bead, 0.00376 s per unit; holdout fails so far. The run is resuming on Home_PC's GPU (resume tooling in `tools/calibration/jusuf2026-clock/`).
-- Bead interior: first calibration (2026-12-06, `tools/calibration/bead-interior/`). Reader residence depends mostly on the count of marked sites; a count lookup or Markov lumping matches the nucleosome reference to 5%, the engine's sum rule to 15%. The engine's 1/K spreading weight spreads about 1.7x too slowly. Both corrections are in the engine as options (`bead_rate_table`, `interior_spread_factor`) and on in `coarse_1kb`.
+- Bead interior: calibrated tables (capture and release per count class of site kinds) for all three `coarse_1kb` factors (HP1-like reader, Sox2-like TF, p300), held-out residence error 3–6% against 33–39% for the plain per-site rule; spreading factor 1.72. Affinities from Kilic 2015, Chen 2014, Ferrie 2023 (some magnitudes assumed). Method and tests in paper Section 11.6.1.
 - Component studies (run at 200 bp): `nucleosome_tf_kinetics` 26/28 checks, `tf_binding` (Sox2) 13/15, HP1α density yes / competition no; `fbn2_cohesin` not run.
 - Software paper in `docs/paper/` (rewritten for 1 kb, prior work in Section 1.5, calibration route in Section 11), Evidence view, narrated tutorial (21 chapters, still at 200 bp).
 
@@ -20,7 +20,7 @@ This is the short front page. The detailed record is [docs/PROJECT_STATUS.md](do
 ## Next
 - [auto] Finish the 70k clock run (resumed 2026-12-06), analyse the chained segments.
 - [ask] Calibrate first in mouse ES cells with Sox2 (owner, 2026-12-06): Fbn2 clock, Sox2 tracking, Zuin 2022 Sox2 enhancer data and mESC Micro-C from one cell type; a human line follows. Pick the Sox2 data sets.
-- [auto] Calibrate the bead table for the `coarse_1kb` reader's own affinities and for TFs (two marks, competing factors).
+- [auto] Fit the Sox2 and p300 association hazards to their own data (the tables depend on it); competing factors inside one bead.
 - [ask] Rerun the HP1α study at 1 kb, with and without facilitated dissociation.
 - [ask] Sweep cohesin residence 4.5–22 min at the accepted clock; run `fbn2_cohesin`.
 - [auto] Watch tutorial chapter 21 at 1× and check readability of its captions.
