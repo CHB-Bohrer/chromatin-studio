@@ -9,8 +9,8 @@ from chromatin_studio.schema import (HP1_BEAD_RATES_K5, INTERIOR_SPREAD_FACTOR_K
                                      preset_config)
 from tests.test_bead_interior import binder_model
 
-TABLE = {"mark": "M", "classes": {"5,0": {"on": 1.0, "off": 1.0}, "1,4": {"on": 2.0, "off": 3.0},
-                                  "0,5": {"on": 0.5, "off": 4.0}}}
+TABLE = {"kinds": ["unmodified", "M"], "classes": {"0,5": {"on": 1.0, "off": 1.0}, "4,1": {"on": 2.0, "off": 3.0},
+                                                   "5,0": {"on": 0.5, "off": 4.0}}}
 
 
 def with_table(table=TABLE, k=5):
@@ -39,10 +39,24 @@ class BeadRateTableTests(unittest.TestCase):
         sim.marks["M"][0:3] = True          # class 3,2: not listed
         self.assertEqual(sim._bead_rate_factors("binder", "on")[0], 1.0)
 
+    def test_vacant_kind_and_strongest_mark(self):
+        config = binder_model(k=5, affinity={"unmodified": 0.5, "M": 1.0})
+        config["chromatin"]["nucleosomes"] = {"enabled": True, "initial_occupancy": 1.0, "initial_regions": [],
+                                              "eviction_rate": 0, "reassembly_rate": 0,
+                                              "occupied_persistence_multiplier": 1, "vacant_persistence_multiplier": 1}
+        config["proteins"][0]["bead_rate_table"] = {"kinds": ["vacant", "unmodified", "M"],
+                                                    "classes": {"2,2,1": {"on": 7.0, "off": 9.0}}}
+        sim = Simulation(checked_config(config))
+        sim.marks["M"][:] = False
+        sim.nucleosome_occupied[0:2] = False
+        sim.marks["M"][4] = True
+        self.assertEqual(sim._bead_rate_factors("binder", "on")[0], 7.0)
+        self.assertEqual(float(sim._bead_rate_factors("binder", "off", np.int64(0))), 9.0)
+
     def test_without_table_the_run_is_unchanged(self):
         plain = binder_model(k=5)
         unit = copy.deepcopy(plain)
-        unit["proteins"][0]["bead_rate_table"] = {"mark": "M", "classes": {}}
+        unit["proteins"][0]["bead_rate_table"] = {"kinds": ["unmodified", "M"], "classes": {}}
         unit["marks"][0]["interior_spread_factor"] = 1.0
         a, b = Simulation(checked_config(plain)), Simulation(checked_config(unit))
         a.step(40)
@@ -70,7 +84,7 @@ class BeadRateTableTests(unittest.TestCase):
 
     def test_schema_checks_the_table(self):
         config = binder_model(k=5)
-        config["proteins"][0]["bead_rate_table"] = {"mark": "nope", "classes": {"a": {"on": -1}}}
+        config["proteins"][0]["bead_rate_table"] = {"kinds": ["nope"], "classes": {"a": {"on": -1}}}
         with self.assertRaises(ConfigError):
             checked_config(config)
         config = binder_model(k=5)
@@ -82,7 +96,7 @@ class BeadRateTableTests(unittest.TestCase):
         config = checked_config(preset_config("coarse_1kb"))
         hp1 = next(p for p in config["proteins"] if p["id"] == "hp1")
         self.assertEqual(hp1["bead_rate_table"], HP1_BEAD_RATES_K5)
-        self.assertEqual(HP1_BEAD_RATES_K5["classes"]["5,0"], {"on": 1.0, "off": 1.0})
+        self.assertEqual(HP1_BEAD_RATES_K5["classes"]["0,0,5"], {"on": 1.0, "off": 1.0})
         mark = next(m for m in config["marks"] if m["id"] == "H3K9me3")
         self.assertEqual(mark["interior_spread_factor"], INTERIOR_SPREAD_FACTOR_K5)
 
