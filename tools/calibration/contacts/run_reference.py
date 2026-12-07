@@ -39,7 +39,7 @@ def main():
     ap.add_argument("--seed", type=int, default=2026)
     ap.add_argument("--duty", type=float, default=0.8, help="max fraction of wall time the GPU is busy")
     ap.add_argument("--max-temp", type=float, default=80.0, help="pause above this GPU temperature (C)")
-    ap.add_argument("--neighbors", type=int, default=96, help="Verlet list length; the run stops if more monomers fall within the cutoff")
+    ap.add_argument("--neighbors", type=int, default=160, help="Verlet list length; the run stops if more monomers fall within the cutoff")
     ap.add_argument("--checkpoint-min", type=float, default=10.0)
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
