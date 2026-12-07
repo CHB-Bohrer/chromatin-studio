@@ -206,6 +206,11 @@ class Simulation:
         bond it returns to the pool at once (no local rebinding; see
         tools/calibration/reservoir for how this compares with explicit
         diffusion). Free molecules in the pool do not bind each other.
+
+        Explicit molecules cannot overlap chromatin, so their density at capture
+        range is below n/V. ``reservoir_capture_factor`` (per species, default 1)
+        multiplies both pool hazards to correct for that depletion; it is measured
+        by tools/calibration/reservoir/measure_depletion.py.
         """
         self.pooled = np.zeros(len(self.positions), dtype=bool)
         self._base_diffusion = self.diffusion.copy()
@@ -1160,7 +1165,8 @@ class Simulation:
             if not free:
                 continue
             capture = float(self.species[key].get("radius", 0.3)) + self.bond_length
-            scale = len(free) * 4.0 / 3.0 * math.pi * capture ** 3 / self._volume
+            scale = (len(free) * 4.0 / 3.0 * math.pi * capture ** 3 / self._volume
+                     * float(self.species[key].get("reservoir_capture_factor", 1.0)))
             hazards = np.asarray(binding_rates[key], dtype=float) * scale
             if np.ndim(hazards) == 0:
                 hazards = np.full(self.n_sites, float(hazards))
@@ -1179,7 +1185,8 @@ class Simulation:
                 if not interaction or float(interaction.get("on_rate", 0)) <= 0:
                     continue
                 hazard = (float(interaction["on_rate"]) * len(free) * 4.0 / 3.0 * math.pi
-                          * float(interaction["radius"]) ** 3 / self._volume)
+                          * float(interaction["radius"]) ** 3 / self._volume
+                          * float(self.species[key].get("reservoir_capture_factor", 1.0)))
                 waiting = self.rng.exponential(1.0 / hazard)
                 if waiting < dt:
                     candidates.append((float(waiting), left["index"], key, "recruit", interaction, None))

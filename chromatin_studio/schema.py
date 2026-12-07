@@ -814,6 +814,8 @@ def validate_config(config):
             errors.append(path + ".pool must be explicit or reservoir.")
         elif p.get("pool") == "reservoir" and p.get("representation") == "idr":
             errors.append(path + ": a reservoir pool needs single-bead molecules (representation bead).")
+        if "reservoir_capture_factor" in p:
+            number(p.get("reservoir_capture_factor"), path + ".reservoir_capture_factor", 0, 2)
         particle_count += count * (beads if p.get("representation") == "idr" else 1)
         affinities(p.get("chromatin_affinity"), mark_ids | {"unmodified"}, path + ".chromatin_affinity")
         if "mark_off_rate_multiplier" in p:

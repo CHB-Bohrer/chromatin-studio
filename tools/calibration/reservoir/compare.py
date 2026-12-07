@@ -29,7 +29,7 @@ from chromatin_studio.schema import coarse_1kb_config, validate_config  # noqa: 
 BEADS, BLOCK = 300, (100, 199)
 
 
-def model(species, mode, D, seed, dt, count, on_rate):
+def model(species, mode, D, seed, dt, count, on_rate, capture_factor=1.0):
     c = coarse_1kb_config()
     c["seed"] = int(seed)
     c["chromatin"]["beads"] = BEADS
@@ -45,6 +45,8 @@ def model(species, mode, D, seed, dt, count, on_rate):
     keep[0].update(diffusion=D, writer_mark="", catalytic_rate=0.0, count=count, on_rate=on_rate)
     if mode == "reservoir":
         keep[0]["pool"] = "reservoir"
+        if capture_factor != 1.0:
+            keep[0]["reservoir_capture_factor"] = capture_factor
     c["proteins"] = keep
     c["interactions"] = [i for i in c["interactions"] if i["a"] == species and i["b"] == species]
     c["marks"] = [m for m in c["marks"] if m["id"] == "H3K9me3"]
@@ -66,9 +68,10 @@ def main():
     ap.add_argument("--units", type=float, default=300)
     ap.add_argument("--count", type=int, default=40)
     ap.add_argument("--on-rate", type=float, default=0.05)
+    ap.add_argument("--capture-factor", type=float, default=1.0, help="reservoir_capture_factor (reservoir mode)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
-    sim = Simulation(model(a.species, a.mode, a.D, a.seed, a.dt, a.count, a.on_rate))
+    sim = Simulation(model(a.species, a.mode, a.D, a.seed, a.dt, a.count, a.on_rate, a.capture_factor))
     every = max(1, int(round(0.5 / a.dt)))
     frames = int(round(a.units / (every * a.dt)))
     lo, hi = BLOCK[0], BLOCK[1]
@@ -93,7 +96,8 @@ def main():
     out = dict(vars(a), seconds=time.time() - t0, series=series, episodes=episodes,
                open_episodes=len(engaged_since), molecules=len(set(molecules.values())))
     os.makedirs(a.out, exist_ok=True)
-    name = f"{a.species}-{a.mode}-D{a.D}-dt{a.dt}-s{a.seed}.json"
+    tag = f"-g{a.capture_factor}" if a.capture_factor != 1.0 else ""
+    name = f"{a.species}-{a.mode}{tag}-D{a.D}-dt{a.dt}-s{a.seed}.json"
     with open(os.path.join(a.out, name), "w") as fh:
         json.dump(out, fh)
     print(name, f"{out['seconds']:.0f}s", flush=True)

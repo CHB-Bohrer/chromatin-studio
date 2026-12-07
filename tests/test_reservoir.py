@@ -51,6 +51,23 @@ def test_bound_fraction_matches_well_mixed_law():
     assert abs(mean - expected) < 0.12 * expected, (mean, expected)
 
 
+def test_capture_factor_scales_the_capture_hazard():
+    off, count, g = 0.2, 40, 0.4
+    on = 0.05 / g                      # same effective rate as the unscaled test above
+    sim = Simulation(_model("reservoir", count=count, on=on, off=off, reservoir_capture_factor=g))
+    assert validate_config(sim.config)["valid"]
+    k = g * sim.n_sites * on * 4 / 3 * math.pi * (0.28 + sim.bond_length) ** 3 / (4 / 3 * math.pi * sim.radius ** 3)
+    expected = count * k / (k + off)
+    bound = []
+    for _ in range(400):
+        chemistry_only_step(sim, 10, 0.01)
+        bound.append(sum(1 for b in sim.bindings if b["kind"] == "chromatin"))
+    mean = float(np.mean(bound[100:]))
+    assert abs(mean - expected) < 0.15 * expected, (mean, expected)
+    bad = _model("reservoir", reservoir_capture_factor=-1)
+    assert not validate_config(bad)["valid"]
+
+
 def test_released_molecules_return_to_pool_and_recruit_partners():
     c = _model("reservoir", count=20, on=0.5, off=0.0, valence=2)
     c["proteins"].append(protein("co", 20, pool="reservoir"))
