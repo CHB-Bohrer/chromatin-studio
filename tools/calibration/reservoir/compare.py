@@ -29,7 +29,7 @@ from chromatin_studio.schema import coarse_1kb_config, validate_config  # noqa: 
 BEADS, BLOCK = 300, (100, 199)
 
 
-def model(species, mode, D, seed, dt, count, on_rate, capture_factor=1.0):
+def model(species, mode, D, seed, dt, count, on_rate, capture_factor=1.0, release=None):
     c = coarse_1kb_config()
     c["seed"] = int(seed)
     c["chromatin"]["beads"] = BEADS
@@ -43,8 +43,10 @@ def model(species, mode, D, seed, dt, count, on_rate, capture_factor=1.0):
     c["simulation"].update(dt=dt, confinement_radius=round((3 * BEADS / (4 * math.pi * 0.3)) ** (1 / 3), 3))
     keep = [copy.deepcopy(p) for p in c["proteins"] if p["id"] == species]
     keep[0].update(diffusion=D, writer_mark="", catalytic_rate=0.0, count=count, on_rate=on_rate)
-    if mode == "reservoir":
-        keep[0]["pool"] = "reservoir"
+    if mode in ("reservoir", "hybrid"):
+        keep[0]["pool"] = mode
+        if mode == "hybrid" and release is not None:
+            keep[0]["pool_release_distance"] = release
         if capture_factor != 1.0:
             keep[0]["reservoir_capture_factor"] = capture_factor
     c["proteins"] = keep
@@ -61,7 +63,7 @@ def model(species, mode, D, seed, dt, count, on_rate, capture_factor=1.0):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--species", default="hp1")
-    ap.add_argument("--mode", choices=["explicit", "reservoir"], required=True)
+    ap.add_argument("--mode", choices=["explicit", "reservoir", "hybrid"], required=True)
     ap.add_argument("--D", type=float, default=0.5)
     ap.add_argument("--dt", type=float, default=0.004)
     ap.add_argument("--seed", type=int, default=1)
@@ -69,9 +71,10 @@ def main():
     ap.add_argument("--count", type=int, default=40)
     ap.add_argument("--on-rate", type=float, default=0.05)
     ap.add_argument("--capture-factor", type=float, default=1.0, help="reservoir_capture_factor (reservoir mode)")
+    ap.add_argument("--release", type=float, default=None, help="pool_release_distance (hybrid mode)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
-    sim = Simulation(model(a.species, a.mode, a.D, a.seed, a.dt, a.count, a.on_rate, a.capture_factor))
+    sim = Simulation(model(a.species, a.mode, a.D, a.seed, a.dt, a.count, a.on_rate, a.capture_factor, a.release))
     every = max(1, int(round(0.5 / a.dt)))
     frames = int(round(a.units / (every * a.dt)))
     lo, hi = BLOCK[0], BLOCK[1]
@@ -97,6 +100,7 @@ def main():
                open_episodes=len(engaged_since), molecules=len(set(molecules.values())))
     os.makedirs(a.out, exist_ok=True)
     tag = f"-g{a.capture_factor}" if a.capture_factor != 1.0 else ""
+    tag += f"-r{a.release}" if a.mode == "hybrid" and a.release is not None else ""
     name = f"{a.species}-{a.mode}{tag}-D{a.D}-dt{a.dt}-s{a.seed}.json"
     with open(os.path.join(a.out, name), "w") as fh:
         json.dump(out, fh)

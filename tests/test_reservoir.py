@@ -100,3 +100,23 @@ def test_explicit_default_unchanged():
     b.step(30)
     assert np.allclose(a.positions, b.positions)
     assert not a.pooled.any()
+
+
+def test_hybrid_keeps_released_molecules_explicit_near_bound_protein():
+    c = _model("hybrid", count=20, on=2.0, off=0.0, valence=2, pool_release_distance=3.0)
+    assert validate_config(c)["valid"]
+    sim = Simulation(c)
+    chemistry_only_step(sim, 1000, 0.01)
+    particles = sorted({b["b"] for b in sim.bindings if b["kind"] == "chromatin"})
+    assert len(particles) >= 3
+    anchor, released = particles[0], particles[1:3]
+    sim.bindings = [b for b in sim.bindings if b["a"] not in released and b["b"] not in released]
+    assert any(anchor in (b["a"], b["b"]) for b in sim.bindings)
+    sim.positions[released[0]] = sim.positions[anchor] + np.array([1.0, 0, 0])
+    sim.positions[released[1]] = sim.positions[anchor] + np.array([50.0, 0, 0])
+    sim._pool_unbonded()
+    assert not sim.pooled[released[0]]                   # within reach of a bonded protein: explicit
+    assert sim.pooled[released[1]]                       # out of reach: back in the pool
+    sim.bindings = []
+    sim._pool_unbonded()
+    assert all(sim.pooled[p["index"]] for p in sim.protein_particles)

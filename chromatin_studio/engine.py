@@ -211,10 +211,21 @@ class Simulation:
         range is below n/V. ``reservoir_capture_factor`` (per species, default 1)
         multiplies both pool hazards to correct for that depletion; it is measured
         by tools/calibration/reservoir/measure_depletion.py.
+
+        ``pool: "hybrid"`` is the same pool, except that a molecule losing its last
+        bond stays an explicit particle while it is within ``pool_release_distance``
+        (default 1) of any bonded protein particle, so it can rebind locally and
+        condensates keep their explicit halo; it is parked once it leaves that range.
         """
         self.pooled = np.zeros(len(self.positions), dtype=bool)
         self._base_diffusion = self.diffusion.copy()
-        self.reservoir_species = {key for key, value in self.species.items() if value.get("pool") == "reservoir"}
+        self.reservoir_species = {key for key, value in self.species.items()
+                                  if value.get("pool") in ("reservoir", "hybrid")}
+        # Hybrid pools keep a released molecule explicit while it is near bound protein
+        # (inside or around a condensate, where it can rebind locally); it joins the pool
+        # once it is farther than ``pool_release_distance`` from every bonded protein.
+        self._release_distance = {key: float(value.get("pool_release_distance", 1.0))
+                                  for key, value in self.species.items() if value.get("pool") == "hybrid"}
         self._volume = 4.0 / 3.0 * math.pi * self.radius ** 3
         for particle in self.protein_particles:
             if particle["species"] in self.reservoir_species:
@@ -242,10 +253,20 @@ class Simulation:
         if not self.reservoir_species:
             return
         bonded = {index for bond in self.bindings for index in (bond["a"], bond["b"])}
-        for particle in self.protein_particles:
-            if (particle["species"] in self.reservoir_species and not self.pooled[particle["index"]]
-                    and particle["index"] not in bonded):
-                self._park(particle["index"])
+        loose = [p for p in self.protein_particles
+                 if p["species"] in self.reservoir_species and not self.pooled[p["index"]] and p["index"] not in bonded]
+        if not loose:
+            return
+        anchors = None
+        if self._release_distance:
+            anchor_idx = [i for i in bonded if i >= self.n_chromatin]
+            anchors = cKDTree(self.positions[anchor_idx]) if anchor_idx else None
+        for particle in loose:
+            reach = self._release_distance.get(particle["species"])
+            if reach is not None and anchors is not None:
+                if anchors.query(self.positions[particle["index"]], distance_upper_bound=reach)[0] <= reach:
+                    continue                                  # still near a condensate: stay explicit
+            self._park(particle["index"])
 
     def _random_direction(self):
         direction = self.rng.normal(size=3)
