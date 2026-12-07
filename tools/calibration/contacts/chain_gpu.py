@@ -238,6 +238,7 @@ def run(chain, *, warmup_steps, production_steps, sample_every, cutoffs_nm, log=
     if done == 0:
         chain.step(min(2000, warmup_steps), max_force=50.0)
         done = min(2000, warmup_steps)
+        chain.overflow = 0          # the overlapping random walk overfills the list; count from here on
     while done < warmup_steps:
         k = min(20000, warmup_steps - done)
         chain.step(k)
@@ -245,7 +246,10 @@ def run(chain, *, warmup_steps, production_steps, sample_every, cutoffs_nm, log=
         lm, lx = chain.bond_stats()
         if not math.isfinite(lm):
             raise FloatingPointError("chain blew up")
-        log(f"{label} warmup {done}/{warmup_steps} bond mean {lm:.3f} max {lx:.3f} ({time.time() - t0:.0f}s)")
+        log(f"{label} warmup {done}/{warmup_steps} bond mean {lm:.3f} max {lx:.3f} "
+            f"list max {chain.overflow}/{chain.K} ({time.time() - t0:.0f}s)")
+        if chain.K and chain.overflow > chain.K:
+            raise RuntimeError(f"neighbour list overflow: {chain.overflow} monomers within cutoff, K = {chain.K}")
         maybe_checkpoint()
     n_samples = production_steps // sample_every
     while s < n_samples:
@@ -260,7 +264,10 @@ def run(chain, *, warmup_steps, production_steps, sample_every, cutoffs_nm, log=
             lm, lx = chain.bond_stats()
             if not math.isfinite(lm):
                 raise FloatingPointError("chain blew up")
-            log(f"{label} sample {s}/{n_samples} bond mean {lm:.3f} max {lx:.3f} ({time.time() - t0:.0f}s)")
+            log(f"{label} sample {s}/{n_samples} bond mean {lm:.3f} max {lx:.3f} "
+                f"list max {chain.overflow}/{chain.K} ({time.time() - t0:.0f}s)")
+            if chain.K and chain.overflow > chain.K:
+                raise RuntimeError(f"neighbour list overflow: {chain.overflow} monomers within cutoff, K = {chain.K}")
         maybe_checkpoint()
     maybe_checkpoint(force=True)
     return dict(counts=counts.cpu().numpy().astype(np.float32), samples=np.array(samples),
