@@ -12,6 +12,10 @@ workers) every long GPU job goes through this guard:
 * **duty cycle**: after each block of work the job idles so the GPU is busy at most
   ``duty`` of the wall time, which lowers sustained power and heat without admin
   rights (``nvidia-smi -pl`` needs an elevated shell);
+* **memory clock check**: this card's GDDR6X fails under memory-heavy load at the
+  stock 9751 MHz (2026-12-07 tests) and holds at 9501 MHz. The cap
+  (``nvidia-smi -lmc 405,9501`` in an admin shell) resets on reboot, so the job
+  stops if the memory clock runs above ``max_mem_clock``;
 * **power watch**: if the board draws more than ``max_power`` W the duty cycle is
   tightened for the rest of the run.
 
@@ -30,15 +34,19 @@ LOCK_PATH = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~
 
 
 def query_gpu():
-    """(temperature C, power W) of GPU 0, or None if nvidia-smi is unavailable."""
+    """(temperature C, power W, memory clock MHz) of GPU 0, or None if nvidia-smi is unavailable."""
     try:
-        out = subprocess.run(["nvidia-smi", "--query-gpu=temperature.gpu,power.draw",
+        out = subprocess.run(["nvidia-smi", "--query-gpu=temperature.gpu,power.draw,clocks.mem",
                               "--format=csv,noheader,nounits", "-i", "0"],
                              capture_output=True, text=True, timeout=15).stdout.strip()
-        t, p = (float(v) for v in out.split(","))
-        return t, p
+        t, p, m = (float(v) for v in out.split(","))
+        return t, p, m
     except Exception:
         return None
+
+
+class MemoryClockTooHigh(RuntimeError):
+    pass
 
 
 def _pid_alive(pid):
@@ -59,10 +67,11 @@ class GpuBusy(RuntimeError):
 
 
 class GpuGuard:
-    def __init__(self, *, duty=0.8, max_temp=80.0, resume_temp=70.0, max_power=330.0, poll_s=20.0,
+    def __init__(self, *, duty=0.8, max_temp=80.0, resume_temp=70.0, max_power=330.0, max_mem_clock=9501.0, poll_s=20.0,
                  lock=True, log=print, sync=None):
         self.duty, self.max_temp, self.resume_temp = float(duty), float(max_temp), float(resume_temp)
         self.max_power, self.poll_s, self.lock, self.log = float(max_power), float(poll_s), lock, log
+        self.max_mem_clock = float(max_mem_clock)
         self.sync = sync                  # callable that waits for queued GPU work (torch.cuda.synchronize)
         self._last_tick = None
         self._last_poll = 0.0
@@ -74,7 +83,8 @@ class GpuGuard:
     @classmethod
     def from_env(cls, **kw):
         env = {"duty": "CHROMATIN_GPU_DUTY", "max_temp": "CHROMATIN_GPU_MAX_TEMP",
-               "resume_temp": "CHROMATIN_GPU_RESUME_TEMP", "max_power": "CHROMATIN_GPU_MAX_POWER"}
+               "resume_temp": "CHROMATIN_GPU_RESUME_TEMP", "max_power": "CHROMATIN_GPU_MAX_POWER",
+               "max_mem_clock": "CHROMATIN_GPU_MAX_MEM_CLOCK"}
         for k, v in env.items():
             if v in os.environ and k not in kw:
                 kw[k] = float(os.environ[v])
@@ -148,7 +158,10 @@ class GpuGuard:
         q = query_gpu()
         if q is None:
             return
-        t, p = q
+        t, p, m = q
+        if m > self.max_mem_clock:
+            raise MemoryClockTooHigh(f"GPU memory clock {m:.0f} MHz > {self.max_mem_clock:.0f} MHz: run "
+                                     "'nvidia-smi -lmc 405,9501' in an admin shell (it resets on reboot)")
         self.max_seen = (max(self.max_seen[0], t), max(self.max_seen[1], p))
         if p > self.max_power and self.duty > 0.5:
             self.duty = max(0.5, self.duty - 0.1)
