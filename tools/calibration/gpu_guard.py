@@ -1,0 +1,182 @@
+"""Safeguards for long GPU jobs on the shared workstation (RTX 3090, 16 GB RAM).
+
+After the 2026-12-07 freeze (CUDA "unknown error", then a hard hang with no
+bugcheck, while a 48-replica PyTorch run shared the machine with ten CPU
+workers) every long GPU job goes through this guard:
+
+* **one GPU job at a time**: an exclusive lock file; a second job refuses to start
+  (two CUDA processes on this card have already ended in ILLEGAL_ADDRESS);
+* **thermal pause**: nvidia-smi is polled at most every ``poll_s`` seconds; above
+  ``max_temp`` C the job sleeps (holding its state) until the card is back to
+  ``resume_temp`` C;
+* **duty cycle**: after each block of work the job idles so the GPU is busy at most
+  ``duty`` of the wall time, which lowers sustained power and heat without admin
+  rights (``nvidia-smi -pl`` needs an elevated shell);
+* **memory clock check**: this card's GDDR6X fails under memory-heavy load at the
+  stock 9751 MHz (2026-12-07 tests) and holds at 9501 MHz. The cap
+  (``nvidia-smi -lmc 405,9501`` in an admin shell) resets on reboot, so the job
+  stops if the memory clock runs above ``max_mem_clock``;
+* **power watch**: if the board draws more than ``max_power`` W the duty cycle is
+  tightened for the rest of the run.
+
+Use::
+
+    guard = GpuGuard.from_env(log=print)   # CHROMATIN_GPU_DUTY etc. override defaults
+    with guard:                             # takes the lock
+        ... guard.tick() between blocks of GPU work ...
+"""
+import os
+import subprocess
+import sys
+import time
+
+LOCK_PATH = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "chromatin-gpu.lock")
+
+
+def query_gpu():
+    """(temperature C, power W, memory clock MHz) of GPU 0, or None if nvidia-smi is unavailable."""
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=temperature.gpu,power.draw,clocks.mem",
+                              "--format=csv,noheader,nounits", "-i", "0"],
+                             capture_output=True, text=True, timeout=15).stdout.strip()
+        t, p, m = (float(v) for v in out.split(","))
+        return t, p, m
+    except Exception:
+        return None
+
+
+class MemoryClockTooHigh(RuntimeError):
+    pass
+
+
+def _pid_alive(pid):
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
+        return str(pid) in out
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+class GpuBusy(RuntimeError):
+    pass
+
+
+class GpuGuard:
+    def __init__(self, *, duty=0.8, max_temp=80.0, resume_temp=70.0, max_power=330.0, max_mem_clock=9501.0, poll_s=20.0,
+                 lock=True, log=print, sync=None):
+        self.duty, self.max_temp, self.resume_temp = float(duty), float(max_temp), float(resume_temp)
+        self.max_power, self.poll_s, self.lock, self.log = float(max_power), float(poll_s), lock, log
+        self.max_mem_clock = float(max_mem_clock)
+        self.sync = sync                  # callable that waits for queued GPU work (torch.cuda.synchronize)
+        self._last_tick = None
+        self._last_poll = 0.0
+        self._held = False
+        self.paused_s = 0.0
+        self.idle_s = 0.0
+        self.max_seen = (0.0, 0.0)
+
+    @classmethod
+    def from_env(cls, **kw):
+        env = {"duty": "CHROMATIN_GPU_DUTY", "max_temp": "CHROMATIN_GPU_MAX_TEMP",
+               "resume_temp": "CHROMATIN_GPU_RESUME_TEMP", "max_power": "CHROMATIN_GPU_MAX_POWER",
+               "max_mem_clock": "CHROMATIN_GPU_MAX_MEM_CLOCK"}
+        for k, v in env.items():
+            if v in os.environ and k not in kw:
+                kw[k] = float(os.environ[v])
+        if "sync" not in kw:
+            try:
+                import torch
+                if torch.cuda.is_available():
+                    kw["sync"] = torch.cuda.synchronize
+            except ImportError:
+                pass
+        return cls(**kw)
+
+    # ------------------------------------------------------------------ lock
+    def __enter__(self):
+        if self.lock:
+            self._acquire()
+        self._last_tick = time.time()
+        return self
+
+    def __exit__(self, *exc):
+        self.release()
+        return False
+
+    def _acquire(self):
+        while True:
+            try:
+                fd = os.open(LOCK_PATH, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.write(fd, str(os.getpid()).encode())
+                os.close(fd)
+                self._held = True
+                return
+            except FileExistsError:
+                try:
+                    pid = int(open(LOCK_PATH).read().strip() or 0)
+                except (OSError, ValueError):
+                    pid = 0
+                if _pid_alive(pid) and pid != os.getpid():
+                    raise GpuBusy(f"another GPU job (pid {pid}) holds {LOCK_PATH}; run one GPU job at a time")
+                os.remove(LOCK_PATH)          # stale lock from a crash
+                self.log(f"gpu_guard: removed stale lock of pid {pid}")
+
+    def release(self):
+        if self._held:
+            try:
+                os.remove(LOCK_PATH)
+            except OSError:
+                pass
+            self._held = False
+
+    # ------------------------------------------------------------------ pacing
+    def tick(self):
+        """Call between blocks of GPU work (each a few seconds long at most)."""
+        now = time.time()
+        if self._last_tick is None:
+            self._last_tick = now
+            return
+        if self.sync is not None:
+            self.sync()
+            now = time.time()
+        busy = now - self._last_tick
+        if 0 < self.duty < 1:
+            rest = busy * (1 - self.duty) / self.duty
+            time.sleep(rest)
+            self.idle_s += rest
+        if now - self._last_poll >= self.poll_s:
+            self._last_poll = now
+            self._check()
+        self._last_tick = time.time()
+
+    def _check(self):
+        q = query_gpu()
+        if q is None:
+            return
+        t, p, m = q
+        if m > self.max_mem_clock:
+            raise MemoryClockTooHigh(f"GPU memory clock {m:.0f} MHz > {self.max_mem_clock:.0f} MHz: run "
+                                     "'nvidia-smi -lmc 405,9501' in an admin shell (it resets on reboot)")
+        self.max_seen = (max(self.max_seen[0], t), max(self.max_seen[1], p))
+        if p > self.max_power and self.duty > 0.5:
+            self.duty = max(0.5, self.duty - 0.1)
+            self.log(f"gpu_guard: {p:.0f} W > {self.max_power:.0f} W, duty cycle now {self.duty:.2f}")
+        if t >= self.max_temp:
+            self.log(f"gpu_guard: {t:.0f} C >= {self.max_temp:.0f} C, pausing until {self.resume_temp:.0f} C")
+            t0 = time.time()
+            while True:
+                time.sleep(15)
+                q = query_gpu()
+                if q is None or q[0] <= self.resume_temp or time.time() - t0 > 1800:
+                    break
+            self.paused_s += time.time() - t0
+            self.log(f"gpu_guard: resumed after {time.time() - t0:.0f}s")
+
+    def summary(self):
+        return dict(duty=self.duty, paused_s=round(self.paused_s), idle_s=round(self.idle_s),
+                    max_temp_seen=self.max_seen[0], max_power_seen=self.max_seen[1])

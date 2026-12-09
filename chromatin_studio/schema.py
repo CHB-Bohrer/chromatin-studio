@@ -810,6 +810,14 @@ def validate_config(config):
             number(p.get(field), path + "." + field, 0, 20)
         if p.get("representation") not in ("bead", "idr"):
             errors.append(path + ".representation must be bead or idr.")
+        if p.get("pool", "explicit") not in ("explicit", "reservoir", "hybrid"):
+            errors.append(path + ".pool must be explicit, reservoir or hybrid.")
+        elif p.get("pool") in ("reservoir", "hybrid") and p.get("representation") == "idr":
+            errors.append(path + ": a reservoir pool needs single-bead molecules (representation bead).")
+        if "pool_release_distance" in p:
+            number(p.get("pool_release_distance"), path + ".pool_release_distance", 0, 20)
+        if "reservoir_capture_factor" in p:
+            number(p.get("reservoir_capture_factor"), path + ".reservoir_capture_factor", 0, 2)
         particle_count += count * (beads if p.get("representation") == "idr" else 1)
         affinities(p.get("chromatin_affinity"), mark_ids | {"unmodified"}, path + ".chromatin_affinity")
         if "mark_off_rate_multiplier" in p:
