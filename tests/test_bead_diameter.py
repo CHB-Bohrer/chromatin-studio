@@ -1,5 +1,7 @@
+import math
+import unittest
+
 import numpy as np
-import pytest
 
 from chromatin_studio.components.core import bare_config, validated
 from chromatin_studio.engine import Simulation
@@ -24,10 +26,10 @@ def test_bead_diameter_decouples_size_from_spacing():
 
 def test_attraction_contact_uses_bead_diameter():
     sim = _sim(bond_length=1.2, bead_diameter=0.85, self_attraction={"strength": 1.0, "range": 1.5})
-    assert sim.self_attraction["sigma"] == pytest.approx(0.85)
-    assert sim.self_attraction["cutoff"] == pytest.approx(1.275)
+    assert math.isclose(sim.self_attraction["sigma"], 0.85)
+    assert math.isclose(sim.self_attraction["cutoff"], 1.275)
 
 
 def test_schema_rejects_out_of_range_bead_diameter():
-    with pytest.raises(Exception):
+    with unittest.TestCase().assertRaises(Exception):
         validated(bare_config(10, bead_diameter=5.0))

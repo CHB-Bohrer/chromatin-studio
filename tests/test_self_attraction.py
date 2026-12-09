@@ -1,6 +1,5 @@
 """Optional uniform nucleosome-nucleosome attraction (chromatin.self_attraction)."""
 import numpy as np
-import pytest
 
 from chromatin_studio.components.core import bare_config, validated
 from chromatin_studio.engine import Simulation
@@ -25,7 +24,7 @@ def test_force_is_minus_energy_gradient():
             xp[i, d] += h
             xm[i, d] -= h
             numeric = -(sim._self_attraction_force(xp)[1] - sim._self_attraction_force(xm)[1]) / (2 * h)
-            assert numeric == pytest.approx(forces[i, d], abs=1e-5)
+            assert abs(numeric - forces[i, d]) <= 1e-5
 
 
 def test_bonded_neighbours_excluded_and_cutoff_respected():
