@@ -164,3 +164,30 @@ The default release distance is 0.6. With it, the anchored condensate matches ex
 ![**Condensate formation, and what happens when the anchor mark is erased** (80 HP1-like readers, 3 seeds; band: SE; 5-unit running mean). Left: anchored on the H3K9me3 block; after the mark is erased at t = 150 the readers leave chromatin and reassemble as free clusters. Right: chromatin binding off, so clusters must nucleate in solution; the pure pool cannot, the hybrid can.](figures/cal-pool-condensate.png){#fig:poolcondensate width=100%}
 
 **Limits.** Molecules in the explicit halo still diffuse at the model's D. The pool is one well-mixed compartment for the whole confinement, so a nucleus with several compartments would need one pool per compartment, or a coarse concentration field. Free pool molecules form pairs, but not larger complexes, until they become explicit.
+
+### Mark-dependent chromatin contacts: a thermodynamic calibration (2026-12-07 to 12-09)
+
+**What is calibrated.** In the 1 kb model two beads attract with a well whose depth depends on their H3K9me3 counts a and b (0–5 of their five nucleosomes): E[a,b] = ε₁ (ab/25)^γ, and the engine's current rule is ε₁ = 0.5, γ = 1. The question is which rule gives the 1 kb chain the same mark-dependent contacts as a chain with one bead per nucleosome, where the attraction acts between individual H3K9me3 nucleosomes.
+
+**Why free energies.** Contacts depend on separation along the chain, on confinement and on the layout of marks, so raw contact counts cannot be compared between models. Instead, for each count pair (a,b), the contact free energy is ΔF(a,b) = −ln[Σ P_ab(s) / Σ P₀₀(s)], summed over separations s = 3–60 beads. Here P₀₀(s) is the contact probability of unmarked pairs in the same model. Each model is referenced to its own unmarked chain, so polymer differences between the two resolutions cancel and only the mark-dependent part is compared. Errors come from a jackknife over replicas.
+
+**Reference** (code in `tools/calibration/contacts/`; GPU, 5.4 h). 48 chains of 2,000 nucleosomes (400 kb) in confinement at the nucleosome-model density, with nucleosome–nucleosome attraction ε_nuc = 0.4, 0.8 and 1.2 kT between H3K9me3 nucleosomes. Half of the chains carry training layouts (20 kb blocks with uniform counts 0–5), and half carry held-out layouts (hetero domains, counts 3–5, alternating with eu stretches, counts 0–1, each 5–60 kb). Contacts are counted at 32 nm between bead centres of mass, after both chains have been read at 1 kb.
+
+**Fit.** The 1 kb chain was run on the same layouts for a grid of rules in one GPU batch, and the rule that minimises χ² against the reference was chosen; then every chosen rule was run again on fresh seeds and scored on both the fit layouts and the held-out layouts (figure below).
+
+**Results.**
+
+- At 0.4 kT, the engine rule already matches: χ²/n is 0.4 on the fit layouts and 0.8 on the held-out layouts, with no change needed.
+- At 0.8 and 1.2 kT, the reference shows something attraction alone cannot give. Contacts between marked and unmarked chromatin are depleted by 0.4–1.6 kT, because heterochromatin compacts and pushes unmarked chromatin out. A purely attractive 1 kb well cannot make any pair repel, so it fails (engine rule χ²/n of 4–54).
+- Adding a marked–unmarked repulsion of 0.5 kT, with weight p + q − pq where p = f_H(i)f_U(j) and q = f_U(i)f_H(j), fixes most of this:
+
+| ε_nuc | fitted ε₁ | χ²/n fit layouts | χ²/n held out | engine rule (fit / held out) |
+| --- | --- | --- | --- | --- |
+| 0.8 | 0.49 | 1.3 | 3.1 | 4.3 / 4.8 |
+| 1.2 | 1.06 | 1.4 | 13 | 19 / 54 |
+
+![**Mark-dependent contact free energies, 1 kb model against the nucleosome-resolution reference.** Top: ΔF for every H3K9me3 count pair on layouts not used in the fit, for the engine rule (red) and the fitted rule with a marked–unmarked repulsion (blue); dashed: equality. Bottom: χ²/n for the engine rule, the attraction-only refit and the rule with repulsion, on the fit and held-out layouts.](figures/cal-contacts.png){#fig:contacts width=100%}
+
+**What this means.** For weak attraction the 1 kb model needs no change. For stronger attraction, a marked–unmarked repulsion is needed. Its size, 0.5 kT for a fully marked bead next to an unmarked one, is the same at 0.8 and at 1.2 kT. At 1.2 kT the held-out layouts are still off: in the reference, the strongest marked pairs are 1.3 kT and the 1 kb model gives 0.7 kT. The reference replicas at 1.2 kT also vary a lot between themselves (mean contacts 9.9–16.2 per bead), which suggests they have not equilibrated. Before this rule goes into `coarse_1kb`, the 1.2 kT reference needs longer runs, and ε_nuc must be tied to measured HP1-mediated compaction.
+
+**Relevance to TF-directed condensates.** The same method applies to any bead state. A transcription factor or reader that bridges chromatin in a condensate gives an effective contact free energy between the beads it binds. That free energy can be measured in the nucleosome model with explicit proteins (with the hybrid pool above), and the 1 kb well then fitted to it in the same way.
