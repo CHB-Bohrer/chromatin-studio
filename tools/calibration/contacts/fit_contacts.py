@@ -61,6 +61,16 @@ def free_energies(P, counts, i, j, replicas):
         for sep in range(S_MIN, S_MAX + 1):
             m = (a[sel] == 0) & (b[sel] == 0) & (s == sep)[None]
             base[sep] = p[sel][m].mean() if m.any() else np.nan
+        # Separations with no unmarked pair in these replicas (two count-0 blocks
+        # rarely sit within S_MAX): fill from a power-law fit P_00 ~ s^-alpha.
+        seps = np.arange(S_MAX + 1)
+        ok = (seps >= S_MIN) & np.isfinite(base) & (base > 0)
+        if (~ok[S_MIN:]).any() and ok.sum() >= 3:
+            lx, ly = np.log(seps[ok]), np.log(base[ok])      # closed-form least squares (no LAPACK:
+            slope = ((lx - lx.mean()) * (ly - ly.mean())).sum() / ((lx - lx.mean()) ** 2).sum()  # MKL's OpenMP
+            icept = ly.mean() - slope * lx.mean()            # clashes with torch's libomp)
+            fill = (seps >= S_MIN) & ~ok
+            base[fill] = np.exp(icept + slope * np.log(seps[fill]))
         expect = base[s][None].repeat(len(sel), 0)
         out = np.full((K + 1, K + 1), np.nan)
         n = np.zeros((K + 1, K + 1))

@@ -205,7 +205,9 @@ class Simulation:
         on_rate x n_free x V_interaction / V. When a molecule loses its last
         bond it returns to the pool at once (no local rebinding; see
         tools/calibration/reservoir for how this compares with explicit
-        diffusion). Free molecules in the pool do not bind each other.
+        diffusion). In a reservoir pool free molecules do not bind each other; in a
+        hybrid pool two free molecules meet at the well-mixed rate (see below) and
+        become an explicit bonded pair, so condensates can also nucleate in solution.
 
         Explicit molecules cannot overlap chromatin, so their density at capture
         range is below n/V. ``reservoir_capture_factor`` (per species, default 1)
@@ -214,7 +216,7 @@ class Simulation:
 
         ``pool: "hybrid"`` is the same pool, except that a molecule losing its last
         bond stays an explicit particle while it is within ``pool_release_distance``
-        (default 1) of any bonded protein particle, so it can rebind locally and
+        (default 0.6, calibrated 2026-12-09 against explicit diffusion at D 5 in tools/calibration/reservoir/condensate.py) of any bonded protein particle, so it can rebind locally and
         condensates keep their explicit halo; it is parked once it leaves that range.
         """
         self.pooled = np.zeros(len(self.positions), dtype=bool)
@@ -224,7 +226,7 @@ class Simulation:
         # Hybrid pools keep a released molecule explicit while it is near bound protein
         # (inside or around a condensate, where it can rebind locally); it joins the pool
         # once it is farther than ``pool_release_distance`` from every bonded protein.
-        self._release_distance = {key: float(value.get("pool_release_distance", 1.0))
+        self._release_distance = {key: float(value.get("pool_release_distance", 0.6))
                                   for key, value in self.species.items() if value.get("pool") == "hybrid"}
         self._volume = 4.0 / 3.0 * math.pi * self.radius ** 3
         for particle in self.protein_particles:
@@ -1211,6 +1213,24 @@ class Simulation:
                 waiting = self.rng.exponential(1.0 / hazard)
                 if waiting < dt:
                     candidates.append((float(waiting), left["index"], key, "recruit", interaction, None))
+        # Hybrid pools: two free molecules meet in solution (well-mixed limit of the explicit
+        # encounter rule) and become an explicit bonded pair, so condensates can nucleate
+        # away from chromatin. Each unordered pair of free molecules has hazard
+        # on_rate x V_interaction / V.
+        hybrid = sorted(k for k in pool if k in self._release_distance and pool[k])
+        for x, left_key in enumerate(hybrid):
+            for right_key in hybrid[x:]:
+                interaction = self.interactions.get(tuple(sorted((left_key, right_key))))
+                if not interaction or float(interaction.get("on_rate", 0)) <= 0:
+                    continue
+                n_l, n_r = len(pool[left_key]), len(pool[right_key])
+                pairs = n_l * (n_l - 1) / 2 if left_key == right_key else n_l * n_r
+                if pairs <= 0:
+                    continue
+                hazard = pairs * float(interaction["on_rate"]) * 4.0 / 3.0 * math.pi * float(interaction["radius"]) ** 3 / self._volume
+                waiting = self.rng.exponential(1.0 / hazard)
+                if waiting < dt:
+                    candidates.append((float(waiting), left_key, right_key, "nucleate", interaction, None))
         active_indices = np.array([p["index"] for p in active], dtype=int)
         captures = self.radii[active_indices] + self.bond_length
         neighborhoods = chromatin_tree.query_ball_point(self.positions[active_indices], captures, return_sorted=True)
@@ -1261,6 +1281,20 @@ class Simulation:
                 candidates.append((waiting, a["index"], b["index"], "protein", interaction, None))
         # Exponential clocks order competing encounters and prevent overbooking sites.
         for waiting, a, b, kind, interaction, site in sorted(candidates, key=lambda item: item[0]):
+            if kind == "nucleate":
+                first = [p for p in pool[a] if self.pooled[p["index"]]]
+                second = [p for p in pool[b] if self.pooled[p["index"]]]
+                if not first:
+                    continue
+                left = first[int(self.rng.integers(len(first)))]
+                second = [p for p in second if p["molecule"] != left["molecule"]]
+                if not second:
+                    continue
+                right = second[int(self.rng.integers(len(second)))]
+                self._unpark(left["index"], self._random_position())
+                rest = float(self.radii[left["index"]] + self.radii[right["index"]])
+                self._unpark(right["index"], self.positions[left["index"]] + rest * self._random_direction())
+                a, b, kind = left["index"], right["index"], "protein"
             if kind in ("reservoir", "recruit"):
                 free = [p for p in pool[b] if self.pooled[p["index"]]]
                 if not free:

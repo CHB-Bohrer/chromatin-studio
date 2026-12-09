@@ -120,3 +120,19 @@ def test_hybrid_keeps_released_molecules_explicit_near_bound_protein():
     sim.bindings = []
     sim._pool_unbonded()
     assert all(sim.pooled[p["index"]] for p in sim.protein_particles)
+
+
+def test_hybrid_pool_nucleates_in_solution():
+    """Free hybrid molecules pair up at the well-mixed rate; reservoir molecules never do."""
+    def run(pool):
+        c = _model(pool, count=40, on=0.0, valence=3)
+        c["proteins"][0]["pool"] = pool
+        c["interactions"] = [{"a": "tf", "b": "tf", "strength": 4.0, "on_rate": 5.0, "off_rate": 0.01, "radius": 1.1}]
+        sim = Simulation(c)
+        chemistry_only_step(sim, 200, 0.01)
+        return sim
+    hybrid, reservoir = run("hybrid"), run("reservoir")
+    assert sum(b["kind"] == "protein" for b in hybrid.bindings) > 0
+    assert not any(b["kind"] == "protein" for b in reservoir.bindings)
+    for bond in hybrid.bindings:
+        assert not hybrid.pooled[bond["a"]] and not hybrid.pooled[bond["b"]]

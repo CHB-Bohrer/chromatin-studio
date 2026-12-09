@@ -133,3 +133,34 @@ A 1 kb bead holds five nucleosome sites. With three site kinds (no nucleosome, u
 **In the engine.** `bead_rate_table` takes a list of site kinds and one capture and one release factor per count class; `coarse_1kb` carries the tables for all three factors (HP1 from the 243-pattern run, the others from the class runs) and the spreading factor 1.72. The tables are 1 at the top class and grow to about 1.9 for sparse beads at h = 0.8: a reader leaving a sparsely bound bead rarely finds another site in it, so the bead holds it for a shorter time and, per unit of summed affinity, catches it more often than the per-site rule assumes.
 
 **Scope and what is not yet shown.** Reduced units: the absolute rates come from the clock (this section) and the measured residence times. The reference uses the HP1α study's mechanics; arrival from bulk depends on its confinement. Not yet calibrated: several factors competing inside one bead, nucleosome turnover during a visit, attraction weights and remodeler sharing; the Sox2 and p300 hazards and their nucleosome and mark factors need their own data. The figures are drawn from run data by `paper_figures.py`, `plots.py` and `spreading_analysis.py`, not by `make_figures.py`.
+
+### Free proteins as a pool, and condensates (2026-12-07 to 12-09)
+
+**Why not diffuse every protein explicitly.** In real units (KB1_CLOCK) a free protein with D ≈ 3 µm²/s covers the 2 Mb region (radius ≈ 250 nm) in about 3 ms, roughly one model time unit, while residence times are seconds, thousands of units. Free molecules are therefore well mixed long before anything else happens. Giving them their real diffusion would need a time step about five times smaller for the whole model, because at the real speed a protein moves about one capture distance per step, and almost all of that work would go into molecules crossing empty space. Keeping them slow instead makes them find their targets about 30 times too slowly.
+
+**The pool.** With `pool: "reservoir"` a free molecule is not a particle: it is parked and counted. Every site captures from the pool with hazard n_free × (site hazard) × g V_capture / V, the well-mixed limit of the explicit capture rule. Here V_capture is the sphere within which an explicit particle captures, and V is the confinement volume. A captured molecule becomes an explicit particle next to its site and stays explicit while it has any bond, so bridging, protein–protein recruitment and clusters still happen in 3D. Bound partners recruit from the pool in the same way. g corrects for the depletion of free explicit molecules within capture range of chromatin, which they cannot overlap. It was measured directly by counting free explicit particles at capture range: g = 0.39 (`measure_depletion.py`).
+
+**Test against explicit diffusion** (figure below; a 300 kb piece of the 1 kb model with a 100 kb H3K9me3 block, 3 seeds × 300 units each). Explicit diffusion was run at D = 0.5 (the model value), 1.5 and 5, the fastest that is stable with dt = 0.001. Without g the pool binds too much (Sox2-like TF 7.6 bound versus 3.6). With g it matches explicit diffusion at D = 5: 3.4 ± 0.3 versus 3.6 ± 0.1 for the TF, and 34.0 ± 0.4 versus 32.3 ± 0.3 for the HP1-like reader (+5%). Engagement times match within their errors. It runs at the model's normal step, 3.4× faster than explicit D = 5 for HP1 and 2.9× for the TF.
+
+![**Free proteins as a well-mixed pool versus explicit diffusion.** Readers bound at steady state, engagement time (from leaving the free state to returning to it, rebinding included) and CPU time, for the HP1-like reader (top) and the Sox2-like TF (bottom); mean ± SE over 3 seeds. Dashed: explicit diffusion at D = 5.](figures/cal-pool-compare.png){#fig:poolcompare width=100%}
+
+**Condensates need a hybrid.** A pool assumes the free concentration is the same everywhere, but a condensate is exactly where it is not. In a pure pool, free molecules never meet each other, so no cluster can nucleate away from chromatin (figure below, right, orange). `pool: "hybrid"` adds two things:
+
+- A molecule that loses its last bond stays explicit while it is within `pool_release_distance` of any bonded protein, so it can rebind inside the condensate.
+- Two free pool molecules pair at the well-mixed encounter rate (on_rate × V_interaction / V per pair) and become an explicit bonded pair, so clusters can nucleate in solution.
+
+The release distance was calibrated against explicit diffusion at D = 5. The test used 80 HP1-like readers, either anchored on the H3K9me3 block or with chromatin binding switched off. Erasing the mark at t = 150 released the readers, and they reassembled into free clusters.
+
+| 80 readers | explicit D 0.5 | explicit D 5 | hybrid, release 1.0 | hybrid, release 0.6 | hybrid, release 0.3 | pool |
+| --- | --- | --- | --- | --- | --- | --- |
+| seeded: largest cluster | 4.6 | 5.2 | 5.1 | 5.3 | 5.1 | 5.2 |
+| seeded: readers in block | 55 | 64 | 71 | 68 | 67 | 68 |
+| after erasing: protein bonds | 34 | 37 | 46 | 44 | 42 | 23 |
+| solution: largest cluster | 7.8 | 10.8 | 18.2 | 11.6 | 13.6 | 1 |
+| solution: protein bonds | 32 | 39 | 51 | 45 | 46 | 0 |
+
+The default release distance is 0.6. With it, the anchored condensate matches explicit diffusion within 5–10%, and clusters in solution are within 10% in size. Protein–protein bonds in free clusters are 15–20% higher. Explicit diffusion itself is still rising with D between 0.5 and 5 (32 → 39 bonds), so the infinitely fast limit that the pool represents is expected somewhat above the D = 5 value. The hybrid runs at the model's normal step, about 4× faster than explicit D = 5.
+
+![**Condensate formation, and what happens when the anchor mark is erased** (80 HP1-like readers, 3 seeds; band: SE; 5-unit running mean). Left: anchored on the H3K9me3 block; after the mark is erased at t = 150 the readers leave chromatin and reassemble as free clusters. Right: chromatin binding off, so clusters must nucleate in solution; the pure pool cannot, the hybrid can.](figures/cal-pool-condensate.png){#fig:poolcondensate width=100%}
+
+**Limits.** Molecules in the explicit halo still diffuse at the model's D. The pool is one well-mixed compartment for the whole confinement, so a nucleus with several compartments would need one pool per compartment, or a coarse concentration field. Free pool molecules form pairs, but not larger complexes, until they become explicit.
