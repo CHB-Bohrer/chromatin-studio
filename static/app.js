@@ -275,7 +275,7 @@
       }
     }
     if(S.tab==="chromatin") {
-      html=desc("Chromatin polymer","Set genomic span, resolution, polymer mechanics, and independent marks. The 20 Mb preset uses 2,000 beads at 10 kb per bead.");
+      html=desc("Chromatin polymer","Set genomic span, resolution, polymer mechanics, and independent marks. The default model uses 1 kb beads with five nucleosome sites inside each.");
       html+='<div id="chromatin-resolution-summary" class="genome-resolution-summary" aria-live="polite"></div>';
       html+='<details class="resolution-planner"><summary>Nucleosome-scale resolution planner</summary><div id="nucleosome-resolution-plan" aria-live="polite"></div></details>';
       html+=`<div class="form-grid">${field(["chromatin","representation"],"Chromatin representation",{type:"select",full:true,options:[["coarse","Coarse genomic beads"],["nucleosome_unit","Coarse nucleosome units"]]})}${num(["chromatin","beads"],"Chromatin beads",{min:8,max:S.capabilities?.limits?.chromatin_beads||4000,step:1})}${num(["chromatin","bp_per_bead"],"Base pairs per bead",{min:1,max:1000000,step:1})}${num(["chromatin","bond_length"],"Bond length",{min:.01})}${num(["chromatin","bond_k"],"Bond stiffness",{min:.01})}${num(["chromatin","diffusion"],"Bead diffusion D")}${num(["chromatin","persistence_length"],"Persistence length")}${num(["chromatin","repulsion"],"Excluded-volume strength",{full:true})}</div>`;
