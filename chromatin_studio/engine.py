@@ -213,6 +213,9 @@ class Simulation:
         range is below n/V. ``reservoir_capture_factor`` (per species, default 1)
         multiplies both pool hazards to correct for that depletion; it is measured
         by tools/calibration/reservoir/measure_depletion.py.
+        Pool-pool pairing in hybrid pools is scaled by the geometric mean of the
+        two species' factors (free-free pair depletion measured 0.40-0.48 by
+        measure_pair_depletion.py, run 2026-12-10).
 
         ``pool: "hybrid"`` is the same pool, except that a molecule losing its last
         bond stays an explicit particle while it is within ``pool_release_distance``
@@ -1228,6 +1231,11 @@ class Simulation:
                 if pairs <= 0:
                     continue
                 hazard = pairs * float(interaction["on_rate"]) * 4.0 / 3.0 * math.pi * float(interaction["radius"]) ** 3 / self._volume
+                # Explicit molecules repel each other too: pairs within interaction range are rarer
+                # than uniform (measured 0.40-0.48, close to the chromatin capture factor), so the
+                # geometric mean of the two species' capture factors scales nucleation as well.
+                hazard *= math.sqrt(float(self.species[left_key].get("reservoir_capture_factor", 1.0))
+                                    * float(self.species[right_key].get("reservoir_capture_factor", 1.0)))
                 waiting = self.rng.exponential(1.0 / hazard)
                 if waiting < dt:
                     candidates.append((float(waiting), left_key, right_key, "nucleate", interaction, None))
