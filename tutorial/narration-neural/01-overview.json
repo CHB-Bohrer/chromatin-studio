@@ -1,23 +1,23 @@
 {
   "voice": "af_heart",
-  "source_text": "Chromatin Studio connects a model builder, a spatial simulation, and measurements from the current run. Each chromatin bead is a stretch of DNA, and its size is a model setting. This walkthrough uses two hundred base pairs per bead, about one nucleosome and its linker, except for one chapter on a published one-kilobase baseline. The example is Manuscript hypotheses at eighty kilobases: four hundred beads of two hundred base pairs each. The default model and the small presets all use this size. Only the twenty-megabase presets keep coarse ten-kilobase beads, each standing for many nucleosomes, and they are not shown here. The center shows the applied model. Builder changes belong to the draft until they are applied. Begin by checking the bead size, the run status, and the physical-clock label.",
-  "spoken_text": "Chromatin Studio connects a model builder, a spatial simulation, and measurements from the current run. Each chromatin bead is a stretch of D N A, and its size is a model setting. This walkthrough uses two hundred base pairs per bead, about one nucleosome and its linker, except for one chapter on a published one-kilobase baseline. The example is Manuscript hypotheses at eighty kilobases: four hundred beads of two hundred base pairs each. The default model and the small presets all use this size. Only the twenty-megabase presets keep coarse ten-kilobase beads, each standing for many nucleosomes, and they are not shown here. The center shows the applied model. Builder changes belong to the draft until they are applied. Begin by checking the bead size, the run status, and the physical-clock label.",
-  "word_count": 132,
+  "source_text": "Chromatin Studio connects a model builder, a spatial simulation, and measurements from the current run. Each chromatin bead is a stretch of DNA, and its size is a model setting. The default model uses one-kilobase beads, and each bead holds five nucleosome sites that can be occupied or vacant, marked, and bound by proteins. Most of this walkthrough was recorded on the eighty-kilobase Manuscript hypotheses example, with two hundred base pairs per bead, about one nucleosome and its linker, because single sites are easiest to see there. The same controls apply to the one-kilobase model. The center shows the applied model. Builder changes belong to the draft until they are applied. Begin by checking the bead size, the run status, and the physical-clock label.",
+  "spoken_text": "Chromatin Studio connects a model builder, a spatial simulation, and measurements from the current run. Each chromatin bead is a stretch of D N A, and its size is a model setting. The default model uses one-kilobase beads, and each bead holds five nucleosome sites that can be occupied or vacant, marked, and bound by proteins. Most of this walkthrough was recorded on the eighty-kilobase Manuscript hypotheses example, with two hundred base pairs per bead, about one nucleosome and its linker, because single sites are easiest to see there. The same controls apply to the one-kilobase model. The center shows the applied model. Builder changes belong to the draft until they are applied. Begin by checking the bead size, the run status, and the physical-clock label.",
+  "word_count": 126,
   "target_words_per_minute": 155.0,
-  "words_per_minute": 152.66783180836845,
+  "words_per_minute": 152.23928686499838,
   "model_speed": 0.9,
-  "duration_seconds": 52.37733333333333,
-  "speech_seconds": 51.87733333333333,
+  "duration_seconds": 50.15866666666667,
+  "speech_seconds": 49.65866666666667,
   "sample_rate": 24000,
   "padding_seconds": 0.5,
-  "peak_before_attenuation": 0.6881306171417236,
+  "peak_before_attenuation": 0.6828637719154358,
   "gain": 1.0,
   "attempts": [
     {
       "model_speed": 0.9,
-      "seconds": 51.87733333333333,
-      "words_per_minute": 152.66783180836845,
-      "inference_seconds": 20.030999999988126
+      "seconds": 49.65866666666667,
+      "words_per_minute": 152.23928686499838,
+      "inference_seconds": 14.812999999994645
     }
   ],
   "within_target_pace": true,
@@ -26,7 +26,7 @@
   "speech_truncated": false,
   "id": "01-overview",
   "file": "01-overview.wav",
-  "fingerprint": "b11b18c23e8f7c6d06741b6bbb6629a25a15df7865249cd24f49e869dcdc4a40",
-  "wav_sha256": "432efe3755fa355c29343a6e2b041cfa01da8105ddc917782fad0f7fd9b27e96",
+  "fingerprint": "1dc74caae7c340754551c29e0cb7eab31d221377d590a74e5c897df8db7f0b43",
+  "wav_sha256": "ebb9f84b746032c355090bf261c3bc4e7c6670cddbc0edc58f1d82beb06bfaad",
   "generator_script_sha256": "2a37079692c5a293cc5ec820738c027570ad5f8c7baa1beb84c433804dd839ac"
 }

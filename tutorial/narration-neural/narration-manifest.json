@@ -19,7 +19,7 @@
   },
   "time_stretch": false,
   "narration_script_sha256": "2a37079692c5a293cc5ec820738c027570ad5f8c7baa1beb84c433804dd839ac",
-  "storyboard_sha256": "5c8173259b5cea4041c203392dc138c227684f827b70ca99e184153f75338214",
+  "storyboard_sha256": "dc807dd778c38f35366f46d7a03ab16b737cac7503978b7862eec9b4a69725ec",
   "preserved_scene_ids": [
     "02-build-and-learn",
     "20-files-and-engines",
@@ -42,28 +42,28 @@
     "12-cluster"
   ],
   "complete": true,
-  "total_seconds": 1039.028,
+  "total_seconds": 1042.8466666666666,
   "scenes": [
     {
       "voice": "af_heart",
-      "source_text": "Chromatin Studio connects a model builder, a spatial simulation, and measurements from the current run. Each chromatin bead is a stretch of DNA, and its size is a model setting. This walkthrough uses two hundred base pairs per bead, about one nucleosome and its linker, except for one chapter on a published one-kilobase baseline. The example is Manuscript hypotheses at eighty kilobases: four hundred beads of two hundred base pairs each. The default model and the small presets all use this size. Only the twenty-megabase presets keep coarse ten-kilobase beads, each standing for many nucleosomes, and they are not shown here. The center shows the applied model. Builder changes belong to the draft until they are applied. Begin by checking the bead size, the run status, and the physical-clock label.",
-      "spoken_text": "Chromatin Studio connects a model builder, a spatial simulation, and measurements from the current run. Each chromatin bead is a stretch of D N A, and its size is a model setting. This walkthrough uses two hundred base pairs per bead, about one nucleosome and its linker, except for one chapter on a published one-kilobase baseline. The example is Manuscript hypotheses at eighty kilobases: four hundred beads of two hundred base pairs each. The default model and the small presets all use this size. Only the twenty-megabase presets keep coarse ten-kilobase beads, each standing for many nucleosomes, and they are not shown here. The center shows the applied model. Builder changes belong to the draft until they are applied. Begin by checking the bead size, the run status, and the physical-clock label.",
-      "word_count": 132,
+      "source_text": "Chromatin Studio connects a model builder, a spatial simulation, and measurements from the current run. Each chromatin bead is a stretch of DNA, and its size is a model setting. The default model uses one-kilobase beads, and each bead holds five nucleosome sites that can be occupied or vacant, marked, and bound by proteins. Most of this walkthrough was recorded on the eighty-kilobase Manuscript hypotheses example, with two hundred base pairs per bead, about one nucleosome and its linker, because single sites are easiest to see there. The same controls apply to the one-kilobase model. The center shows the applied model. Builder changes belong to the draft until they are applied. Begin by checking the bead size, the run status, and the physical-clock label.",
+      "spoken_text": "Chromatin Studio connects a model builder, a spatial simulation, and measurements from the current run. Each chromatin bead is a stretch of D N A, and its size is a model setting. The default model uses one-kilobase beads, and each bead holds five nucleosome sites that can be occupied or vacant, marked, and bound by proteins. Most of this walkthrough was recorded on the eighty-kilobase Manuscript hypotheses example, with two hundred base pairs per bead, about one nucleosome and its linker, because single sites are easiest to see there. The same controls apply to the one-kilobase model. The center shows the applied model. Builder changes belong to the draft until they are applied. Begin by checking the bead size, the run status, and the physical-clock label.",
+      "word_count": 126,
       "target_words_per_minute": 155.0,
-      "words_per_minute": 152.66783180836845,
+      "words_per_minute": 152.23928686499838,
       "model_speed": 0.9,
-      "duration_seconds": 52.37733333333333,
-      "speech_seconds": 51.87733333333333,
+      "duration_seconds": 50.15866666666667,
+      "speech_seconds": 49.65866666666667,
       "sample_rate": 24000,
       "padding_seconds": 0.5,
-      "peak_before_attenuation": 0.6881306171417236,
+      "peak_before_attenuation": 0.6828637719154358,
       "gain": 1.0,
       "attempts": [
         {
           "model_speed": 0.9,
-          "seconds": 51.87733333333333,
-          "words_per_minute": 152.66783180836845,
-          "inference_seconds": 20.030999999988126
+          "seconds": 49.65866666666667,
+          "words_per_minute": 152.23928686499838,
+          "inference_seconds": 14.812999999994645
         }
       ],
       "within_target_pace": true,
@@ -72,8 +72,8 @@
       "speech_truncated": false,
       "id": "01-overview",
       "file": "01-overview.wav",
-      "fingerprint": "b11b18c23e8f7c6d06741b6bbb6629a25a15df7865249cd24f49e869dcdc4a40",
-      "wav_sha256": "432efe3755fa355c29343a6e2b041cfa01da8105ddc917782fad0f7fd9b27e96",
+      "fingerprint": "1dc74caae7c340754551c29e0cb7eab31d221377d590a74e5c897df8db7f0b43",
+      "wav_sha256": "ebb9f84b746032c355090bf261c3bc4e7c6670cddbc0edc58f1d82beb06bfaad",
       "generator_script_sha256": "2a37079692c5a293cc5ec820738c027570ad5f8c7baa1beb84c433804dd839ac"
     },
     {
@@ -688,36 +688,36 @@
     },
     {
       "voice": "af_heart",
-      "source_text": "This chapter uses one-kilobase beads. The preset Jusuf twenty twenty-six polymer transcribes one two-megabase unit of a published loop-extrusion model: its bond, bending and soft-core forces, fourteen CTCF sites, eleven sticky enhancer and promoter elements, and two-sided cohesin. Here it runs on the reference engine in reduced time. No fitted clock is attached. In Cohesin, each CTCF site shows its capture probability: the chance that an arriving cohesin leg is held until that cohesin unloads. A value of one is a perfect wall. Treat this preset as a baseline, not the full model. The source makes enhancer and promoter contacts with a generic attraction. Chromatin Studio adds explicit TFs, coactivators, recruitment and transcription, and those need their own evidence. The two-hundred base pair model stays the default until a three-dimensional comparison and a one-kilobase clock fit are finished.",
-      "spoken_text": "This chapter uses one-kilobase beads. The preset Jusuf twenty twenty-six polymer transcribes one two-megabase unit of a published loop-extrusion model: its bond, bending and soft-core forces, fourteen C T C F sites, eleven sticky enhancer and promoter elements, and two-sided cohesin. Here it runs on the reference engine in reduced time. No fitted clock is attached. In Cohesin, each C T C F site shows its capture probability: the chance that an arriving cohesin leg is held until that cohesin unloads. A value of one is a perfect wall. Treat this preset as a baseline, not the full model. The source makes enhancer and promoter contacts with a generic attraction. Chromatin Studio adds explicit transcription factors, co-activators, recruitment and transcription, and those need their own evidence. The two-hundred base pair model stays the default until a three-dimensional comparison and a one-kilobase clock fit are finished.",
-      "word_count": 145,
+      "source_text": "This chapter uses one-kilobase beads. The preset Jusuf twenty twenty-six polymer transcribes one two-megabase unit of a published loop-extrusion model: its bond, bending and soft-core forces, fourteen CTCF sites, eleven sticky enhancer and promoter elements, and two-sided cohesin. Here it runs on the reference engine in reduced time. No fitted clock is attached. In Cohesin, each CTCF site shows its capture probability: the chance that an arriving cohesin leg is held until that cohesin unloads. A value of one is a perfect wall. Treat this preset as a baseline, not the full model. The source makes enhancer and promoter contacts with a generic attraction. Chromatin Studio adds explicit TFs, coactivators, recruitment and transcription, and those need their own evidence. The default model builds on this baseline at one kilobase per bead, with five nucleosome sites inside each bead. The two-hundred base pair models remain as the calibration reference for the rules inside a bead.",
+      "spoken_text": "This chapter uses one-kilobase beads. The preset Jusuf twenty twenty-six polymer transcribes one two-megabase unit of a published loop-extrusion model: its bond, bending and soft-core forces, fourteen C T C F sites, eleven sticky enhancer and promoter elements, and two-sided cohesin. Here it runs on the reference engine in reduced time. No fitted clock is attached. In Cohesin, each C T C F site shows its capture probability: the chance that an arriving cohesin leg is held until that cohesin unloads. A value of one is a perfect wall. Treat this preset as a baseline, not the full model. The source makes enhancer and promoter contacts with a generic attraction. Chromatin Studio adds explicit transcription factors, co-activators, recruitment and transcription, and those need their own evidence. The default model builds on this baseline at one kilobase per bead, with five nucleosome sites inside each bead. The two-hundred base pair models remain as the calibration reference for the rules inside a bead.",
+      "word_count": 161,
       "target_words_per_minute": 155.0,
-      "words_per_minute": 149.73838810354323,
-      "model_speed": 1.124377270538248,
-      "duration_seconds": 58.601333333333336,
-      "speech_seconds": 58.101333333333336,
+      "words_per_minute": 150.61117578579743,
+      "model_speed": 1.0929550196160127,
+      "duration_seconds": 64.63866666666667,
+      "speech_seconds": 64.13866666666667,
       "sample_rate": 24000,
       "padding_seconds": 0.5,
-      "peak_before_attenuation": 0.7436341643333435,
+      "peak_before_attenuation": 0.7898432016372681,
       "gain": 1.0,
       "attempts": [
         {
           "model_speed": 0.9,
-          "seconds": 65.73866666666666,
-          "words_per_minute": 132.34220347233492,
-          "inference_seconds": 25.453000000008615
+          "seconds": 71.24266666666666,
+          "words_per_minute": 135.59290312921095,
+          "inference_seconds": 20.82799999997951
         },
         {
-          "model_speed": 1.0540855172413792,
-          "seconds": 59.872,
-          "words_per_minute": 145.30999465526457,
-          "inference_seconds": 27.48399999999674
+          "model_speed": 1.0288149068322983,
+          "seconds": 66.208,
+          "words_per_minute": 145.9038182696955,
+          "inference_seconds": 19.25
         },
         {
-          "model_speed": 1.124377270538248,
-          "seconds": 58.101333333333336,
-          "words_per_minute": 149.73838810354323,
-          "inference_seconds": 22.29700000002049
+          "model_speed": 1.0929550196160127,
+          "seconds": 64.13866666666667,
+          "words_per_minute": 150.61117578579743,
+          "inference_seconds": 18.235000000015134
         }
       ],
       "within_target_pace": true,
@@ -732,8 +732,8 @@
       "speech_truncated": false,
       "id": "21-jusuf-baseline",
       "file": "21-jusuf-baseline.wav",
-      "fingerprint": "affd32f8a83e6660e07b883892f5c61cc96eb9ff9f7068a8dc9aa130a472b73a",
-      "wav_sha256": "f976a27aed5947c96a1568117cd04aed6a07e60a46c052c06afbe5ce54b4fe75",
+      "fingerprint": "35b282562cf8f4da84022a86235bef64fe057a68adb88771115702e7923010bd",
+      "wav_sha256": "5b1e31c38d5939b46408d7b864fd69caefd4be60510198d689038ff231f54796",
       "generator_script_sha256": "2a37079692c5a293cc5ec820738c027570ad5f8c7baa1beb84c433804dd839ac"
     },
     {
