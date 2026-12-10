@@ -18,6 +18,12 @@ species: molecules bound to chromatin, bound on marked beads, and protein bonds
 by species pair; plus the largest protein cluster; and per molecule the
 engagement episodes as in compare.py.
 
+Further factors (round 3, 2026-12-10): ``--on-rate`` (chromatin capture hazard,
+default 0.05), ``--stick`` (protein-protein bonds last ``stick`` times longer) and
+``--dynamic`` (marks are live: HP1 writes H3K9me3, p300 writes H3K27ac, and the
+marks spread and decay at their coarse_1kb rates; the number of marked sites is
+recorded).
+
     python factorial.py --set all --scale 1 --layout scatter --mode hybrid --seed 1 --out <dir>
 """
 import argparse
@@ -41,7 +47,8 @@ SETS = {"hp1": ["hp1"], "tf": ["activator", "p300"], "all": ["hp1", "activator",
 LAYOUTS = {"block": [(100, 199)], "scatter": [(20, 39), (80, 99), (140, 159), (200, 219), (260, 279)]}
 
 
-def model(species_set, scale, layout, mode, seed, on_rate=0.05, capture_factor=0.393, release=0.6):
+def model(species_set, scale, layout, mode, seed, on_rate=0.05, capture_factor=0.393, release=0.6,
+          stick=1.0, dynamic=False):
     explicit = mode == "explicit"
     c = coarse_1kb_config()
     c["seed"] = int(seed)
@@ -62,16 +69,20 @@ def model(species_set, scale, layout, mode, seed, on_rate=0.05, capture_factor=0
         if p["id"] not in names:
             continue
         p = copy.deepcopy(p)
-        p.update(diffusion=5.0 if explicit else 0.5, writer_mark="", catalytic_rate=0.0,
-                 count=max(1, int(round(p["count"] * scale))), on_rate=on_rate)
+        p.update(diffusion=5.0 if explicit else 0.5, count=max(1, int(round(p["count"] * scale))), on_rate=on_rate)
+        if not dynamic:
+            p.update(writer_mark="", catalytic_rate=0.0)
         if not explicit:
             p.update(pool="hybrid", pool_release_distance=release, reservoir_capture_factor=capture_factor)
         keep.append(p)
     c["proteins"] = keep
     c["interactions"] = [i for i in c["interactions"] if i["a"] in names and i["b"] in names]
+    for i in c["interactions"]:
+        i["off_rate"] = float(i["off_rate"]) / stick
     c["marks"] = [m for m in c["marks"] if m["id"] in ("H3K9me3", "H3K27ac")]
-    for m in c["marks"]:
-        m.update(decay_rate=0.0, spread_rate=0.0)
+    if not dynamic:
+        for m in c["marks"]:
+            m.update(decay_rate=0.0, spread_rate=0.0)
     report = validate_config(c)
     if not report["valid"]:
         raise SystemExit(report["errors"])
@@ -86,9 +97,12 @@ def main():
     ap.add_argument("--mode", choices=["explicit", "hybrid"], required=True)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--units", type=float, default=200)
+    ap.add_argument("--on-rate", type=float, default=0.05)
+    ap.add_argument("--stick", type=float, default=1.0)
+    ap.add_argument("--dynamic", action="store_true")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
-    c = model(a.set, a.scale, a.layout, a.mode, a.seed)
+    c = model(a.set, a.scale, a.layout, a.mode, a.seed, on_rate=a.on_rate, stick=a.stick, dynamic=a.dynamic)
     sim = Simulation(c)
     dt = c["simulation"]["dt"]
     every = max(1, int(round(0.5 / dt)))
@@ -112,6 +126,9 @@ def main():
         on_chrom = {molecules[b["b"]] for b in chrom}
         on_marked = {molecules[b["b"]] for b in chrom if marked[b["a"]]}
         row = dict(t=sim.time, cluster=sim._largest_cluster())
+        if a.dynamic:
+            for key, arr in sim.marks.items():
+                row[f"sites_{key}"] = float(np.asarray(arr).sum())
         for s in SETS[a.set]:
             row[f"bound_{s}"] = sum(mol_species[m] == s for m in on_chrom)
             row[f"marked_{s}"] = sum(mol_species[m] == s for m in on_marked)
@@ -125,7 +142,9 @@ def main():
     out = dict(vars(a), seconds=time.time() - t0, series=series, episodes=episodes,
                counts={p["id"]: p["count"] for p in c["proteins"]})
     os.makedirs(a.out, exist_ok=True)
-    name = f"{a.set}-x{a.scale}-{a.layout}-{a.mode}-s{a.seed}.json"
+    extra = (f"-on{a.on_rate}" if a.on_rate != 0.05 else "") + (f"-stick{a.stick}" if a.stick != 1.0 else "") \
+        + ("-dyn" if a.dynamic else "")
+    name = f"{a.set}-x{a.scale}-{a.layout}{extra}-{a.mode}-s{a.seed}.json"
     with open(os.path.join(a.out, name), "w") as fh:
         json.dump(out, fh)
     print(name, f"{out['seconds']:.0f}s", flush=True)
