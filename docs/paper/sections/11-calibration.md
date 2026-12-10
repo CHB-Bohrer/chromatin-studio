@@ -163,6 +163,18 @@ The default release distance is 0.6. With it, the anchored condensate matches ex
 
 ![**Condensate formation, and what happens when the anchor mark is erased** (80 HP1-like readers, 3 seeds; band: SE; 5-unit running mean). Left: anchored on the H3K9me3 block; after the mark is erased at t = 150 the readers leave chromatin and reassemble as free clusters. Right: chromatin binding off, so clusters must nucleate in solution; the pure pool cannot, the hybrid can.](figures/cal-pool-condensate.png){#fig:poolcondensate width=100%}
 
+**Do the pool calibrations hold in other combinations?** (2026-12-09/10; `factorial.py`). The depletion factor and the release distance were measured with one reader on one mark block. They were then tested on all combinations of three further factors, with 2 seeds and 200 units each, against explicit diffusion at D = 5:
+
+- species set: HP1 alone (homotypic bridging); activator with p300 (heterotypic recruitment); all three, competing for chromatin;
+- amount: 0.5×, 1× and 2× the default counts;
+- mark layout: one 100-bead H3K9me3 block, or five scattered 20-bead domains.
+
+HP1 binding, clusters and HP1–HP1 pairs stayed within 10% in every combination. Activator–p300 pairs, however, were 40–55% too frequent. Most activators are free, so these pairs form in solution through pool–pool pairing, which had no crowding correction. Explicit molecules also repel each other. With all binding off, pairs of free molecules within interaction range are 0.40–0.48 of the uniform expectation for every species pair, close to the chromatin capture factor (`measure_pair_depletion.py`, 3 seeds). Pool–pool pairing is therefore now scaled by the geometric mean of the two species' capture factors.
+
+With that correction, activator–p300 pairs are within 6% of explicit diffusion. 56 of 69 observables are within 10%, with a mean deviation of 6%. HP1 clusters nucleating in solution now match explicit diffusion in size and bond count (11.6 against 10.8 molecules; 38.9 against 38.8 bonds). The largest remaining deviation is bound p300, which runs 10–27% high in some combinations. These counts are small (2.5–6 molecules), and p300 binds mostly through activators on chromatin. The pool runs 4–5× faster than explicit diffusion in every combination.
+
+![**The protein pool across combinations of factors.** For every combination of species set, amount and mark layout, each observable of the hybrid pool divided by its explicit-diffusion value (D = 5). Open: before pool–pool pairing was corrected for crowding. Filled: after (± SE over 2 seeds). Grey band: ±10%.](figures/cal-pool-factorial.png){#fig:poolfactorial width=100%}
+
 **Limits.** Molecules in the explicit halo still diffuse at the model's D. The pool is one well-mixed compartment for the whole confinement, so a nucleus with several compartments would need one pool per compartment, or a coarse concentration field. Free pool molecules form pairs, but not larger complexes, until they become explicit.
 
 ### Mark-dependent chromatin contacts: a thermodynamic calibration (2026-12-07 to 12-09)
@@ -189,5 +201,27 @@ The default release distance is 0.6. With it, the anchored condensate matches ex
 ![**Mark-dependent contact free energies, 1 kb model against the nucleosome-resolution reference.** Top: ΔF for every H3K9me3 count pair on layouts not used in the fit, for the engine rule (red) and the fitted rule with a marked–unmarked repulsion (blue); dashed: equality. Bottom: χ²/n for the engine rule, the attraction-only refit and the rule with repulsion, on the fit and held-out layouts.](figures/cal-contacts.png){#fig:contacts width=100%}
 
 **What this means.** For weak attraction the 1 kb model needs no change. For stronger attraction, a marked–unmarked repulsion is needed. Its size, 0.5 kT for a fully marked bead next to an unmarked one, is the same at 0.8 and at 1.2 kT. At 1.2 kT the held-out layouts are still off: in the reference, the strongest marked pairs are 1.3 kT and the 1 kb model gives 0.7 kT. The reference replicas at 1.2 kT also vary a lot between themselves (mean contacts 9.9–16.2 per bead), which suggests they have not equilibrated. Before this rule goes into `coarse_1kb`, the 1.2 kT reference needs longer runs, and ε_nuc must be tied to measured HP1-mediated compaction.
+
+**Does the contact rule hold for other combinations?** (2026-12-09/10; `validate_combos.py`; GPU reference 7.5 h.) A second reference crossed three factors:
+
+- attraction depths the fit never used (0.6 and 1.0 kT);
+- three new mark layouts: every bead an independent count ("scattered"), domains of 100–300 kb ("large"), and weak heterochromatin with counts of 1–2 ("sparse");
+- the 1.2 kT replicas run on from their final state. Their contacts had still been rising by 8% between halves; now the halves differ by 3%.
+
+At each depth three rules were scored on each layout:
+
+- the engine rule;
+- the rule predicted beforehand by interpolating the earlier fits;
+- a refit on this reference's block layouts.
+
+**Results** (figure below; χ²/n, where 1 means agreement within error):
+
+- *0.6 kT:* every rule agrees on every layout (χ²/n 0.1–2.2). The refit is best overall (0.2–1.3).
+- *1.0 kT:* the engine rule fails on large domains (14.6) and is weak on scattered marks (4.5). The predicted rule fixes the large domains (1.3), but it is worse on sparse marks (3.9). The refit (ε₁ 1.0, repulsion 0.5) does well on blocks, scattered and sparse marks (1.4–3.0) but less well on large domains (6.2). No single pairwise rule fits every layout at this depth.
+- *1.2 kT, now equilibrated:* the held-out domains, previously χ²/n 13, give 6.1 with the rule fitted before. With a refit (ε₁ 1.3, repulsion 0.75) they give 1.8. That refit sits at the edge of the ε₁ grid, so the best ε₁ may be slightly larger.
+
+![**Does the 1 kb contact rule carry over to other attraction strengths and mark layouts?** Left three panels: χ²/n of each rule against the nucleosome-resolution reference for each layout. Only the blocks were used for the refit; the other layouts are held out. Above each panel: change in contacts between the two production halves (equilibration). Right: the best rule against the nucleosome attraction (0.4 and 0.8 kT from the first fit).](figures/cal-contacts-combos.png){#fig:contactscombos width=100%}
+
+**What carries over, and what does not.** The form of the rule holds over the whole range: an attraction that grows with the nucleosome attraction, plus a marked–unmarked repulsion of 0.5–0.75 kT. For attraction up to about 0.8 kT the rule transfers to new layouts within error. For stronger attraction it still gets every layout right to within a few tenths of a kT. The remaining misfit depends on the layout, mainly domain size, so it comes from many-body compaction that a pairwise well cannot represent. A domain-size-dependent term, or a 1 kb rule that depends on each bead's neighbourhood, is the next candidate. The engine should take the rule (ε₁, repulsion) from the nucleosome attraction it is meant to represent, read from the right panel. Until ε_nuc is tied to measured compaction, the engine keeps its current rule, which is the 0.4–0.6 kT end.
 
 **Relevance to TF-directed condensates.** The same method applies to any bead state. A transcription factor or reader that bridges chromatin in a condensate gives an effective contact free energy between the beads it binds. That free energy can be measured in the nucleosome model with explicit proteins (with the hybrid pool above), and the 1 kb well then fitted to it in the same way.
