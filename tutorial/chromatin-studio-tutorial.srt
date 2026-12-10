@@ -1,267 +1,267 @@
 1
-00:00:00,000 --> 00:00:16,760
+00:00:00,000 --> 00:00:16,073
 Build on the left. Inspect the applied model in the center. Follow measurements and events.
 
 2
-00:00:16,760 --> 00:00:36,873
-Bead size is a setting. This tutorial uses 200 bp per bead (about one nucleosome and its linker); one chapter shows a 1 kb baseline. 400 beads = 80 kb.
+00:00:16,073 --> 00:00:35,360
+Bead size is a setting. The default model uses 1 kb beads with 5 nucleosome sites each. Most chapters were recorded at 200 bp per bead (400 beads = 80 kb).
 
 3
-00:00:36,873 --> 00:00:53,633
+00:00:35,360 --> 00:00:51,433
 Draft settings and the current run are different. Check the scale and calibration status first.
 
 4
-00:00:53,633 --> 00:01:06,200
+00:00:51,433 --> 00:01:04,000
 “Manuscript hypotheses · 80 kb” is the main example, with nucleosome occupancy and individual RNA.
 
 5
-00:01:06,200 --> 00:01:18,767
+00:01:04,000 --> 00:01:16,567
 1 bead = 200 bp = one coarse nucleosome unit (occupied or vacant); 400 beads = 80 kb. No wrapped-DNA or histone-tail geometry.
 
 6
-00:01:18,767 --> 00:01:31,333
+00:01:16,567 --> 00:01:29,133
 “How it works” is a separate learning sandbox. Its controls leave the simulation unchanged.
 
 7
-00:01:31,333 --> 00:01:54,349
+00:01:29,133 --> 00:01:52,149
 Import and Export move the draft model as a JSON file. Save run adds the current state and recorded history: one snapshot, not a trajectory.
 
 8
-00:01:54,349 --> 00:02:17,364
+00:01:52,149 --> 00:02:15,164
 Engine: Brownian reference (used here) or Polychrom/OpenMM, which still computes forces and reactions on the CPU.
 
 9
-00:02:17,364 --> 00:02:41,733
+00:02:15,164 --> 00:02:39,533
 No hard size cap. Above about 4,000 beads or 6,000 particles the model still runs, with a Large model note.
 
 10
-00:02:41,733 --> 00:02:54,644
+00:02:39,533 --> 00:02:52,444
 The soft wall pushes inward outside R: U = ½k max(r − R, 0)².
 
 11
-00:02:54,644 --> 00:03:07,556
+00:02:52,444 --> 00:03:05,356
 Wall strength 0 disables confinement. Small penetrations are allowed and reported.
 
 12
-00:03:07,556 --> 00:03:20,467
+00:03:05,356 --> 00:03:18,267
 The modeled domain is not automatically the whole nucleus. Control packing and wall effects.
 
 13
-00:03:20,467 --> 00:03:45,278
+00:03:18,267 --> 00:03:43,078
 “Live nucleosome access · 25.6 kb”: a 25.6 kb region, 128 beads × 200 bp, built to show how nucleosomes control binding.
 
 14
-00:03:45,278 --> 00:04:10,089
+00:03:43,078 --> 00:04:07,889
 Live binding, then Binding detail, shows individual sites. Each marker is a real bond; proximity alone is not binding.
 
 15
-00:04:10,089 --> 00:04:34,900
+00:04:07,889 --> 00:04:32,700
 Association hazard: how often a nearby molecule binds. Release hazard: how often a bound one lets go; 1/release = mean time bound.
 
 16
-00:04:34,900 --> 00:04:51,117
+00:04:32,700 --> 00:04:48,917
 An initially vacant interval creates a starting gap. Reassembly and remodeling can change it later.
 
 17
-00:04:51,117 --> 00:05:07,333
+00:04:48,917 --> 00:05:05,133
 Set occupied/vacant capture and release independently for each species. A gap need not favor every protein.
 
 18
-00:05:07,333 --> 00:05:23,550
+00:05:05,133 --> 00:05:21,350
 Eviction clears marks; reassembly starts unmarked; sliding moves occupancy and marks to an adjacent vacant bead.
 
 19
-00:05:23,550 --> 00:05:39,767
+00:05:21,350 --> 00:05:37,567
 Inspect actual recorded events. Sliding conserves nucleosome number; the recent event buffer is not a full trajectory.
 
 20
-00:05:39,767 --> 00:05:56,600
+00:05:37,567 --> 00:05:54,400
 Bodies → Whole nucleus adds a soft envelope. The region meets it on the side away from the nucleolus, which faces the nuclear interior.
 
 21
-00:05:56,600 --> 00:06:13,433
+00:05:54,400 --> 00:06:11,233
 Tethering elements are genomic intervals. Beads within the capture distance attach stochastically and feel a spring to a fixed anchor.
 
 22
-00:06:13,433 --> 00:06:30,267
+00:06:11,233 --> 00:06:28,067
 Attachment can require a mark and an occupied nucleosome; vacant sites can release faster.
 
 23
-00:06:30,267 --> 00:06:47,100
+00:06:28,067 --> 00:06:44,900
 1D genome shows attached beads per element and every vacant nucleosome site. Tethers are phenomenological anchors.
 
 24
-00:06:47,100 --> 00:06:59,699
+00:06:44,900 --> 00:06:57,499
 Use “Expand builder” to inspect each species’ abundance, free mobility, valence and chromatin preferences.
 
 25
-00:06:59,699 --> 00:07:13,268
+00:06:57,499 --> 00:07:11,068
 Writer, eraser and remodeling settings connect protein binding to chromatin-state changes.
 
 26
-00:07:13,268 --> 00:07:25,867
+00:07:11,068 --> 00:07:23,667
 IDRs are coarse domain-and-sticker chains. Biological names do not imply fitted molecular parameters.
 
 27
-00:07:25,867 --> 00:07:39,665
+00:07:23,667 --> 00:07:37,465
 Inspect free, directly bound and indirectly tethered molecules in the current binding network.
 
 28
-00:07:39,665 --> 00:07:54,449
+00:07:37,465 --> 00:07:52,249
 Assemblies can contain free–free, bound–free and bound–bound links. These are bond-mode links; attraction mode forms none.
 
 29
-00:07:54,449 --> 00:08:09,233
+00:07:52,249 --> 00:08:07,033
 The Kd calculator is an ideal physical estimate. It does not calibrate multivalent avidity or microscopic hazards.
 
 30
-00:08:09,233 --> 00:08:20,465
+00:08:07,033 --> 00:08:18,265
 Nucleosome eviction can alter TF access and local stiffness, while clearing local histone marks.
 
 31
-00:08:20,465 --> 00:08:32,499
+00:08:18,265 --> 00:08:30,299
 Protein mark preferences and chromatin–chromatin attraction are separate model mechanisms.
 
 32
-00:08:32,499 --> 00:08:44,533
+00:08:30,299 --> 00:08:42,333
 Compare occupied and vacant states in the guide, then inspect the corresponding applied-model tracks.
 
 33
-00:08:44,533 --> 00:08:56,944
+00:08:42,333 --> 00:08:54,744
 Define an enhancer’s interval, TF, coactivator and target gene in the Regulation builder.
 
 34
-00:08:56,944 --> 00:09:09,356
+00:08:54,744 --> 00:09:07,156
 Follow the causal map: recruitment × environment × mark gate determine effective activation.
 
 35
-00:09:09,356 --> 00:09:21,767
+00:09:07,156 --> 00:09:19,567
 Transcription is stochastic. Losing contact removes a rate gain; it does not instantly switch an ON promoter OFF.
 
 36
-00:09:21,767 --> 00:09:34,111
+00:09:19,567 --> 00:09:31,911
 Initiations use actual time spent ON. New polymerases elongate only after their birth.
 
 37
-00:09:34,111 --> 00:09:46,456
+00:09:31,911 --> 00:09:44,256
 Advance real simulation time, pause, then select a molecule to inspect its identity and progress.
 
 38
-00:09:46,456 --> 00:09:58,800
+00:09:44,256 --> 00:09:56,600
 Promoter ON, nascent-positive, released and processed RNA are distinct observables.
 
 39
-00:09:58,800 --> 00:10:10,142
+00:09:56,600 --> 00:10:07,942
 Cohesin moves tethered anchors along chromatin; protein assemblies emerge from finite-valence bonds.
 
 40
-00:10:10,142 --> 00:10:22,358
+00:10:07,942 --> 00:10:20,157
 Speckles and nucleolus are imposed affinity fields. Their size and position are prescribed.
 
 41
-00:10:22,358 --> 00:10:33,700
+00:10:20,157 --> 00:10:31,500
 Body responses, mechanical affinity and RNA processing are separate hypotheses; multiplier 1 is neutral.
 
 42
-00:10:33,700 --> 00:10:54,003
+00:10:31,500 --> 00:10:51,803
 Phase separation · 80 kb: 400 × 200 bp chain, 600 one-bead scaffolds and 150 clients.
 
 43
-00:10:54,003 --> 00:11:18,367
+00:10:51,803 --> 00:11:16,167
 Attraction mode: Link strength = well depth at contact (1.5 kT scaffold–scaffold, 0.9 kT client–scaffold); Encounter radius = where the well ends. Rates are unused.
 
 44
-00:11:18,367 --> 00:11:40,700
+00:11:16,167 --> 00:11:38,500
 Native-engine states opened in the workbench for display. At 600 scaffolds: clusters of up to ~40 form and dissolve.
 
 45
-00:11:40,700 --> 00:12:03,033
+00:11:38,500 --> 00:12:00,833
 Raise scaffolds to 1,000 and apply: droplets of ~250 molecules persist and keep exchanging members.
 
 46
-00:12:03,033 --> 00:12:25,367
+00:12:00,833 --> 00:12:23,167
 Phase separation = dense + dilute coexistence, a concentration threshold and exchange. Single runs; well depth is not a measured affinity.
 
 47
-00:12:25,367 --> 00:12:34,550
+00:12:23,167 --> 00:12:32,350
 Import a condition-specific Hansen reference. A matched equilibrated simulation and independent length evidence are still required.
 
 48
-00:12:34,550 --> 00:12:46,794
+00:12:32,350 --> 00:12:44,594
 Practice with the synthetic fit: inspect the overlay, residuals and slopes. Synthetic results remain demonstrations.
 
 49
-00:12:46,794 --> 00:13:02,100
+00:12:44,594 --> 00:12:59,900
 A shared clock converts units, not every biological parameter. Empirical mappings retain sources and a baseline-model fingerprint.
 
 50
-00:13:02,100 --> 00:13:22,056
+00:12:59,900 --> 00:13:21,867
 Jusuf 2026 polymer · 2 Mb at 1 kb: published forces, 14 CTCF sites, 11 sticky E/P elements, two-sided cohesin. Reduced time, no fitted clock.
 
 51
-00:13:22,056 --> 00:13:40,016
+00:13:21,867 --> 00:13:41,637
 Each CTCF site has a capture probability: the chance an arriving cohesin leg is held until unloading. 1 is a perfect wall.
 
 52
-00:13:40,016 --> 00:14:01,967
-A baseline, not the full model: TFs, coactivators, recruitment and transcription go beyond it. 200 bp stays the default until the 3D comparison and 1 kb clock fit are in.
+00:13:41,637 --> 00:14:05,800
+A baseline, not the full model: TFs, coactivators, recruitment and transcription go beyond it. The default 1 kb model adds 5 nucleosome sites per bead; 200 bp is the calibration reference.
 
 53
-00:14:01,967 --> 00:14:12,616
+00:14:05,800 --> 00:14:16,449
 Compare sampled reference trajectories with analytical curves, then inspect the saved checks and provenance.
 
 54
-00:14:12,616 --> 00:14:24,084
+00:14:16,449 --> 00:14:27,917
 Gaussian-chain reference fixtures test the Brownian integrator, not every production-model coupling.
 
 55
-00:14:24,084 --> 00:14:34,733
+00:14:27,917 --> 00:14:38,567
 Implementation agreement, empirical calibration and published-figure replication are separate achievements.
 
 56
-00:14:34,733 --> 00:14:47,889
+00:14:38,567 --> 00:14:51,722
 Four promoters represent two homolog pairs within each cell.
 
 57
-00:14:47,889 --> 00:15:01,044
+00:14:51,722 --> 00:15:04,878
 Compare competition, homolog-specific environments and cell-wide variation separately.
 
 58
-00:15:01,044 --> 00:15:14,200
+00:15:04,878 --> 00:15:18,033
 Isolated study runs preserve the live simulation. The reference contains no spatial polymer.
 
 59
-00:15:14,200 --> 00:15:26,489
+00:15:18,033 --> 00:15:30,322
 Φcis and Φtrans share the same cells. ΔΦ = Φcis − Φtrans.
 
 60
-00:15:26,489 --> 00:15:38,778
+00:15:30,322 --> 00:15:42,611
 Nascent-positive ≠ promoter ON. Detection assumptions affect observed correlations.
 
 61
-00:15:38,778 --> 00:15:51,067
+00:15:42,611 --> 00:15:54,900
 The one-chain spatial pilot has no matched trans alleles; its replica null is labeled separately.
 
 62
-00:15:51,067 --> 00:16:11,211
+00:15:54,900 --> 00:16:15,044
 Numerical checks, closed-form references and published measurements are counted separately.
 
 63
-00:16:11,211 --> 00:16:31,356
+00:16:15,044 --> 00:16:35,189
 Donovan et al.: occlusion alone is too weak for Reb1 and Cbf1; slower release from the nucleosome matches.
 
 64
-00:16:31,356 --> 00:16:51,500
+00:16:35,189 --> 00:16:55,333
 Each check shows its window and basis. A pass is not a calibration. The software paper (docs/paper) explains every check.
 
 65
-00:16:51,500 --> 00:17:09,082
+00:16:55,333 --> 00:17:12,916
 Configure independent replicas, platform, sampling intervals and resources. Preview before exporting.
 
 66
-00:17:09,082 --> 00:17:28,017
+00:17:12,916 --> 00:17:31,851
 A bundle starts fresh from the draft. Exported jobs run only the integrator on the GPU; the native GPU engine is used from Python.
 
 67
-00:17:28,017 --> 00:17:45,600
+00:17:31,851 --> 00:17:49,433
 Build → inspect → calibrate → test. Preserve seeds, model provenance and controlled comparisons.

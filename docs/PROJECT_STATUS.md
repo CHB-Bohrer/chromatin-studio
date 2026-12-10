@@ -6,6 +6,13 @@ The application is a functioning local research prototype with a visual model bu
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
 
+## Tutorial describes the 1 kb default (2026-12-10)
+
+- The owner saw the website tutorial still say the 20 Mb presets use 10 kb beads and that 200 bp is the default. Chapters 01 and 21 (narration, captions, transcript) now name the default 1 kb model with five nucleosome sites per bead, say most chapters were recorded at 200 bp, and call 200 bp the calibration reference. The tutorial no longer mentions 10 kb.
+- Learn view (Chromatin and Nuclear architecture notes) and the Chromatin builder help text updated the same way.
+- Evidence: Kokoro af_heart narration regenerated for 01 (50.2 s, 152 wpm) and 21 (64.6 s, 151 wpm) on the owner's PC; full video re-rendered in the cloud (21 chapters, 1,069.4 s); `tests.test_tutorial_sync` and `tests.test_tutorial_server` pass. Captures were not retaken, so the screens still show the 200 bp recording models.
+- The legacy `chromatin-studio-tutorial-2x.*` files (7 Nov, unused by the player) still mention 10 kb.
+
 ## 1 kb clock finished (2026-12-06, late)
 
 - 70k-bead source geometry, two trajectories of 250,000 units at dt 0.004 (`analysis-70k/` in the 1kb-clock data folder). Length 21.2 nm (95% 20.6–21.8). Time 4.01 ms/unit on the fit half (seeds within 4%, log error 0.053); holdout half fails at that clock (0.42) because its MSD is 1.5x larger at every lag; alone it gives 1.92 ms (0.036). All acquisitions: 21.3 nm, 3.40 ms → `KB1_CLOCK` in `components/core.py` (needs review, range 1.9–4.0 ms). Figure `cal-1kb-clock.png` (`plot_70k_final.py`).

@@ -4,7 +4,7 @@
   "subtitle": "An editable walkthrough of the actual application",
   "language": "en",
   "playback_speed": 1,
-  "normal_duration_seconds": 1065.6,
+  "normal_duration_seconds": 1069.4333333333334,
   "delivery": {
     "preferred_resolution": "1920x1080",
     "frame_rate": 30,
@@ -46,30 +46,30 @@
     {
       "id": "01-overview",
       "title": "Start with the workbench",
-      "normal_duration_seconds": 53.63333333333333,
+      "normal_duration_seconds": 51.43333333333333,
       "primary_capture": "01-overview.png",
-      "narration": "Chromatin Studio connects a model builder, a spatial simulation, and measurements from the current run. Each chromatin bead is a stretch of DNA, and its size is a model setting. This walkthrough uses two hundred base pairs per bead, about one nucleosome and its linker, except for one chapter on a published one-kilobase baseline. The example is Manuscript hypotheses at eighty kilobases: four hundred beads of two hundred base pairs each. The default model and the small presets all use this size. Only the twenty-megabase presets keep coarse ten-kilobase beads, each standing for many nucleosomes, and they are not shown here. The center shows the applied model. Builder changes belong to the draft until they are applied. Begin by checking the bead size, the run status, and the physical-clock label.",
+      "narration": "Chromatin Studio connects a model builder, a spatial simulation, and measurements from the current run. Each chromatin bead is a stretch of DNA, and its size is a model setting. The default model uses one-kilobase beads, and each bead holds five nucleosome sites that can be occupied or vacant, marked, and bound by proteins. Most of this walkthrough was recorded on the eighty-kilobase Manuscript hypotheses example, with two hundred base pairs per bead, about one nucleosome and its linker, because single sites are easiest to see there. The same controls apply to the one-kilobase model. The center shows the applied model. Builder changes belong to the draft until they are applied. Begin by checking the bead size, the run status, and the physical-clock label.",
       "captions": [
         {
           "start": 0.0,
-          "end": 16.760416666666668,
+          "end": 16.072916666666664,
           "text": "Build on the left. Inspect the applied model in the center. Follow measurements and events."
         },
         {
-          "start": 16.760416666666668,
-          "end": 36.87291666666667,
-          "text": "Bead size is a setting. This tutorial uses 200 bp per bead (about one nucleosome and its linker); one chapter shows a 1 kb baseline. 400 beads = 80 kb."
+          "start": 16.072916666666664,
+          "end": 35.360416666666666,
+          "text": "Bead size is a setting. The default model uses 1 kb beads with 5 nucleosome sites each. Most chapters were recorded at 200 bp per bead (400 beads = 80 kb)."
         },
         {
-          "start": 36.87291666666667,
-          "end": 53.63333333333333,
+          "start": 35.360416666666666,
+          "end": 51.43333333333333,
           "text": "Draft settings and the current run are different. Check the scale and calibration status first."
         }
       ],
       "keyframes": [
         {
           "capture": "01-overview.png",
-          "duration": 30.16875,
+          "duration": 28.93125,
           "actions": [
             "Open the recording instance with Manuscript hypotheses · 80 kb (400 beads × 200 bp), paused after a short genuine run.",
             "Show the 3D nucleus, genomic-scale label, and run controls."
@@ -77,7 +77,7 @@
         },
         {
           "capture": "01-overview-inspector.png",
-          "duration": 23.464583333333334,
+          "duration": 22.50208333333333,
           "actions": [
             "Select Gene A from the gene activity list.",
             "Show its inspector alongside the paused run."
@@ -85,21 +85,21 @@
         }
       ],
       "accuracy_notes": [
-        "Every chapter uses 200 bp beads. The default model and all small presets use 200 bp; only the 20 Mb presets use coarse 10 kb beads, and they are mentioned but not shown.",
+        "The default model (coarse_1kb) uses 1 kb beads with 5 nucleosome sites each. Most chapters were recorded on 200 bp presets, now kept as the calibration reference; 21-jusuf-baseline shows the 1 kb Jusuf baseline. The 10 kb presets are not mentioned.",
         "Do not call reduced time seconds unless the applied model has a documented calibration record."
       ],
       "source_duration_seconds": 32.0,
       "narration_audio": {
         "path": "narration-neural/01-overview.wav",
-        "sha256": "432efe3755fa355c29343a6e2b041cfa01da8105ddc917782fad0f7fd9b27e96",
+        "sha256": "ebb9f84b746032c355090bf261c3bc4e7c6670cddbc0edc58f1d82beb06bfaad",
         "voice": "af_heart",
         "engine": "Kokoro-82M v1.0 / ONNX Runtime CPU",
-        "duration_seconds": 52.37733333333333,
-        "words_per_minute": 152.66783180836845,
+        "duration_seconds": 50.15866666666667,
+        "words_per_minute": 152.23928686499838,
         "acceleration": 1,
         "time_stretch": false,
         "speech_truncated": false,
-        "reading_pause_seconds": 1.2560000000000002
+        "reading_pause_seconds": 1.2746666666666613
       }
     },
     {
@@ -746,7 +746,7 @@
         }
       ],
       "accuracy_notes": [
-        "At coarse 10 kb resolution this is an effective bin state; the recording preset instead uses coarse 200 bp nucleosome units.",
+        "In the default 1 kb model, occupancy is tracked for each of the 5 nucleosome sites inside a bead; the recording preset uses 200 bp beads, one site per bead.",
         "Persistence changes are configurable hypotheses, not universal consequences with a fixed sign."
       ],
       "source_duration_seconds": 44.0,
@@ -1123,30 +1123,30 @@
     {
       "id": "21-jusuf-baseline",
       "title": "Compare bead sizes with a published loop-extrusion baseline",
-      "normal_duration_seconds": 59.86666666666667,
+      "normal_duration_seconds": 65.9,
       "primary_capture": "21-jusuf-preset.png",
-      "narration": "This chapter uses one-kilobase beads. The preset Jusuf twenty twenty-six polymer transcribes one two-megabase unit of a published loop-extrusion model: its bond, bending and soft-core forces, fourteen CTCF sites, eleven sticky enhancer and promoter elements, and two-sided cohesin. Here it runs on the reference engine in reduced time. No fitted clock is attached. In Cohesin, each CTCF site shows its capture probability: the chance that an arriving cohesin leg is held until that cohesin unloads. A value of one is a perfect wall. Treat this preset as a baseline, not the full model. The source makes enhancer and promoter contacts with a generic attraction. Chromatin Studio adds explicit TFs, coactivators, recruitment and transcription, and those need their own evidence. The two-hundred base pair model stays the default until a three-dimensional comparison and a one-kilobase clock fit are finished.",
+      "narration": "This chapter uses one-kilobase beads. The preset Jusuf twenty twenty-six polymer transcribes one two-megabase unit of a published loop-extrusion model: its bond, bending and soft-core forces, fourteen CTCF sites, eleven sticky enhancer and promoter elements, and two-sided cohesin. Here it runs on the reference engine in reduced time. No fitted clock is attached. In Cohesin, each CTCF site shows its capture probability: the chance that an arriving cohesin leg is held until that cohesin unloads. A value of one is a perfect wall. Treat this preset as a baseline, not the full model. The source makes enhancer and promoter contacts with a generic attraction. Chromatin Studio adds explicit TFs, coactivators, recruitment and transcription, and those need their own evidence. The default model builds on this baseline at one kilobase per bead, with five nucleosome sites inside each bead. The two-hundred base pair models remain as the calibration reference for the rules inside a bead.",
       "captions": [
         {
           "start": 0.0,
-          "end": 19.955555555555556,
+          "end": 21.96666666666667,
           "text": "Jusuf 2026 polymer · 2 Mb at 1 kb: published forces, 14 CTCF sites, 11 sticky E/P elements, two-sided cohesin. Reduced time, no fitted clock."
         },
         {
-          "start": 19.955555555555556,
-          "end": 37.91555555555556,
+          "start": 21.96666666666667,
+          "end": 41.73666666666667,
           "text": "Each CTCF site has a capture probability: the chance an arriving cohesin leg is held until unloading. 1 is a perfect wall."
         },
         {
-          "start": 37.91555555555556,
-          "end": 59.86666666666667,
-          "text": "A baseline, not the full model: TFs, coactivators, recruitment and transcription go beyond it. 200 bp stays the default until the 3D comparison and 1 kb clock fit are in."
+          "start": 41.73666666666667,
+          "end": 65.9,
+          "text": "A baseline, not the full model: TFs, coactivators, recruitment and transcription go beyond it. The default 1 kb model adds 5 nucleosome sites per bead; 200 bp is the calibration reference."
         }
       ],
       "keyframes": [
         {
           "capture": "21-jusuf-preset.png",
-          "duration": 19.955555555555556,
+          "duration": 21.96666666666667,
           "actions": [
             "Select Jusuf 2026 polymer · 2 Mb at 1 kb in an isolated recording instance.",
             "Run on the Brownian reference engine, pause, and show the applied model (2,000 beads × 1 kb), the sticky E/P elements and the No accepted physical clock label."
@@ -1154,7 +1154,7 @@
         },
         {
           "capture": "21-jusuf-cohesin.png",
-          "duration": 17.96,
+          "duration": 19.77,
           "actions": [
             "Open Cohesin in the expanded builder.",
             "Show extruder count, step and unloading rates in reduced units, and the directional barriers with their capture probabilities."
@@ -1162,7 +1162,7 @@
         },
         {
           "capture": "21-jusuf-learn.png",
-          "duration": 21.95111111111111,
+          "duration": 24.163333333333334,
           "actions": [
             "Open Learn → Nuclear architecture.",
             "Expand Bead size and the 1 kb loop-extrusion baseline: what the preset takes from the source, what Chromatin Studio adds, and what is still being fitted."
@@ -1178,15 +1178,15 @@
       "source_duration_seconds": 60.0,
       "narration_audio": {
         "path": "narration-neural/21-jusuf-baseline.wav",
-        "sha256": "f976a27aed5947c96a1568117cd04aed6a07e60a46c052c06afbe5ce54b4fe75",
+        "sha256": "5b1e31c38d5939b46408d7b864fd69caefd4be60510198d689038ff231f54796",
         "voice": "af_heart",
         "engine": "Kokoro-82M v1.0 / ONNX Runtime CPU",
-        "duration_seconds": 58.601333333333336,
-        "words_per_minute": 149.73838810354323,
+        "duration_seconds": 64.63866666666667,
+        "words_per_minute": 150.61117578579743,
         "acceleration": 1,
         "time_stretch": false,
         "speech_truncated": false,
-        "reading_pause_seconds": 1.2653333333333308
+        "reading_pause_seconds": 1.26133333333334
       }
     },
     {
@@ -1505,11 +1505,11 @@
       "All screenshots come from the actual application or explicitly labeled learning illustrations.",
       "No fabricated trajectory samples, molecule identities, calibration evidence or cluster completion states.",
       "Synthetic calibration is visibly labeled and never applied as empirical evidence.",
-      "Every chapter uses 200 bp beads except 21-jusuf-baseline, which shows the 1 kb Jusuf 2026 baseline preset to compare with the 200 bp default; coarse 10 kb presets are mentioned, not shown.",
+      "Most chapters were recorded on 200 bp presets (the calibration reference); 21-jusuf-baseline shows the 1 kb Jusuf baseline. Chapters 01 and 21 name the default 1 kb model with 5 nucleosome sites per bead. Do not mention the 10 kb presets.",
       "Fixed nuclear fields, coarse IDRs, passive RNA points and partial GPU execution remain accurately described.",
       "Caption text and transcript match the final recording and current feature names.",
       "The 25.6 kb binding/remodeling example is explicitly distinguished from the 80 kb manuscript example. Event records retain their real identities and interval timing."
     ]
   },
-  "rendered_duration_seconds": 1065.6
+  "rendered_duration_seconds": 1069.4333333333334
 }
