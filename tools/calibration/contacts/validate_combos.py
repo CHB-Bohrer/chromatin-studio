@@ -17,6 +17,12 @@ Equilibration: for each depth the mean contact count of the two production
 halves is compared; if they differ by more than ``--equil-tol`` only the second
 half is used, and this is reported.
 
+Every score is also computed at the two wider contact cutoffs (42.6 and 64 nm)
+as a check that the rule does not depend on how a contact is defined; the
+refit uses the first (32 nm). For a reference at another nucleosome
+concentration the 1 kb confinement is scaled by the same factor
+(``reference mM / 0.34``).
+
     python validate_combos.py --ref <reference dir> --out <dir>
 """
 import argparse
@@ -27,7 +33,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fit_contacts import coarse_run, free_energies, pair_index  # noqa: E402
+from fit_contacts import COARSE_DENSITY, coarse_run, free_energies, pair_index  # noqa: E402
 from scan_contacts import chi2, table  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -59,6 +65,9 @@ def main():
     ref = np.load(os.path.join(a.ref, "reference.npz"))
     counts, eps_of = ref["bead_counts"], ref["eps"]
     kinds = np.array([k.replace("-continued", "") for k in ref["kinds"]])
+    meta = json.load(open(os.path.join(a.ref, "reference.json")))
+    density = COARSE_DENSITY * float(meta.get("mM", 0.34)) / 0.34
+    n_cut = ref["counts"].shape[1]
     C, S = ref["counts"][:, 0], ref["samples"]
     i, j = pair_index(counts.shape[1])
     levels = sorted(set(eps_of.tolist()))
@@ -76,16 +85,19 @@ def main():
             idx = np.flatnonzero((eps_of == e) & (kinds == kind))
             if len(idx):
                 targets[(e, kind)] = free_energies(P, counts, i, j, idx)[:2]
+                for c in range(1, n_cut):
+                    Pc = ref["counts"][use_halves][:, c].sum(0) / S[use_halves].sum()
+                    targets[(e, kind, c)] = free_energies(Pc, counts, i, j, idx)[:2]
     blocks = np.flatnonzero(kinds == "blocks")[:a.fit_layouts]
     grid = [(e1, 1.0, x) for x in a.cross for e1 in a.eps1]
-    result = dict(equilibration=equil, levels=levels, layouts=layouts, grid=[], cases=[])
+    result = dict(mM=float(meta.get("mM", 0.34)), coarse_density=density, equilibration=equil, levels=levels, layouts=layouts, grid=[], cases=[])
     with GpuGuard.from_env(lock=os.environ.get("CHAIN_DEVICE", "cuda") != "cpu") as guard:
         Chain.guard = guard
         # ---- refit on the blocks layouts (one batch; the 1 kb chain does not depend on eps_nuc)
         order = np.tile(blocks, len(grid))
         groups = np.repeat(np.arange(len(grid)), len(blocks))
         P, _, _ = coarse_run(counts[order], [table(*g) for g in grid], groups, seed=21, steps=a.steps,
-                             warmup=a.warmup, sample_every=a.sample_every, label="refit")
+                             warmup=a.warmup, sample_every=a.sample_every, label="refit", density=density)
         best = {}
         for k, g in enumerate(grid):
             cg, cg_se, _ = free_energies(P[0], counts[order], i, j, np.flatnonzero(groups == k))
@@ -110,19 +122,25 @@ def main():
             parts.append(idx)
             groups += [k] * len(idx)
         order, groups = np.concatenate(parts), np.array(groups)
-        P, _, _ = coarse_run(counts[order], [table(p[0], 1.0, p[1]) for _, _, p in cases], groups, seed=31,
-                             steps=a.steps, warmup=a.warmup, sample_every=a.sample_every, label="validate")
+        Pall, _, _ = coarse_run(counts[order], [table(p[0], 1.0, p[1]) for _, _, p in cases], groups, seed=31,
+                             steps=a.steps, warmup=a.warmup, sample_every=a.sample_every, label="validate", density=density)
+        np.savez_compressed(os.path.join(a.out, "validate-maps.npz"), P=Pall[0].astype(np.float16), order=order,
+                            groups=groups, cases=np.array([f"{n}|{e}|{p[0]}|{p[1]}" for n, e, p in cases]))
         for k, (name, e, p) in enumerate(cases):
             entry = dict(name=name, eps_nuc=e, eps1=p[0], cross=p[1], results={})
             for kind in layouts:
                 if (e, kind) not in targets:
                     continue
                 sel = np.flatnonzero((groups == k) & (kinds[order] == kind))
-                cg, cg_se, _ = free_energies(P[0], counts[order], i, j, sel)
+                cg, cg_se, _ = free_energies(Pall[0], counts[order], i, j, sel)
                 c2, n, rms = chi2(cg, cg_se, *targets[(e, kind)])
                 entry["results"][kind] = dict(chi2=c2, n=n, rms=rms, dF=cg.tolist(), dF_se=cg_se.tolist(),
                                               dF_ref=targets[(e, kind)][0].tolist(),
                                               dF_ref_se=targets[(e, kind)][1].tolist())
+                for c in range(1, n_cut):
+                    cgc, cgc_se, _ = free_energies(Pall[c], counts[order], i, j, sel)
+                    c2c, nc, rmsc = chi2(cgc, cgc_se, *targets[(e, kind, c)])
+                    entry["results"][kind][f"cutoff{c}"] = dict(chi2=c2c, n=nc, rms=rmsc)
                 print(f"{name} (eps1 {p[0]:.2f}, repulsion {p[1]:.2f}) eps_nuc {e} {kind}: rms {rms:.3f}, "
                       f"chi2/n {c2 / max(n, 1):.2f}", flush=True)
             result["cases"].append(entry)

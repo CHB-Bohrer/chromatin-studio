@@ -90,7 +90,7 @@ def free_energies(P, counts, i, j, replicas):
     return full, se, n
 
 
-def coarse_run(bead_counts, tables, groups, seed, steps, warmup, sample_every, x0=None, label="cg"):
+def coarse_run(bead_counts, tables, groups, seed, steps, warmup, sample_every, x0=None, label="cg", density=None):
     """Run the 1 kb chain; replica r uses tables[groups[r]]. Returns contact probabilities."""
     G = len(tables)
     big = np.zeros((G * (K + 1), G * (K + 1)))
@@ -98,7 +98,7 @@ def coarse_run(bead_counts, tables, groups, seed, steps, warmup, sample_every, x
         big[g * (K + 1):(g + 1) * (K + 1), g * (K + 1):(g + 1) * (K + 1)] = t
     classes = bead_counts + (K + 1) * np.asarray(groups)[:, None]
     M = bead_counts.shape[1]
-    radius = (3 * M / (4 * math.pi * COARSE_DENSITY)) ** (1 / 3)
+    radius = (3 * M / (4 * math.pi * (density or COARSE_DENSITY))) ** (1 / 3)
     chain = Chain(classes, big, COARSE, radius, dt=0.008, seed=seed, device=os.environ.get("CHAIN_DEVICE", "cuda"))
     if x0 is not None:
         import torch
