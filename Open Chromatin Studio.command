@@ -4,8 +4,8 @@ studio_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 cd "$studio_dir"
 if [ -x "$studio_dir/.venv/bin/python" ]; then
     studio_python="$studio_dir/.venv/bin/python"
-elif [ -x "$studio_dir/../../work/sim-env/bin/python" ]; then
-    studio_python="$studio_dir/../../work/sim-env/bin/python"
+elif tutorial_env=$(python3 tools/paths.py --get tutorial_env 2>/dev/null) && [ -x "$tutorial_env/sim-env/bin/python" ]; then
+    studio_python="$tutorial_env/sim-env/bin/python"   # folder set in local_paths.yaml
 else
     studio_python=python3
 fi

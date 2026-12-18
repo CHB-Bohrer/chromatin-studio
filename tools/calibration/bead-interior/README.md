@@ -3,7 +3,7 @@
 How should a 1 kb bead's rates depend on the states of the five nucleosome sites inside it?
 These scripts measure bead-level rates in a nucleosome-resolution reference (one bead per
 nucleosome) and compare four ways of setting them. Run data stays outside the repository
-(`LOCAL_DATA.md`: `chromatin-runs/bead-interior/`). First run: 2026-12-06.
+(`<runs_dir>/bead-interior/`, see `local_paths.yaml`). First run: 2026-12-06.
 
 | Script | What it does |
 | --- | --- |

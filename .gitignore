@@ -31,3 +31,6 @@ desktop.ini
 
 # Software paper build intermediates
 docs/paper/build/
+
+# Machine-specific folder locations (template: local_paths.example.yaml)
+local_paths.yaml

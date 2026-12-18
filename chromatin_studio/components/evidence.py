@@ -27,8 +27,11 @@ _SUMMARY_KEYS = ("study", "title", "components", "question", "scale", "analyzed_
 
 
 def configured_root(value=None):
-    """The evidence folder from an explicit value or the environment, or None."""
+    """The evidence folder from an explicit value, the environment or local_paths.yaml, or None."""
     value = value or os.environ.get("CHROMATIN_STUDIO_EVIDENCE")
+    if not value:
+        from ..local_paths import get
+        value = get("evidence_dir")
     return Path(value).expanduser().resolve() if value else None
 
 

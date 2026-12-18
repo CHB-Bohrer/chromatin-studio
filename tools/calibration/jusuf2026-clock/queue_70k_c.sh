@@ -2,9 +2,12 @@
 # 70k source geometry, option (b) continued: both dt 0.004 trajectories were killed at 2026-12-01 23:36 local
 # (the Claude desktop app updated and its child processes ended) after ~108k of 250k production units.
 # Continue each from its last whole frame; launched from Windows Task Scheduler so an app restart cannot end it.
-D=/c/Users/cbohr/Dropbox/chromatin-studio-data/chromatin-runs/1kb-clock
-OUT=$D/70k; LOC=/c/Users/cbohr/chromatin-local/70k
-export PATH="/c/Users/cbohr/miniforge3/envs/chromatin:/c/Users/cbohr/miniforge3/envs/chromatin/Library/bin:/c/Users/cbohr/miniforge3/envs/chromatin/Scripts:$PATH"
+# Folders come from local_paths.yaml at the repository root (python tools/paths.py --check).
+eval "$(python "$(dirname "$0")/../../paths.py" --sh)" || exit 1
+D=${CLOCK_DATA:?set clock_data in local_paths.yaml}
+OUT=$D/70k; LOC=${CLOCK_LOCAL:?set local_scratch in local_paths.yaml}/70k
+CENV=$(cygpath -u "${CONDA_ENV:?set conda_env in local_paths.yaml}")
+export PATH="$CENV:$CENV/Library/bin:$CENV/Scripts:$PATH"
 w(){ cygpath -w "$1"; }
 SRC=$(w $D/src-228a5ba); MODEL=$(w $D/model-70k-bare.json); RUN=$(w $D/tools/run_70k.py)
 log(){ echo "$(date -u +%FT%TZ) $*" >> $OUT/queue.log; }

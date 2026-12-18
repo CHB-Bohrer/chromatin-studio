@@ -1,6 +1,6 @@
 # Jusuf 2026 1 kb clock scripts (owner's PC runs)
 
-Runner and analysis scripts for fitting this engine's clock for the Jusuf et al. (2026) 1 kb mechanics to the Fbn2 RAD21-2h pair MSD (`references/hansen/curves`). They are kept here for review and reproducibility. They run against a **frozen copy** of `chromatin_studio` (passed as the first argument or `--src`), never the live checkout. Run data stays outside the repository (see the machine's `LOCAL_DATA.md`). The queue scripts read `CLOCK_DATA` (run-data folder) and `CLOCK_LOCAL` (local scratch) and expect the conda env on PATH.
+Runner and analysis scripts for fitting this engine's clock for the Jusuf et al. (2026) 1 kb mechanics to the Fbn2 RAD21-2h pair MSD (`references/hansen/curves`). They are kept here for review and reproducibility. They run against a **frozen copy** of `chromatin_studio` (passed as the first argument or `--src`), never the live checkout. Run data stays outside the repository, in the folders set in `local_paths.yaml`. The queue scripts take `CLOCK_DATA` (run-data folder, key `clock_data`), `CLOCK_LOCAL` (local scratch, key `local_scratch`) and the conda env (key `conda_env`) from that file through `python tools/paths.py --sh`.
 
 One-unit preset (2,000 beads, sphere radius 11.675), result in `references/hansen/clock-1kb-jusuf2026/`:
 - `make_model.py`: bare `jusuf2026_config(cohesin=False, ep_attraction=False)`, marks removed.

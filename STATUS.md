@@ -1,7 +1,7 @@
 # Status
 
 **Project:** Chromatin Studio. A local visual builder and simulator for chromatin, reacting proteins, histone marks, cohesin and transcription.
-**Updated:** 2026-12-06 (application 0.10.0)
+**Updated:** 2026-12-18 (application 0.10.0)
 
 This is the short front page. The detailed record is [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md); read it before substantive work.
 
@@ -13,6 +13,7 @@ This is the short front page. The detailed record is [docs/PROJECT_STATUS.md](do
 - Software paper in `docs/paper/` (rewritten for 1 kb, prior work in Section 1.5, calibration route in Section 11), Evidence view, narrated tutorial (21 chapters, still at 200 bp).
 
 ## Last session
+- 2026-12-18: all machine paths moved into `local_paths.yaml` + `tools/paths.py --check`, ahead of the Dropbox reorganization (no data moved).
 - 2026-12-06: bead-interior calibration (four methods, 243 site patterns, Kilic 2015 arrays, spreading); 70k clock run resumed after a GPU crash, partial result in Section 11.
 - 2026-12-05: bead interior (`nucleosomes_per_bead`), summed and fraction-weighted mark attraction, optional facilitated dissociation, `coarse_1kb` default preset, presets grouped main/reference; paper updated from the owner's margin notes; 296 tests pass, all earlier presets replay exactly.
 - 2026-12-01: review of the 1 kb clock fit and the 3D comparison; study scale `matched_volume`.
@@ -29,6 +30,9 @@ This is the short front page. The detailed record is [docs/PROJECT_STATUS.md](do
 
 ## Waiting on the owner
 - Which Sox2 data sets to use (tracking, nucleosome binding).
+
+## Paths
+Paths come from `local_paths.yaml` (gitignored; template `local_paths.example.yaml`); to relocate Dropbox folders, edit that file and run `python tools/paths.py --check`.
 
 ## Where to look
 - [AGENTS.md](AGENTS.md): rules and scientific distinctions. [CONTRACT.md](CONTRACT.md): configuration, API and reaction semantics.

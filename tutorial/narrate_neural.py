@@ -13,6 +13,7 @@ import json
 import math
 from pathlib import Path
 import re
+import sys
 import time
 import urllib.request
 
@@ -137,9 +138,17 @@ def narrate(engine, source, voice, target_wpm, initial_speed=.90):
             "time_stretch": False, "speech_truncated": False}
     return audio, sample_rate, info
 
+def default_model_dir():
+    """<tutorial_env>/voice-models from local_paths.yaml, else work/voice-models (the old default)."""
+    sys.path.insert(0, str(HERE.parent))
+    from chromatin_studio.local_paths import get
+    env = get("tutorial_env")
+    return env / "voice-models" if env else Path("work/voice-models")
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model-dir", type=Path, default=Path("work/voice-models"))
+    parser.add_argument("--model-dir", type=Path, default=default_model_dir(),
+                        help="Voice model folder; default <tutorial_env>/voice-models from local_paths.yaml.")
     parser.add_argument("--download", action="store_true")
     parser.add_argument("--storyboard", type=Path, default=HERE / "storyboard.json")
     parser.add_argument("--output-dir", type=Path, default=HERE / "narration-neural")
