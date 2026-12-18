@@ -1,7 +1,9 @@
 #!/bin/bash
 # 1 kb clock queue: pilot (segment 0, in Dropbox) -> production ext1 -> dense ext2 + dt check (local, copied in after)
-D=${CLOCK_DATA:?set CLOCK_DATA to the run-data folder (see LOCAL_DATA.md)}
-LOC=${CLOCK_LOCAL:?set CLOCK_LOCAL to a local, non-synced scratch folder}
+# Folders come from local_paths.yaml at the repository root unless CLOCK_DATA/CLOCK_LOCAL are already set.
+[ -n "$CLOCK_DATA" ] && [ -n "$CLOCK_LOCAL" ] || eval "$(python "$(dirname "$0")/../../paths.py" --sh)" || exit 1
+D=${CLOCK_DATA:?set clock_data in local_paths.yaml}
+LOC=${CLOCK_LOCAL:?set local_scratch in local_paths.yaml}
 # expects the chromatin conda env (and its Library/bin) on PATH
 SRC=$(cygpath -w $D/src-228a5ba); MODEL=$(cygpath -w $D/model-1kb-bare.json); RUN=$(cygpath -w $D/tools/run_1kb.py)
 log(){ echo "$(date -u +%FT%TZ) $*" >> $D/logs/queue.log; }

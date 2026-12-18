@@ -21,7 +21,7 @@ The production presets remain in **reduced units**. No accepted empirical length
 ## Bead-interior tables for every factor, held-out tests, method in the paper (2026-12-06, evening)
 
 - `bead_rate_table` keyed by count classes of site kinds (vacant, unmodified, marks); `coarse_1kb` carries tables for the HP1-like reader, the Sox2-like TF and p300, literature affinities (Kilic 2015, Chen 2014, Li 2019, Soufi 2012, Ferrie 2023; assumed magnitudes marked in `species.py`), and an optional region `tf_release_multiplier` for specific sites.
-- Reference runs per factor at h = 0.2, 0.8, 3.2 (`run_classes.py`, data `chromatin-runs/bead-interior/runs-2026-12-06b/`). Held-out (fit on half the arrangements, predict the other half): residence log RMSE 0.048/0.063/0.026 vs noise 0.077/0.066/0.033 (rule 0.35/0.39/0.16); arrival 0.14/0.12/0.04 vs noise 0.08/0.08/0.05. Two independent HP1 runs agree to 0.050. Factors depend on h (within 20% of 1 at 0.2, up to 3.5 at 3.2).
+- Reference runs per factor at h = 0.2, 0.8, 3.2 (`run_classes.py`, data `<runs_dir>/bead-interior/runs-2026-12-06b/`). Held-out (fit on half the arrangements, predict the other half): residence log RMSE 0.048/0.063/0.026 vs noise 0.077/0.066/0.033 (rule 0.35/0.39/0.16); arrival 0.14/0.12/0.04 vs noise 0.08/0.08/0.05. Two independent HP1 runs agree to 0.050. Factors depend on h (within 20% of 1 at 0.2, up to 3.5 at 3.2).
 - Paper Section 11.6.1 rewritten as a step-by-step method with five new figures (`paper_figures.py`); PDF rebuilt.
 
 ## Bead-interior calibration and the 70k clock resume (2026-12-06)
@@ -30,7 +30,7 @@ The production presets remain in **reduced units**. No accepted empirical length
 - Residence log-RMSE against the reference: lookup 0.050, lumping 0.051, surrogate 0.067 (cross-validated), mean-field 0.151. Count of marked sites dominates; arrangement moves residence about 6%. Mean-field misses unmodified arrival by about 2x.
 - Spreading: within-bead contact probability is 0.99 for neighbours and falls to about 0.1 at 9 nucleosomes; the engine's flat 1/K weight spreads domains about 1.7x too slowly.
 - In the engine: optional protein `bead_rate_table` (count-class capture and release factors, 1 at a fully marked bead) and mark `interior_spread_factor`; `coarse_1kb` uses the HP1 table and 1.72 for H3K9me3. Absent = unchanged; 6 new tests.
-- Run data: `chromatin-runs/bead-interior/` (see `LOCAL_DATA.md`). Paper Section 11 has three new figures. The PDF was not rebuilt.
+- Run data: `<runs_dir>/bead-interior/` (folder set in `local_paths.yaml`). Paper Section 11 has three new figures. The PDF was not rebuilt.
 - 70k clock run: died twice (app update 2026-12-01, CUDA illegal address 2026-12-06 when another process shared the GPU). `run_70k.py --mode prodcont` resumes from the last frame; `analyze_70k.py --allow-partial` reads chained segments. Partial result: 20.97 nm per bead, 0.00376 s per unit, holdout fails.
 
 ## 1 kb focus: nucleosome sites inside 1 kb beads (2026-12-05)
@@ -69,7 +69,7 @@ The production presets remain in **reduced units**. No accepted empirical length
 
 **Why.** The owner asked for this engine's physical clock for `jusuf2026_1kb`, fitted the way Jusuf et al. (2026) calibrated their model. The 21 nm monomer size was to be a prediction check.
 
-**What ran (owner's PC, RTX 3090; frozen source `228a5ba`; run data in `chromatin-studio-data\chromatin-runs\1kb-clock`, not in the repository).** Bare polymer (no extrusion, E-P or marks) on the native OpenMM CUDA engine. 4 replicas × 85 million steps (340,000 reduced units, dt 0.004, ~16,000 steps/s for the GPU in total). Dense 15 ms-frame segments, and a dt 0.002 continuation for a timestep check. Fit with `calibration.fit_time_mapping` to `fbn2-rad21-2h-fit-corrected`, 20–1,200 s, as for the 10 kb baseline. Details and tables in [JUSUF2026.md](JUSUF2026.md); compact report in `references/hansen/clock-1kb-jusuf2026/`.
+**What ran (owner's PC, RTX 3090; frozen source `228a5ba`; run data in `<runs_dir>/1kb-clock` (key `clock_data` of `local_paths.yaml`), not in the repository).** Bare polymer (no extrusion, E-P or marks) on the native OpenMM CUDA engine. 4 replicas × 85 million steps (340,000 reduced units, dt 0.004, ~16,000 steps/s for the GPU in total). Dense 15 ms-frame segments, and a dt 0.002 continuation for a timestep check. Fit with `calibration.fit_time_mapping` to `fbn2-rad21-2h-fit-corrected`, 20–1,200 s, as for the 10 kb baseline. Details and tables in [JUSUF2026.md](JUSUF2026.md); compact report in `references/hansen/clock-1kb-jusuf2026/`.
 
 **Result.**
 

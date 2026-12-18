@@ -1,7 +1,9 @@
 #!/bin/bash
 # 70k source-geometry clock: waits for the 1 kb queue to end, then dt check -> trajectories A (seed 1) and B (seed 2).
-D=${CLOCK_DATA:?set CLOCK_DATA to the run-data folder (see LOCAL_DATA.md)}
-OUT=$D/70k; LOC=${CLOCK_LOCAL:?set CLOCK_LOCAL to a local, non-synced scratch folder}/70k; mkdir -p $OUT $LOC
+# Folders come from local_paths.yaml at the repository root unless CLOCK_DATA/CLOCK_LOCAL are already set.
+[ -n "$CLOCK_DATA" ] && [ -n "$CLOCK_LOCAL" ] || eval "$(python "$(dirname "$0")/../../paths.py" --sh)" || exit 1
+D=${CLOCK_DATA:?set clock_data in local_paths.yaml}
+OUT=$D/70k; LOC=${CLOCK_LOCAL:?set local_scratch in local_paths.yaml}/70k; mkdir -p $OUT $LOC
 # expects the chromatin conda env (and its Library/bin) on PATH
 w(){ cygpath -w "$1"; }
 SRC=$(w $D/src-228a5ba); MODEL=$(w $D/model-70k-bare.json); RUN=$(w $D/tools/run_70k.py)

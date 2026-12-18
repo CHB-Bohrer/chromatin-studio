@@ -17,13 +17,13 @@ Storyboard times are reference timings. The renderer scales each scene's visual 
 
 ## Generate narration
 
-Keep narration dependencies in a separate Python 3.12 environment. Install **requirements-narration.txt** there. On this workspace, that environment is `../../work/voice-env` relative to the project directory; existing model assets are in `../../work/voice-models`.
+Keep narration dependencies in a separate Python 3.12 environment. Install **requirements-narration.txt** there. The environments live outside the repository in the folder set as `tutorial_env` in `local_paths.yaml` (`python tools/paths.py --get tutorial_env`): `voice-env`, `voice-models`, `sim-env`. `narrate_neural.py` uses `<tutorial_env>/voice-models` as its default `--model-dir`.
 
-From the project directory:
+From the project directory (Git Bash; on Windows the interpreter is `voice-env/Scripts/python.exe` or `voice-env/python.exe`):
 
 ```sh
-../../work/voice-env/bin/python tutorial/narrate_neural.py \
-  --model-dir ../../work/voice-models \
+TUTORIAL_ENV=$(python tools/paths.py --get tutorial_env)
+"$TUTORIAL_ENV/voice-env/bin/python" tutorial/narrate_neural.py \
   --output-dir tutorial/narration-neural
 ```
 
@@ -33,7 +33,7 @@ Optional settings include `--voice af_bella`, `--target-wpm 145`, and `--threads
 
 ## Render
 
-Use a Python environment with **Pillow** and **imageio-ffmpeg**, such as this workspace's `../../work/sim-env/bin/python`.
+Use a Python environment with **Pillow** and **imageio-ffmpeg**, such as `sim-env` in the `tutorial_env` folder of `local_paths.yaml`.
 On Windows, set `PYTHONUTF8=1` for both narration and rendering; the renderer falls back to `C:WindowsFontsrial.ttf`. After rendering, make sure `render-manifest.json` and `render-timeline.json` hold repo-relative `narration-neural/...` paths, not absolute local ones.
 
 ```sh

@@ -25,7 +25,7 @@ Sources: README.md "Using the workbench", docs/COMPONENT_STUDIES.md "Figures and
 
 ## The Evidence tab
 
-Component studies (Section 10) save a `report.json` with every check and the data for its figures. Start the server with `--evidence <folder>` and the Evidence tab draws all of them: overview tiles, charts with hover values and a table view, and every check with its acceptance window, grouped by evidence level and tagged as input-matched, tuned or prediction. The tab only reads files; it never runs anything.
+Component studies (Section 10) save a `report.json` with every check and the data for its figures. Start the server with `--evidence <folder>` (or set `evidence_dir` in the machine's `local_paths.yaml`) and the Evidence tab draws all of them: overview tiles, charts with hover values and a table view, and every check with its acceptance window, grouped by evidence level and tagged as input-matched, tuned or prediction. The tab only reads files; it never runs anything.
 
 ![**The Evidence tab**, showing the Donovan et al. nucleosome study: measured and simulated association and dissociation ratios (left), the affinity ratio test (right), and residence-time curves (bottom).](figures/screen-evidence.png){#fig:evidence width=100%}
 

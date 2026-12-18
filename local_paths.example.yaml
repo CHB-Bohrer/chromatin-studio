@@ -1,0 +1,39 @@
+# Chromatin Studio: where this machine keeps everything that is not code.
+#
+# Copy this file to local_paths.yaml (gitignored) and adjust it for the machine.
+# Code reads it through chromatin_studio/local_paths.py; check it with
+#     python tools/paths.py --check
+# Flat "key: value" lines. ${key} refers to another key. Windows paths need no quotes;
+# quote a value only if it contains " #".
+#
+# Values below are the TARGET layout (Dropbox reorganized December 2026):
+#   C:\Users\cbohr\Projects\chromatin-studio            code (this git repository)
+#   C:\Users\cbohr\Dropbox\Projects\chromatin-studio\   data\  results_raw\  documents\
+#   C:\Users\cbohr\Dropbox\1 OSU Lab\Lab_Notebook\projects\<notebook project>\
+
+dropbox_root: C:\Users\cbohr\Dropbox
+
+# This project's Dropbox folder. Moving the project = changing this one line.
+project_dropbox: ${dropbox_root}\Projects\chromatin-studio
+
+# The three project folders follow project_dropbox. These are also the defaults
+# when the lines are left out; set one explicitly only if it lives elsewhere.
+data_dir: ${project_dropbox}\data                 # inputs, large external datasets
+results_dir: ${project_dropbox}\results_raw       # run outputs, scans, caches
+documents_dir: ${project_dropbox}\documents       # paper, design doc PDF, tutorials, notes
+
+# Lab notebook (stays where it is; the notebook project is named simulate-nuclear-biology).
+lab_notebook_dir: ${dropbox_root}\1 OSU Lab\Lab_Notebook\projects\simulate-nuclear-biology
+
+# Run data inside results_dir (defaults shown).
+runs_dir: ${results_dir}\chromatin-runs            # calibration and component-study runs
+clock_data: ${runs_dir}\1kb-clock                  # CLOCK_DATA of tools/calibration/jusuf2026-clock/queue_*.sh
+
+# Optional: folder of component-study reports for the Evidence view
+# (used when neither --evidence nor CHROMATIN_STUDIO_EVIDENCE is given).
+# evidence_dir: ${runs_dir}\component-studies
+
+# Local, NOT synced (never put these in Dropbox).
+local_scratch: C:\Users\cbohr\chromatin-local                 # long GPU runs write here, then copy into runs_dir
+tutorial_env: C:\Users\cbohr\chromatin-tutorial-env           # sim-env, voice-env, voice-models, render work
+conda_env: C:\Users\cbohr\miniforge3\envs\chromatin           # put on PATH (with Library\bin) by the GPU run scripts
