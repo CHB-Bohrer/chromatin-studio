@@ -6,6 +6,14 @@ The application is a functioning local research prototype with a visual model bu
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
 
+## Tutorial chapter 21 checked at 1× (2026-12-22)
+
+- Checked from the committed video (`tutorial/chromatin-studio-tutorial.mp4`, frames at 790, 811 and 835 s) and its timed notes; nothing was re-rendered and no code changed.
+- The on-screen notes are readable: 141, 122 and 188 characters shown for 22.0, 19.8 and 24.2 s (6.4, 6.2 and 7.8 characters per second; the median over all 67 notes is 6.9), in large type under the capture.
+- The captures are the weak part. The interface occupies about 70% of the frame width, so its text is about 9 px tall at 1080p. The Learn-view capture in this chapter still reads "the 200 bp model stays the default", directly above a note that says the default is 1 kb.
+- Next: retake the captures on the 1 kb default with a narrower window or browser zoom, starting with this Learn view (listed in `STATUS.md`).
+- Also noted: branch `calib/more-combinations` is 6 commits ahead of `main` (2026-12-10 to 2026-12-18) and its contact, segment and reservoir calibration work has no entry in this file.
+
 ## Tutorial describes the 1 kb default (2026-12-10)
 
 - The owner saw the website tutorial still say the 20 Mb presets use 10 kb beads and that 200 bp is the default. Chapters 01 and 21 (narration, captions, transcript) now name the default 1 kb model with five nucleosome sites per bead, say most chapters were recorded at 200 bp, and call 200 bp the calibration reference. The tutorial no longer mentions 10 kb.
