@@ -1,7 +1,7 @@
 # Status
 
 **Project:** Chromatin Studio. A local visual builder and simulator for chromatin, reacting proteins, histone marks, cohesin and transcription.
-**Updated:** 2026-12-22 (application 0.10.0)
+**Updated:** 2026-12-24 (application 0.10.0)
 
 This is the short front page. The detailed record is [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md); read it before substantive work.
 
@@ -14,8 +14,7 @@ This is the short front page. The detailed record is [docs/PROJECT_STATUS.md](do
 
 ## Last session
 - 2026-12-22 (auto; cloud session, no code changed): tutorial chapter 21 watched frame by frame at 1×. Its three on-screen notes are large and stay up 20–24 s each (6–8 characters per second): readable. Two faults are in the capture, not the notes: interface text is about 9 px tall at 1080p, and the Learn-view capture still reads "the 200 bp model stays the default" under a note that says the default is 1 kb.
-- 2026-12-18: all machine paths moved into `local_paths.yaml` + `tools/paths.py --check`, ahead of the Dropbox reorganization (no data moved).
-- 2026-12-05: bead interior (`nucleosomes_per_bead`), summed and fraction-weighted mark attraction, optional facilitated dissociation, `coarse_1kb` default preset, presets grouped main/reference; paper updated from the owner's margin notes; 296 tests pass, all earlier presets replay exactly.
+- 2026-12-18: all machine paths moved into `local_paths.yaml` + `tools/paths.py --check`, ahead of the Dropbox reorganization (no data moved). 2026-12-05: bead interior (`nucleosomes_per_bead`), summed and fraction-weighted mark attraction, optional facilitated dissociation, `coarse_1kb` default preset, presets grouped main/reference; paper updated from the owner's margin notes; 296 tests pass, all earlier presets replay exactly.
 
 ## Next
 - [ask] Move coarse_1kb proteins to real units (residences from the literature, on-rates to bound fractions); physical diffusion needs ~5x smaller dt.
@@ -28,6 +27,7 @@ This is the short front page. The detailed record is [docs/PROJECT_STATUS.md](do
 
 ## Waiting on the owner
 - Which Sox2 data sets to use (tracking, nucleosome binding).
+- The PC has two GPUs since 2026-12-24 and the owner wants them used ("get the GPUs in use"): which long run goes first (cohesin sweep, HP1α at 1 kb, the Sox2 calibration)? Until that is answered, note both cards from `nvidia-smi` in docs/DEVELOPMENT.md and run only the `[auto]` steps above. `<Dropbox>\Projects\chromatin-studio` (`data_dir`, `documents_dir`) did not exist on 2026-12-24; the required locations do.
 - Branch `calib/more-combinations` is 6 commits ahead of `main` (2026-12-10 to 12-18: contact validation, segment free energies, reservoir factorial, pool parity figure) and is not described here or in PROJECT_STATUS.md: merge it, or say what it still needs.
 
 ## Paths

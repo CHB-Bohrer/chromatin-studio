@@ -6,6 +6,12 @@ The application is a functioning local research prototype with a visual model bu
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
 
+## Two GPUs reported; locations checked (2026-12-24)
+
+- The owner said the PC now has two GPUs and asked for them to be used. This was a cloud session with read access to `Projects` only and no way to run a command on the PC: nothing was run and the cards were not inspected. No GPU result exists from this date.
+- Locations in the PC's `local_paths.yaml`, checked by folder listing (not by `tools/paths.py --check`): `results_dir`, `runs_dir`, `clock_data`, `lab_notebook_dir`, `local_scratch`, `tutorial_env` and `conda_env` exist; `runs_dir` holds `bead-interior` and `1kb-clock`. `project_dropbox` (`Projects\chromatin-studio` under Dropbox) does not exist, so `data_dir` and `documents_dir` do not either; none of the three is a required location.
+- Which long run should use the cards first is the owner's choice (listed in `STATUS.md`). CUDA support is still not evidence of full-model GPU acceleration: the host CPU evaluates forces and reactions.
+
 ## Tutorial chapter 21 checked at 1× (2026-12-22)
 
 - Checked from the committed video (`tutorial/chromatin-studio-tutorial.mp4`, frames at 790, 811 and 835 s) and its timed notes; nothing was re-rendered and no code changed.
