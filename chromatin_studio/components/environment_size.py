@@ -38,8 +38,9 @@ import numpy as np
 from ..schema import jusuf2026_config
 from .core import ANALYTICAL, NUMERICAL, check, error_bar, figure, mean_sem, protein, series, source, validated
 from .. import sampling
-from .run_sizing import (VectorTracker, backend, make_engine, precision_ratio, provenance, relaxation_table,
-                         replica_mean_sem, rouse_time, set_positions, source_hash, start_kind, tau_at, worst, z_between)
+from .run_sizing import (RunStore, VectorTracker, advance, backend, make_engine, precision_ratio, provenance,
+                         relaxation_table, replica_mean_sem, rouse_time, set_positions, source_hash, start_kind, tau_at,
+                         worst, z_between)
 
 REPO = Path(__file__).resolve().parents[2]
 REFERENCE = REPO / "references" / "large-chain" / "chain-70k-statistics.json"
@@ -84,7 +85,7 @@ STUDY = {
                      "density": 0.3, "equilibrate_beads": 64, "tau_law": [14.0, 2.0], "full_sizes": [250, 500], "burn_in_tau": 5.0,
                      "production_tau": 10.0, "samples": 2000, "blocks": 4, "edge": 25, "contact_radius": 1.5,
                      "wall_shell": 1.5, "drop": 0.1, "starts": ["walk", "compact"], "engine": "compiled",
-                     "scale_name": "research", "replicas": 8, "seed": 2026},
+                     "checkpoint_dir": None, "checkpoint_minutes": 20.0, "scale_name": "research", "replicas": 8, "seed": 2026},
     },
 }
 
@@ -147,19 +148,26 @@ def _usable(params, beads):
 
 
 def simulate(params, case, seed, save_partial):
-    sim = make_engine(model(case, params, seed), params)
+    store = RunStore(params, "environment_size", case, seed)
+    saved = store.load()
+    start = start_kind(params, seed)
+    if saved is None:
+        sim, state = make_engine(model(case, params, seed), params), {"phase": "burn_in", "done": 0}
+        if start == "compact":
+            # A second kind of start: the same walk compressed toward the centre. The bounded soft core
+            # and the bonds push it back out; agreement with the plain start is an equilibration test.
+            set_positions(sim, 0.6 * np.asarray(sim.positions, dtype=float))
+        elif start != "walk":
+            raise ValueError(f"Unknown start '{start}'. Use 'walk' or 'compact'.")
+    else:
+        sim, state = saved
     n, edge = sim.n_chromatin, int(params["edge"])
     separations = _usable(params, n)
-    start = start_kind(params, seed)
-    if start == "compact":
-        # A second kind of start: the same walk compressed toward the centre. The bounded soft core
-        # and the bonds push it back out; agreement with the plain start is an equilibration test.
-        set_positions(sim, 0.6 * np.asarray(sim.positions, dtype=float))
-    elif start != "walk":
-        raise ValueError(f"Unknown start '{start}'. Use 'walk' or 'compact'.")
     plan = run_plan(params, case, float(sim.dt))
-    sim.step(plan["burn_in_steps"])
-    burn_in_time = float(sim.time)
+    if state["phase"] == "burn_in":
+        advance(sim, plan["burn_in_steps"], store, plan["sample_every"], state["done"], {"phase": "burn_in"})
+        state = {"phase": "sampling", "index": 0, "burn_in_time": float(sim.time)}
+    burn_in_time = state["burn_in_time"]
     samples = plan["steps"] // plan["sample_every"]
     blocks = max(1, int(params["blocks"]))
     per_block = max(1, samples // blocks)
@@ -172,7 +180,12 @@ def simulate(params, case, seed, save_partial):
     interval = plan["sample_every"] * float(sim.dt)
     tracker = VectorTracker(n, edge, total, interval)
     tracked_r2 = {s: [] for s in tracker.separations if s in separations}
-    for index in range(total):
+    if state["index"]:
+        r2, contact, counts = (np.array(state[key], dtype=float) for key in ("r2", "contact", "counts"))
+        wall, radial, rg = state["wall"], state["radial"], state["rg"]
+        tracker.restore(state["vectors"])
+        tracked_r2 = {s: state["tracked_r2"][str(s)] for s in tracked_r2}
+    for index in range(state["index"], total):
         sim.step(plan["sample_every"])
         x = sim.positions[:n]
         block = index // per_block
@@ -191,17 +204,25 @@ def simulate(params, case, seed, save_partial):
         tracker.record(index, x)
         if (index + 1) % per_block == 0:
             save_partial({"blocks_done": block + 1, "blocks": blocks})
-    return {"separations": separations, "r2_blocks": (r2 / counts[:, None]).tolist(),
-            "contact_blocks": (contact / counts[:, None]).tolist(), "radius": float(sim.radius),
-            "beads": n, "crowders": int(case["crowders"]), "near_wall_fraction": float(np.mean(wall)),
-            "mean_radial_position": float(np.mean(radial)), "radius_of_gyration": float(np.mean(rg)),
-            "substeps": int(sim.last_substeps), "final_time": float(sim.time),
-            # Added 2026-12-25 for the sampling diagnostics; production only.
-            "dt": float(sim.dt), "start": start, **backend(sim), "burn_in_time": burn_in_time,
-            "production_time": float(sim.time) - burn_in_time, "sample_interval": interval,
-            "sized_for_beads": plan["sized_for_beads"], "rouse_estimate": plan["rouse_estimate"],
-            **tracker.result(), "r2_series": {str(s): values for s, values in tracked_r2.items()},
-            "rg_series": [round(v, 4) for v in rg], "run_sizing_sha256": source_hash()}
+        if store.due():
+            store.save(sim, {"phase": "sampling", "index": index + 1, "burn_in_time": burn_in_time,
+                             "r2": r2.tolist(), "contact": contact.tolist(), "counts": counts.tolist(),
+                             "wall": wall, "radial": radial, "rg": rg, "vectors": tracker.state(),
+                             "tracked_r2": {str(s): values for s, values in tracked_r2.items()}})
+    result = {"separations": separations, "r2_blocks": (r2 / counts[:, None]).tolist(),
+              "contact_blocks": (contact / counts[:, None]).tolist(), "radius": float(sim.radius),
+              "beads": n, "crowders": int(case["crowders"]), "near_wall_fraction": float(np.mean(wall)),
+              "mean_radial_position": float(np.mean(radial)), "radius_of_gyration": float(np.mean(rg)),
+              "substeps": int(sim.last_substeps), "final_time": float(sim.time),
+              # Added 2026-12-25 for the sampling diagnostics; production only.
+              "dt": float(sim.dt), "start": start, **backend(sim), "burn_in_time": burn_in_time,
+              "production_time": float(sim.time) - burn_in_time, "sample_interval": interval,
+              "sized_for_beads": plan["sized_for_beads"], "rouse_estimate": plan["rouse_estimate"],
+              **tracker.result(), "r2_series": {str(s): values for s, values in tracked_r2.items()},
+              "rg_series": [round(v, 4) for v in rg], "run_sizing_sha256": source_hash(),
+              "resumed_from_checkpoint": store.resumed}
+    store.finish()
+    return result
 
 
 def load_reference():
