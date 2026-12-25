@@ -68,6 +68,7 @@ from scipy.spatial import cKDTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from chromatin_studio import sampling                                # noqa: E402
 from chromatin_studio.longrun import make_simulation, summary        # noqa: E402
 from chromatin_studio.schema import checked_config, preset_config    # noqa: E402
 
@@ -101,13 +102,31 @@ def _flat(line):
     return out
 
 
+STARTS = ("walk", "territory")
+
+
+def _second_start(config, seed):
+    """Chromatin positions laid out in three separate territories: the second kind of start for --grade."""
+    from chromatin_studio.components.strand_crossing import territory_start
+
+    beads = int(config["chromatin"]["beads"])
+    radius = float(config["simulation"]["confinement_radius"])
+    density = beads / (4.0 / 3.0 * math.pi * radius ** 3)
+    return territory_start(beads, 3, density, seed, bond=float(config["chromatin"].get("bond_length", 1.0)))
+
+
 def _replica(task):
-    config, engine, steps, burn, every, lag, device_index, precision, windows = task
+    config, engine, steps, burn, every, lag, device_index, precision, windows = task[:9]
+    start = task[9] if len(task) > 9 else None
     name, _, rest = engine.partition(":")
     interval, _, platform = rest.partition(":")
     started = time.time()
     simulation = make_simulation(checked_config(config), name, reaction_interval=int(interval) if interval else None,
                                  platform=platform or "CPU", device_index=device_index, precision=precision)
+    if start == "territory":
+        from chromatin_studio.components.run_sizing import set_chain
+
+        set_chain(simulation, _second_start(config, int(config.get("seed", 0))))
     sim = getattr(simulation, "reference", simulation)
     n = sim.n_chromatin
     lines = []
@@ -214,6 +233,10 @@ def _replica(task):
             for key in keys:
                 result[f"{key}@{index + 1}/{windows}"] = float(np.mean([lines[i].get(key, 0.0) for i in part]))
     result["_ms_per_step"] = 1e3 * (time.time() - started) / steps
+    if start is not None:           # --grade: the samples themselves, for stationarity and between-replica checks
+        result["_series"] = {key: [line.get(key, 0.0) for line in lines] for key in keys}
+        result["_start"] = start
+        result["_dt"] = float(sim.dt)
     result["_events_not_seen"] = float(dropped)
     backend = getattr(simulation, "backend_metadata", None)
     backend = {key: value for key, value in backend.items()
@@ -237,6 +260,8 @@ def compare(results, reference):
             if engine == reference or base is None or key.startswith("_"):
                 continue
             spread = math.hypot(row["sem"], base["sem"])
+            if not math.isfinite(spread):       # the quantity exists in fewer than two replicas of an engine
+                continue
             difference = row["mean"] - base["mean"]
             row["difference"] = difference
             row["z"] = 0.0 if difference == 0 else (difference / spread if spread > 0 else float("inf"))
@@ -245,6 +270,86 @@ def compare(results, reference):
             if base["mean"] != 0:
                 row["detectable_relative"] = 1.96 * spread / abs(base["mean"])
     return table
+
+
+def _git_clean():
+    import subprocess
+
+    root = Path(__file__).resolve().parents[2]
+    try:
+        return not subprocess.run(["git", "status", "--porcelain", "--", "chromatin_studio", "tools/fast_engine"], cwd=root,
+                                  capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def grade(table, series, starts, engines, *, headline, tau, tau_source, dt, steps, burn, every, allowed):
+    """The research-grade block (chromatin_studio.sampling) of each engine's comparison with the reference.
+
+    ``headline`` are the observables the comparison is about, named before the run. Time averages
+    among them are tested for drift, for the two kinds of start and for agreement between replicas;
+    every one of them must be resolved to half the allowed deviation. ``tau`` is the slowest
+    relaxation time of the processes compared; a longer correlation time measured in the headline
+    series replaces it.
+    """
+    reference = engines[0]
+    interval = every * dt
+    burn_in, production = burn * dt, (steps - (burn // every) * every) * dt
+    diagnostics = {}
+    for engine in engines:
+        diagnostics[engine] = {}
+        for key in headline:
+            values = np.array([replica[key] for replica in series[engine] if key in replica], dtype=float)
+            if values.ndim != 2 or values.shape[1] < 8 or not np.any(values.std(axis=1) > 0):
+                continue
+            row = sampling.series_diagnostics(values, interval)
+            kinds, means = np.array(starts[engine]), values.mean(axis=1)
+            groups = [means[kinds == kind] for kind in STARTS]
+            row["start_z"] = None
+            if all(len(group) >= 2 for group in groups):
+                a, b = (sampling.replica_stats(group) for group in groups)
+                row["start_z"] = sampling.compare(a["mean"], a["sem"], b["mean"], b["sem"])["z"]
+            diagnostics[engine][key] = row
+
+    def worst(values):
+        values = [abs(value) for value in values if value is not None and math.isfinite(value)]
+        return max(values) if values else None
+
+    blocks = {}
+    for engine in engines[1:]:
+        rows = table[engine]
+        present = [key for key in headline if key in rows and "z" in rows[key]]
+        both = [diagnostics[engine], diagnostics[reference]]
+        measured = worst(found[key]["tau_int"] for found in both for key in found)
+        slowest, source, resolved = float(tau), tau_source, None
+        if measured is not None and measured > slowest:
+            slowest, source = measured, "measured"
+            resolved = all(found[key]["tau_int_resolved"] for found in both for key in found)
+        ratios = [rows[key]["detectable"] / 1.96 / (allowed * abs(table[reference][key]["mean"]))
+                  for key in present if table[reference][key]["mean"] != 0]
+        name, _, k = engine.partition(":")
+        base_name, _, base_k = reference.partition(":")
+        finer = name == base_name and int((k.split(":")[0] or 1)) > int((base_k.split(":")[0] or 1))
+        waived = {"system_size": "an engine comparison on one model; it makes no claim about another size"}
+        if not finer:
+            waived["time_step"] = "both engines use the same time step and reaction interval; the comparison is between engines"
+        block = sampling.grade(
+            kind="steady_state", scale="research", tau=slowest, tau_source=source, tau_resolved=resolved,
+            burn_in=burn_in, production=production, replicas=min(len(series[engine]), len(series[reference])),
+            independent_starts=True,
+            drift_z=worst(found[key]["drift_z"] for found in both for key in found),
+            start_z=worst(found[key]["start_z"] for found in both for key in found),
+            rhat=worst(found[key]["rhat"] for found in both for key in found),
+            timestep_z=worst(rows[key]["z"] for key in present) if finer else None, tests=max(1, len(present)),
+            precision_ratio=max(ratios) if ratios and len(present) == len(headline) else None,
+            provenance_clean=_git_clean(), not_applicable=waived)
+        block["headline"] = list(headline)
+        block["headline_missing"] = [key for key in headline if key not in present]
+        block["largest_z"] = worst(rows[key]["z"] for key in present)
+        block["tau_given"] = float(tau)
+        block["tau_measured_in_series"] = measured
+        blocks[engine] = block
+    return blocks, diagnostics
 
 
 def main(argv=None):
@@ -269,7 +374,21 @@ def main(argv=None):
     parser.add_argument("--device-index", type=int, default=None, help="GPU for openmm-coupled engines (default: OpenMM's choice)")
     parser.add_argument("--precision", default="mixed", choices=["single", "mixed", "double"])
     parser.add_argument("--out", default=None, help="write the report here (outside the repository)")
+    parser.add_argument("--grade", action="store_true",
+                        help="grade each comparison against the research-grade standard (chromatin_studio.sampling): "
+                             "replicas then alternate two kinds of starting conformation; needs --tau and --headline")
+    parser.add_argument("--tau", type=float, default=None,
+                        help="with --grade: slowest relaxation time of the processes compared, in reduced time "
+                             "(for example the longest configured residence, switching or RNA lifetime)")
+    parser.add_argument("--tau-source", default="analytical", choices=["analytical", "measured", "assumed"],
+                        help="where --tau comes from: a rate the model fixes, a measurement in a longer run, or an estimate")
+    parser.add_argument("--headline", nargs="+", default=None,
+                        help="with --grade: the observables this comparison is about, named before the run")
+    parser.add_argument("--allowed-deviation", type=float, default=0.10,
+                        help="with --grade: relative difference the comparison must be able to see")
     arguments = parser.parse_args(argv)
+    if arguments.grade and (arguments.tau is None or not arguments.headline):
+        raise SystemExit("--grade needs --tau (the slowest relaxation time) and --headline (the observables compared).")
     if arguments.model:
         arguments.config = str(MODELS / f"{arguments.model}.json")
     config = json.loads(Path(arguments.config).read_text()) if arguments.config else preset_config(arguments.preset)
@@ -282,13 +401,21 @@ def main(argv=None):
     tasks = []
     for engine in arguments.engines:
         for replica in range(arguments.replicas):
-            tasks.append(({**config, "seed": base + replica}, engine, arguments.steps, arguments.burn,
-                          arguments.sample_every, arguments.lag, arguments.device_index, arguments.precision,
-                          arguments.windows))
+            task = ({**config, "seed": base + replica}, engine, arguments.steps, arguments.burn,
+                    arguments.sample_every, arguments.lag, arguments.device_index, arguments.precision,
+                    arguments.windows)
+            tasks.append(task + (STARTS[replica % len(STARTS)],) if arguments.grade else task)
     results = {engine: [] for engine in arguments.engines}
+    series = {engine: [] for engine in arguments.engines}
+    starts = {engine: [] for engine in arguments.engines}
+    step_time = None
     backends = {}
     with multiprocessing.get_context("spawn").Pool(arguments.workers) as pool:
         for engine, result, backend in pool.imap_unordered(_replica, tasks):
+            if "_series" in result:
+                series[engine].append(result.pop("_series"))
+                starts[engine].append(result.pop("_start"))
+                step_time = result.pop("_dt")
             results[engine].append(result)
             backends[engine] = backend
     reference = arguments.engines[0]
@@ -346,6 +473,16 @@ def main(argv=None):
         print(f"backend {engine}: {where or 'not reported'}")
     if arguments.replicas < 4:
         print("fewer than 4 replicas: the standard errors, and so the z values, are unreliable")
+    blocks = diagnostics = None
+    if arguments.grade:
+        blocks, diagnostics = grade(table, series, starts, arguments.engines, headline=arguments.headline,
+                                    tau=arguments.tau, tau_source=arguments.tau_source, dt=step_time,
+                                    steps=arguments.steps, burn=arguments.burn, every=arguments.sample_every,
+                                    allowed=arguments.allowed_deviation)
+        for engine, block in blocks.items():
+            print(f"grade {engine} against {reference} on {', '.join(arguments.headline)}: {block['summary']}")
+            if block["headline_missing"]:
+                print(f"  not measured in this run: {', '.join(block['headline_missing'])}")
     verdict = "consistent" if not flagged else "DIFFERENT: " + ", ".join(f"{e} {k} z={z:+.1f}" for e, k, z in flagged)
     print(f"verdict (|z| <= {THRESHOLD} for every observable): {verdict}")
     if arguments.out:
@@ -355,6 +492,7 @@ def main(argv=None):
                   "threshold": THRESHOLD, "backends": backends, "windows": arguments.windows,
                   "resolution_level": arguments.resolution, "resolution": resolution, "comparisons": tests,
                   "table": table, "flagged": flagged, "consistent": not flagged,
+                  "sampling": blocks, "headline_diagnostics": diagnostics,
                   "evidence_level": "numerical check of one implementation against another"}
         Path(arguments.out).parent.mkdir(parents=True, exist_ok=True)
         Path(arguments.out).write_text(json.dumps(report, indent=1, sort_keys=True))

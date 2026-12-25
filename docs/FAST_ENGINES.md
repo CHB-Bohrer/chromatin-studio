@@ -61,13 +61,17 @@ A fast engine's result is only as good as the check behind it for that model and
 python tools/fast_engine/shadow.py --config <model.json> --steps 4000 --out <report.json>
 
 # 2. The reaction interval you intend to use, and the OpenMM engine: replica statistics.
-#    List the reference first. Run long enough that the processes you care about happen many times;
-#    the report says which observables it resolved to 10% and which it could not.
+#    List the reference first. Name the slowest relaxation time of the processes you compare (--tau,
+#    reduced time) and the observables the comparison is about (--headline); burn in for 5 and
+#    sample for 10 of those times. The report grades itself and says what it could not resolve.
 python tools/fast_engine/equivalence.py --config <model.json> --engines compiled:1 compiled:4 compiled:16 \
-    --steps 40000 --burn 4000 --sample-every 80 --replicas 32 --out <report.json>
+    --steps 40000 --burn 13500 --sample-every 80 --replicas 8 \
+    --grade --tau 5 --headline chromatin_bonds.tf largest_cluster --out <report.json>
+
+# 3. Loop size and chain conformation need many extruder lifetimes: slow_observables.py (Evidence, below).
 ```
 
-Read the second report in this order: the verdict, the largest \|z\| and its observable, then the "not resolved" list. An observable in that list was not tested to 10%, whatever the verdict says: more replicas or more steps are needed before relying on it. Repeat the second check whenever the kinetic rates change, because the admissible reaction interval depends on the fastest rate.
+Read the second report in this order: the grade line (research grade, or preliminary and why), the verdict, the largest \|z\| and its observable, then the "not resolved" list. An observable in that list was not tested to 10%, whatever the verdict says: more replicas or more steps are needed before relying on it. Repeat the second check whenever the kinetic rates change, because the admissible reaction interval depends on the fastest rate.
 
 ## Exact restart
 
@@ -88,6 +92,18 @@ Save-run exports and cluster bundles remain what they were: fresh starts with re
 All of this was run on 2026-12-25 on a 4-core cloud CPU (one core per run) unless a row names the GPU; none of it is a comparison with experiments.
 
 **How much simulated time these checks cover.** They are short. One step of `coarse_1kb` is 0.004 time units, about 14 µs on the provisional clock, so a 4,000-step check covers about 50 ms and a 40,000-step check about half a second of a 2 Mb region. That is why they finish in minutes while a production run of one simulated hour needs days. A short statistical check cannot say anything about a process that rarely happens within it. The checks below are therefore of two kinds: a step-for-step comparison, whose strength does not depend on how often something happens, and statistical comparisons that state which processes they exercised and how small a difference they could have seen.
+
+**Where each engine stands** (2026-12-25). "Identical" is the step-for-step test; "consistent" is a statistical comparison that found no difference at the stated resolution; "preliminary" follows the project standard in [RESEARCH_GRADE.md](RESEARCH_GRADE.md) and means the comparison is not yet long or complete enough to count as a test.
+
+| Process | Compiled, K = 1 | Compiled, larger K | OpenMM coupled (CPU platforms, RTX 2060) |
+| --- | --- | --- | --- |
+| Forces and motion | identical to the NumPy engine, all 15 presets | same kernel; K does not enter | forces within 8×10⁻⁶ on the GPU, 10⁻¹² on CPU platforms |
+| Protein binding, links, pools, condensate turnover | identical | consistent at K = 4 and 16 on the pool model (rates to 1%, residence 2%, fluctuations 3–5%); preliminary by the standard | time averages consistent over 2,000–4,000 steps; **not validated** for turnover and rare events until the longer GPU runs return |
+| Transcription switching, RNA, nucleosome turnover | identical | consistent at K = 2 and 8 (transcript rates to 6–7%, switching to 12%); preliminary by the standard | **not validated**: no gene switched in the GPU comparison |
+| Loop size, chain conformation | identical | extruder rule alone: no K dependence at 1.5%; full comparison **not yet run** | **not validated** |
+| Exact restart | bit-identical | bit-identical | identical in one GPU test |
+
+Use the compiled engine at K = 1 where a result must not depend on any of this; use a larger K or the GPU engine for a result only after the comparison for that model and process, at the rates in use.
 
 ### Step for step on the same random numbers (compiled engine, K = 1)
 
@@ -158,6 +174,43 @@ No observable is flagged. The one value worth watching is the pool size at K = 1
 
 The approach from the initial state (all molecules start explicit; `--burn 0 --windows 4`, 64 × 4,000 steps) is consistent in every quarter of the run for K = 1, 4 and 16 (largest \|z\| 1.8, 1.8, 1.7 over 51 observables each; 37 resolved to 10%, the rest to 11–23%).
 
+**Transcription switching on and off** (`--preset nucleosome_transcription`: two genes, seven protein species, nucleosome turnover). 32 replicas × 30,000 steps (first 3,000 discarded), against the NumPy engine. Per engine about 1,000 gene switches, 4,500 transcripts started and 13,000 chromatin binding events.
+
+| Engine | Largest \|z\| | Resolved to 10% | Gene switching rate | Transcripts started, completed | Genes on: mean, persistence | Nucleosome eviction rate | Mature RNA |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| compiled K = 1 | 2.5 | 30 of 63 | +14.9% (z +2.5, ±11%) | +0.3%, −0.9% (±6%) | +2.1% (±4%), −1.8% (±2%) | +2.2% (z +1.5, ±3%) | −5.0% (z −1.6, ±6%) |
+| compiled K = 2 | 1.6 | 29 of 63 | +8.1% (z +1.4, ±12%) | +3.9%, +2.2% (±6%) | +3.6% (±4%), −1.7% (±2%) | +2.6% (z +1.6, ±3%) | −0.8% (±7%) |
+| compiled K = 8 | 2.6 | 30 of 63 | +0.9% (±13%) | −1.7%, −0.8% (±7%) | +0.3% (±5%), −0.3% (±2%) | +0.6% (±3%) | −2.5% (±7%) |
+
+Nothing is flagged (limit 3.5; among 195 comparisons two or three values beyond 2.5 are expected by chance, and two occurred). The largest value sits in the K = 1 row, the one engine that is known to be the same simulation as the reference (step for step, above), which shows how large chance is in a table like this. What this run does not resolve: the binding rate of each single protein species (±19–31%) and the residence time of the rarest species (±26–47%). `suggest_reaction_interval` gives 2 for this model; 8 is beyond it.
+
+**A droplet forming from the mixed start** (`--preset phase_separation`, no burn-in, four time windows, 16 replicas × 2,000 steps, K = 4 against K = 1 of the compiled engine): consistent in every window (largest \|z\| 1.1 over 49 comparisons, 22 of 24 resolved to 10%). This model has attraction wells and no bonds.
+
+COARSE_LONG
+
+**What these runs are and are not.** They are much longer than the first tables and they exercise the processes named, but by the project's research-grade standard ([RESEARCH_GRADE.md](RESEARCH_GRADE.md)) they remain **preliminary**: one kind of starting state, a burn-in of about four residence times instead of five, and no stationarity or between-replica check in the report. `equivalence.py --grade` now writes that grade into its report (replicas alternate two kinds of starting conformation; `--tau` is the slowest relaxation time of the processes compared and `--headline` the observables the comparison is about, both named before the run); the graded reruns of these two comparisons are listed under Limits and open items.
+
+### Slow observables: loop size and chain conformation
+
+**Status: preliminary; the run that would settle it is written and tested but has not been run to the end.** None of the comparisons above can test loop size or chain conformation. An extruder of the 1 kb model stays on the chain for 7,500 time units and a 125 kb separation needs about 33,000 to relax ([RESEARCH_GRADE.md](RESEARCH_GRADE.md)); the runs above last 50 to 160. Two engines started from the same state therefore agree on these whatever they do.
+
+What exists:
+
+- **Compiled engine, K = 1.** Covered by the step-for-step test, which does not depend on run length: every extruder position and every coordinate is the reference engine's own at every step.
+- **The extruder rule alone, K = 1, 4, 16.** Extruders move by a rule that does not read the three-dimensional state (Poisson steps and an exponential lifetime, both exact for any interval), so the rule can be run by itself for a thousand lifetimes. On `loop_turnover_fast` (extruders 100 times faster and unloading 375 times faster than the 1 kb model, so each reaction step carries a 100 to 375 times larger probability than in production), 6 runs of 1,000 lifetimes per interval: unloading rate 0.0995, 0.0990, 0.0995 ± 0.001 per time unit (configured 0.1000) and mean loop 56.3, 56.7, 56.4 ± 0.8 beads. No dependence on K at 1.5% (`slow_observables.py --model loop_turnover_fast --extruder-alone 1000`).
+- **A tool for the full question** (`tools/fast_engine/slow_observables.py`): every engine for 5 + 10 extruder lifetimes per replica, 8 replicas with two kinds of starting conformation, loop size, largest loop, legs at CTCF sites, unloading rate, and mean squared separation and contact frequency at 8 to 256 kb. It measures the relaxation time of the separation vectors and tests chain observables only up to the separation the run has equilibrated; it prints the rest as not tested. Each comparison carries the grade of `chromatin_studio.sampling`. Replicas write exact checkpoints and continue after an interruption (tested: the interrupted run is the uninterrupted one).
+
+What is missing: the run itself, on `loop_turnover` (360 kb of the 1 kb model with its CTCF sites, sticky elements and two extruders at the 1 kb rates): 28 million steps per replica, about 27 core-hours for K = 1 and K = 4 on the compiled engine. It was started in the cloud on 2026-12-25 and lost when the session was interrupted before its first checkpoint; a cloud session does not hold a run of this length, so it belongs on the PC:
+
+```sh
+python tools/fast_engine/slow_observables.py --model loop_turnover --engines compiled:1 compiled:4 compiled:16 \
+    --out <run folder> --workers 4          # give the same command again to continue; --analyse-only for the report so far
+```
+
+The NumPy engine is not in that list because it would need about 20 hours per replica on this model; the compiled engine at K = 1 stands in for it on the strength of the step-for-step test. The OpenMM engine can be added (`openmm-coupled:4:CUDA --device-index N`), about 4 GPU-hours per replica.
+
+**A lesson from the trial run.** A first trial with 4 replicas per engine on the fast model reported a 39% larger mean loop at K = 4 than at K = 1 (z = 3.9). It was chance: the four K = 1 replicas happened to lie close together (37 to 40 beads) and so produced a small standard error. Twenty-two seeds at K = 1 give 56.0 beads, fourteen at K = 4 give 56.5, and the rule alone gives 56.3. The report had labelled itself preliminary for having fewer than 8 replicas. With 4 replicas a standard error is itself uncertain by 40%; do not read a z value from so few.
+
 ## Speed
 
 `coarse_1kb` (2,000 beads with 10,000 nucleosome sites, 72 proteins, cohesin, one gene), one cloud CPU core per run (Xeon 2.3 GHz) with four runs side by side, averaged over the equivalence runs above:
@@ -187,4 +240,6 @@ The hour estimates use a clock that is not an accepted calibration (range 1.9–
 - Exactness of a compiled-engine checkpoint across different machines is not claimed (compiled code and math libraries can differ in the last digit).
 - **GPU:** One check has run on a GPU (2026-12-25, RTX 2060, CUDA, mixed precision, OpenMM 8.6.1 development build, source commit f83d763; one run of `tools/fast_engine/gpu_check.py` while another job used the second GPU of the same PC). Forces: largest relative difference from the reference forces 7.9×10⁻⁶ over all 15 presets (`phase_separation`; `coarse_1kb` 2.6×10⁻⁶), as expected in mixed precision. Restart: identical in the one test. Speed: the table above; the link interaction group made every interval slower (by 5–27%), so it stays off on CUDA. The report is in the run folders (`local_scratch`, `fast-engine/gpu_check_2060.json`), not in the repository. Statistics: the two CUDA rows of the table above (source commit f19fad5, 8 replicas; reports `equivalence_cuda_*.json` in the same folder). What those two comparisons do not cover: no gene switched on in the 1 kb runs, the condensate model formed no protein bonds (attraction wells and motion only), and with 8 replicas a twofold difference in a rare count such as protein links would not be flagged. **Not done on a GPU:** any run longer than 4,000 steps, any other card, a model with pools or tethers. Always pass `--device-index` on a machine with more than one card.
 - The interactive app still runs the NumPy engine. The fast engines are reached through Python and the long-run driver.
+- On small models with few reactions, handing the state back to the compiled loop after every reaction step costs about 45% of a K = 1 step (measured on `loop_turnover`: 310 µs per step, of which the motion itself is 80). Skipping it when a reaction step changed nothing is an open optimisation.
+- GRADED_RERUNS
 - Convergence in K has been checked on the models listed above with placeholder rates. Repeat `equivalence.py` (list `compiled:1` first) after the kinetic rates are calibrated, because the admissible K depends on the fastest rate.

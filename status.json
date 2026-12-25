@@ -37,7 +37,7 @@
       "label": "current release"
     },
     {
-      "value": "463 passed",
+      "value": "474 passed",
       "label": "Python tests on the development branch (25 Dec 2026; 8 platform-dependent skips, no GPU). Browser interface tests: 86 of 86 pass"
     },
     {
@@ -135,7 +135,7 @@
           {
             "name": "Long runs: fast engines and exact restart",
             "state": "partial",
-            "note": "In development, not yet released: a compiled CPU engine for the complete model, exact restart checkpoints and a resumable command-line driver. On one CPU core the default 1 kb model runs about 10 to 25 times faster than the reference engine, depending on how often the reactions are updated, and gives the same statistics in replica comparisons on seven models. A matching engine with all forces in OpenMM passed force, restart and replica-statistics checks on one GPU; for a model of this size it is no faster there than the compiled CPU engine. The app itself still uses the reference engine."
+            "note": "In development, not yet released: a compiled CPU engine for the complete model, exact restart checkpoints and a resumable command-line driver. On one CPU core the default 1 kb model runs about 10 to 25 times faster than the reference engine, depending on how often the reactions are updated, With reactions updated at every step it reproduces the reference engine step for step when given the same random numbers, on all 15 supplied models. With reactions updated less often it agrees with the reference in replica comparisons of binding, condensate turnover and transcription; those comparisons are still labelled preliminary under the project's research-grade standard, and loop size and chain conformation have not yet been compared over the many extruder lifetimes they need. A matching engine with all forces in OpenMM passed force, restart and short replica-statistics checks on one GPU; it is not yet validated for transcription, condensate turnover or loops, and for a model of this size it is no faster there than the compiled CPU engine. The app itself still uses the reference engine."
           },
           {
             "name": "Narrated tutorial",

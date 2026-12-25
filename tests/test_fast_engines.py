@@ -282,6 +282,37 @@ class CompiledEngine(unittest.TestCase):
         a, b = result["intervals"]["1"], result["intervals"]["16"]
         self.assertLess(abs(a["loop_size"] - b["loop_size"]), 4 * float(np.hypot(a["loop_size_sem"], b["loop_size_sem"])))
 
+    def test_comparison_tool_grades_itself_against_the_sampling_standard(self):
+        equivalence = load_tool("equivalence")
+        config = pooled_model("hybrid")
+        engines = ["compiled:1", "compiled:2"]
+        results, series, starts = ({engine: [] for engine in engines} for _ in range(3))
+        for engine in engines:
+            for replica in range(4):
+                kind = equivalence.STARTS[replica % 2]
+                _, result, _ = equivalence._replica(({**config, "seed": 5 + replica}, engine, 400, 80, 20, 2,
+                                                     None, "mixed", 1, kind))
+                series[engine].append(result.pop("_series"))
+                starts[engine].append(result.pop("_start"))
+                dt = result.pop("_dt")
+                results[engine].append(result)
+        self.assertEqual(starts["compiled:1"], ["walk", "territory", "walk", "territory"])
+        table = equivalence.compare(results, "compiled:1")
+        blocks, diagnostics = equivalence.grade(table, series, starts, engines, headline=["pooled_particles"],
+                                                tau=2.0, tau_source="analytical", dt=dt, steps=400, burn=80,
+                                                every=20, allowed=0.10)
+        block = blocks["compiled:2"]
+        # 400 steps and 4 replicas are a trial; the block must say what is missing.
+        self.assertEqual(block["label"], "preliminary")
+        self.assertTrue({"burn_in", "production", "replicas"} <= set(block["unmet"]))
+        self.assertIn("drift_z", diagnostics["compiled:2"]["pooled_particles"])
+        self.assertEqual(block["headline"], ["pooled_particles"])
+        # A quantity present in a single replica gets no z value instead of an infinite one.
+        lonely = {"a": [{"x": 1.0, "y": 2.0}, {"x": 2.0}], "b": [{"x": 1.5, "y": 3.0}, {"x": 2.5, "y": 4.0}]}
+        compared = equivalence.compare(lonely, "a")["b"]
+        self.assertIn("z", compared["x"])
+        self.assertNotIn("z", compared["y"])
+
     def test_comparison_tool_reports_rates_dynamics_and_resolution(self):
         equivalence = load_tool("equivalence")
         config = pooled_model("hybrid")
