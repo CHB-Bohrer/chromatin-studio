@@ -22,6 +22,7 @@ TINY = {
     "hp1_mark_density": {"time": 10.0},
     "fbn2_cohesin": {"steps": 750, "burn_in_steps": 250, "lattice_prerun": 200.0},
     "resolution_jusuf2026": {"lattice_lifetimes": 2, "lifetimes": 0.005, "sample_every": 25},
+    "sox2_locus": {"run_units": 8.0, "sample_units": 1.0},
 }
 
 

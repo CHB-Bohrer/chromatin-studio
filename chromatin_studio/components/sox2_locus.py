@@ -1,0 +1,541 @@
+"""The Sox2 locus in mouse ES cells at 1 kb: model against Micro-C and live imaging.
+
+Model: ``loci.sox2_locus_config`` (mm10 chr3:33.65-35.65 Mb, 2,000 beads, the
+Sox2 start at bead 1000). Polymer and extrusion are the Jusuf 2026 baseline;
+CTCF sites and their directions come from ChIP-seq peaks and motif strand
+(``references/sox2/locus.json``). Nothing in the model is fitted to the data
+it is compared with here, so every experimental check is a prediction.
+
+Compared with:
+
+1. Micro-C (Hsieh et al. 2020): the decay of contact frequency with genomic
+   separation, the distance-normalized map, insulation, and the enrichment of
+   the Sox2 promoter - SCR contact. Micro-C gives relative frequencies, so
+   only shapes and ratios are compared, never absolute probabilities.
+2. Live imaging of labels at Sox2 and the SCR: mean 3D distance (Alexander et
+   al. 2019) and median 2D distance (Platania et al. 2024), in nanometres
+   through the 1 kb clock's length (``core.KB1_CLOCK``, needs review).
+
+Cases: ``extrusion`` (cohesin and CTCF), ``bare`` (neither) and
+``extrusion_ep`` (plus a 3 kT well between the promoter and the SCR elements).
+
+Limits that bear on the reading: one 2 Mb chain in its own sphere is confined
+beyond about 100 kb (docs/JUSUF2026.md); the contact radius of Micro-C is not
+known, so three radii are reported; the ``pilot`` scale runs extrusion 16
+times faster than the clock allows and uses dt 0.01 instead of 0.004.
+"""
+
+import csv
+import json
+import math
+import time
+import warnings
+
+import numpy as np
+from scipy.spatial import cKDTree
+
+from ..engine import Simulation
+from ..loci import REFERENCES, bead_of, sox2_annotation, sox2_locus_config
+from .core import (EXPERIMENTAL, KB1_CLOCK, NUMERICAL, band, check, figure, mean_sem, series, source,
+                   validated)
+
+REFERENCE = REFERENCES / "sox2"
+HIST_WIDTH, HIST_BINS = 0.25, 320            # distance histograms: 0.25 bead units up to 80
+R2_SEPARATIONS = [1, 2, 5, 10, 20, 50, 100, 125, 200, 500]
+PAIRS = {                                     # imaging label pairs (keys of locus.json imaging_labels)
+    "alexander_sox2_scr": ("alexander2019_sox2", "alexander2019_scr"),
+    "alexander_control": ("alexander2019_control_a", "alexander2019_control_b"),
+    "alexander_scr_control": ("alexander2019_scr", "alexander2019_scr_control_b"),
+    "platania_sox2_scr": ("platania2024_promoter", "platania2024_scr"),
+}
+
+STUDY = {
+    "id": "sox2_locus",
+    "title": "Sox2 locus in mouse ES cells at 1 kb: contacts and distances",
+    "components": ["chromatin mechanics", "cohesin extrusion", "CTCF capture from ChIP-seq peaks",
+                   "optional enhancer-promoter attraction"],
+    "question": "Without fitting anything to this locus, how close does the 1 kb baseline come to the measured "
+                "contact map and to the measured Sox2 - enhancer distance?",
+    "evidence": [EXPERIMENTAL, NUMERICAL],
+    "sources": [
+        source("Hsieh et al. (2020) Mol. Cell 78:539", "https://doi.org/10.1016/j.molcel.2020.03.002",
+               "Micro-C contact map of mouse ES cells (4DN file 4DNFINNZDDXV, 1 kb bins, mm10)."),
+        source("Alexander et al. (2019) eLife 8:e41769", "https://doi.org/10.7554/eLife.41769",
+               "Mean 3D distance of 339 nm between labels 8 kb upstream of Sox2 and 5 kb beyond the SCR; "
+               "a control pair across the SCR boundary is farther apart."),
+        source("Platania et al. (2024) Sci. Adv. 10:eadq0987", "https://doi.org/10.1126/sciadv.adq0987",
+               "Median 2D distance of 164 nm (live) and 160 nm (fixed) between labels at the Sox2 promoter "
+               "and inside the SCR."),
+        source("ENCODE Project, experiments ENCSR362VNF and ENCSR000CCB", "https://www.encodeproject.org/",
+               "CTCF ChIP-seq peaks in mouse ES cells (positions and signal of the model's barriers).",
+               used_as="model input"),
+        source("Jusuf et al. (2026) Nat. Struct. Mol. Biol.", "https://doi.org/10.1038/s41594-026-01819-2",
+               "Polymer and extrusion parameters of the baseline; 550 bp/s per motor subunit.",
+               used_as="model input"),
+    ],
+    "scales": {
+        "smoke": {"dt": 0.01, "run_units": 40.0, "burn_in_fraction": 0.25, "sample_units": 4.0,
+                  "time_compression": 400.0, "cutoffs": [1.5, 2.0, 3.0], "map_cutoff": 3.0, "map_bin": 5,
+                  "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "partial_every": 200,
+                  "cases": ["extrusion", "bare"], "replicas": 1, "seed": 3405},
+        # Exploratory: fits a cloud session. Extrusion and unloading run 16 times
+        # faster than the 1 kb clock allows (processivity unchanged) and dt is
+        # 0.01, the engine's upper limit, instead of the baseline's 0.004.
+        "pilot": {"dt": 0.01, "run_units": 10000.0, "burn_in_fraction": 0.25, "sample_units": 4.0,
+                  "time_compression": 16.0, "cutoffs": [1.5, 2.0, 3.0], "map_cutoff": 3.0, "map_bin": 5,
+                  "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "partial_every": 250,
+                  "cases": ["extrusion", "bare"], "replicas": 4, "seed": 3405},
+        # Physical ratio of extrusion to polymer motion: 550 bp/s per leg and a
+        # 273 s residence at 3.40 ms per unit; three residences per replica.
+        "standard": {"dt": 0.004, "run_units": 240000.0, "burn_in_fraction": 0.1, "sample_units": 20.0,
+                     "time_compression": 1.0, "cutoffs": [1.5, 2.0, 3.0], "map_cutoff": 3.0, "map_bin": 5,
+                     "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "partial_every": 250,
+                     "cases": ["extrusion", "bare", "extrusion_ep"], "replicas": 8, "seed": 3405},
+    },
+}
+
+CASES = {"extrusion": {"extrusion": True, "ep": False}, "bare": {"extrusion": False, "ep": False},
+         "extrusion_ep": {"extrusion": True, "ep": True}}
+
+
+def cases(params):
+    return [{"id": name, **CASES[name]} for name in params["cases"]]
+
+
+def build_config(params, case, seed):
+    config = sox2_locus_config(extrusion=case["extrusion"], ep_attraction=case["ep"],
+                               seconds_per_unit=KB1_CLOCK["time_s_per_unit"],
+                               time_compression=params["time_compression"],
+                               max_capture=params["ctcf_max_capture"], half_signal=params["ctcf_half_signal"])
+    config["simulation"]["dt"] = params["dt"]
+    config["seed"] = int(seed)
+    return validated(config)
+
+
+def _label_beads(annotation):
+    labels = annotation["imaging_labels"]
+    return {name: (bead_of(annotation, labels[a]), bead_of(annotation, labels[b])) for name, (a, b) in PAIRS.items()}
+
+
+def simulate(params, case, seed, save_partial):
+    annotation = sox2_annotation()
+    sim = Simulation(build_config(params, case, seed))
+    n = sim.n_chromatin
+    if case["extrusion"]:
+        # 1D steady state of the extruders before mechanics (positions do not enter).
+        rate, off = sim.cohesin_config["step_rate"], sim.cohesin_config["off_rate"]
+        for _ in range(int(3.0 / off / (0.5 / rate))):
+            sim._advance_cohesin(0.5 / rate)
+    cutoffs = [float(c) for c in params["cutoffs"]]
+    map_index = cutoffs.index(float(params["map_cutoff"]))
+    block = int(params["map_bin"])
+    nb = n // block
+    labels = _label_beads(annotation)
+    promoter = bead_of(annotation, next(e for e in annotation["elements"] if e["id"] == "Sox2")["start"])
+    every = max(1, int(round(params["sample_units"] / sim.dt)))
+    total = int(params["run_units"] / sim.dt)
+    burn = (int(total * params["burn_in_fraction"]) // every) * every
+    ps = np.zeros((len(cutoffs), n), dtype=np.int64)
+    coarse = np.zeros(nb * nb, dtype=np.int64)
+    view = np.zeros((len(cutoffs), n), dtype=np.int64)
+    r2 = np.zeros(len(R2_SEPARATIONS))
+    hist3 = {name: np.zeros(HIST_BINS, dtype=np.int64) for name in labels}
+    hist2 = {name: np.zeros(HIST_BINS, dtype=np.int64) for name in labels}
+    loop_sum, loop_count, samples = 0.0, 0, 0
+
+    def observables():
+        return {"beads": n, "dt": sim.dt, "cutoffs": cutoffs, "map_cutoff": cutoffs[map_index], "map_bin": block,
+                "samples": samples, "steps_done": int(sim.step_count), "time_done": float(sim.time),
+                "ps": ps.tolist(), "coarse_map": coarse.tolist(), "promoter": promoter, "view": view.tolist(),
+                "r2_separations": R2_SEPARATIONS, "r2_sum": r2.tolist(), "labels": {k: list(v) for k, v in labels.items()},
+                "hist_width": HIST_WIDTH, "hist3": {k: v.tolist() for k, v in hist3.items()},
+                "hist2": {k: v.tolist() for k, v in hist2.items()},
+                "mean_loop_kb": loop_sum / loop_count if loop_count else None,
+                "cohesin": dict(sim.cohesin_config) if case["extrusion"] else None,
+                "barriers": len(sim.barriers), "seconds_per_step": seconds_per_step}
+
+    seconds_per_step = None
+    clock = time.perf_counter()
+    sim.step(burn)
+    for index in range((total - burn) // every):
+        sim.step(every)
+        x = sim.positions[:n]
+        pairs = cKDTree(x).query_pairs(max(cutoffs), output_type="ndarray")
+        i, j = pairs[:, 0], pairs[:, 1]
+        d2 = np.sum((x[i] - x[j]) ** 2, axis=1)
+        for k, cutoff in enumerate(cutoffs):
+            near = d2 < cutoff * cutoff
+            ps[k] += np.bincount(j[near] - i[near], minlength=n)
+            if k == map_index:
+                keep = near & (i < nb * block) & (j < nb * block)
+                coarse += np.bincount((i[keep] // block) * nb + j[keep] // block, minlength=nb * nb)
+            view[k] += np.sum((x - x[promoter]) ** 2, axis=1) < cutoff * cutoff
+        for k, s in enumerate(R2_SEPARATIONS):
+            r2[k] += float(np.mean(np.sum((x[s:] - x[:-s]) ** 2, axis=1)))
+        for name, (a, b) in labels.items():
+            delta = x[a] - x[b]
+            hist3[name][min(HIST_BINS - 1, int(math.sqrt(float(delta @ delta)) / HIST_WIDTH))] += 1
+            hist2[name][min(HIST_BINS - 1, int(math.hypot(delta[0], delta[1]) / HIST_WIDTH))] += 1
+        for left, right in sim.cohesin:
+            loop_sum += right - left
+            loop_count += 1
+        samples += 1
+        seconds_per_step = (time.perf_counter() - clock) / max(1, sim.step_count)
+        if (index + 1) % int(params["partial_every"]) == 0:
+            save_partial(observables())
+    return observables()
+
+
+# --- reference data -------------------------------------------------------
+
+def _nanmean(values, axis=None):
+    """Mean over finite entries; NaN (without a warning) where there are none."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", category=RuntimeWarning)
+        return np.nanmean(values, axis=axis)
+
+
+def _microc():
+    """Balanced Micro-C of the window (dense, NaN where a bin has no weight) and P(s)."""
+    data = np.load(REFERENCE / "microc_window_1kb.npz")
+    weight = data["weight"]
+    n = weight.size
+    matrix = np.zeros((n, n))
+    i, j = data["i"].astype(int), data["j"].astype(int)
+    matrix[i, j] = data["count"] * weight[i] * weight[j]
+    matrix = matrix + np.triu(matrix, 1).T
+    valid = np.isfinite(weight)
+    matrix[~valid, :] = np.nan
+    matrix[:, ~valid] = np.nan
+    with (REFERENCE / "microc_ps_1kb.csv").open(newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    ps = np.array([float(r["balanced_frequency"]) if r["balanced_frequency"] else np.nan for r in rows])
+    return matrix, ps
+
+
+def _coarsen(matrix, block):
+    """Mean over the valid 1 kb pixels (separation >= 1) of each block x block cell."""
+    nb = matrix.shape[0] // block
+    m = matrix[:nb * block, :nb * block].copy()
+    np.fill_diagonal(m, np.nan)
+    cells = m.reshape(nb, block, nb, block)
+    return _nanmean(cells, axis=(1, 3))
+
+
+def _model_matrix(record):
+    """Coarse contact probability per bead pair from one run's counts."""
+    block, n = record["map_bin"], record["beads"]
+    nb = n // block
+    counts = np.asarray(record["coarse_map"], dtype=float).reshape(nb, nb)
+    counts = counts + np.triu(counts, 1).T
+    pairs = np.full((nb, nb), float(block * block))
+    np.fill_diagonal(pairs, block * (block - 1) / 2)
+    return counts / pairs / record["samples"]
+
+
+def _expected(coarse):
+    nb = coarse.shape[0]
+    return np.array([_nanmean(np.diagonal(coarse, k)) for k in range(nb)])
+
+
+def _log_ratio(coarse):
+    expected = _expected(coarse)
+    nb = coarse.shape[0]
+    index = np.abs(np.subtract.outer(np.arange(nb), np.arange(nb)))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.log2(coarse / expected[index])
+
+
+def _insulation(coarse, width):
+    nb = coarse.shape[0]
+    values = np.full(nb, np.nan)
+    for k in range(width, nb - width):
+        square = coarse[k - width:k, k:k + width]
+        if np.isfinite(square).mean() > 0.5:
+            values[k] = _nanmean(square)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.log2(values / _nanmean(values))
+
+
+def _slope(separation, probability, low, high):
+    keep = (separation >= low) & (separation <= high) & np.isfinite(probability) & (probability > 0)
+    if keep.sum() < 3:
+        return None
+    return float(np.polyfit(np.log(separation[keep]), np.log(probability[keep]), 1)[0])
+
+
+def _log_bins(low, high, count):
+    edges = np.unique(np.round(np.geomspace(low, high, count + 1)).astype(int))
+    return list(zip(edges[:-1], edges[1:]))
+
+
+def _binned(curve, bins):
+    return np.array([_nanmean(curve[a:b]) if b > a else np.nan for a, b in bins])
+
+
+def _model_ps(record, k):
+    n = record["beads"]
+    counts = np.asarray(record["ps"][k], dtype=float)
+    return counts / np.maximum(1, n - np.arange(n)) / record["samples"]
+
+
+def _correlation(a, b, keep):
+    keep = keep & np.isfinite(a) & np.isfinite(b)
+    if keep.sum() < 10:
+        return None, int(keep.sum())
+    return float(np.corrcoef(a[keep], b[keep])[0, 1]), int(keep.sum())
+
+
+def _distance_statistics(histogram, width):
+    counts = np.asarray(histogram, dtype=float)
+    centers = (np.arange(counts.size) + 0.5) * width
+    total = counts.sum()
+    mean = float((counts * centers).sum() / total)
+    cumulative = np.cumsum(counts) / total
+    k = int(np.searchsorted(cumulative, 0.5))
+    below = cumulative[k - 1] if k else 0.0
+    median = float((k + (0.5 - below) / max(cumulative[k] - below, 1e-12)) * width)
+    return mean, median
+
+
+def _mean_with_localization_error(histogram, width, nm_per_unit, sigma_xyz_nm, draws=200_000):
+    """Mean 3D distance after adding Gaussian localization error to each axis.
+
+    Directions are isotropic. The random numbers are the analysis's own (fixed
+    seed); the simulation's stream is not touched.
+    """
+    rng = np.random.default_rng(20261225)
+    counts = np.asarray(histogram, dtype=float)
+    centers = (np.arange(counts.size) + 0.5) * width * nm_per_unit
+    distance = rng.choice(centers, size=draws, p=counts / counts.sum())
+    direction = rng.normal(size=(draws, 3))
+    direction /= np.linalg.norm(direction, axis=1)[:, None]
+    noisy = direction * distance[:, None] + rng.normal(size=(draws, 3)) * np.asarray(sigma_xyz_nm)
+    return float(np.mean(np.linalg.norm(noisy, axis=1)))
+
+
+def _pool(results, case_id):
+    return [r["observables"] for r in results if r["case"]["id"] == case_id and r["observables"].get("samples")]
+
+
+def analyze(params, results):
+    checks, findings, figures, summary = [], [], [], {}
+    annotation = sox2_annotation()
+    measured = json.loads((REFERENCE / "measurements.json").read_text(encoding="utf-8"))
+    microc, microc_ps = _microc()
+    nm = KB1_CLOCK["length_nm_per_unit"]
+    block = int(params["map_bin"])
+    data_coarse = _coarsen(microc, block)
+    data_ratio = _log_ratio(data_coarse)
+    separation = np.arange(microc_ps.size, dtype=float)
+    data_slopes = {"5-50": _slope(separation, microc_ps, 5, 50), "50-500": _slope(separation, microc_ps, 50, 500)}
+    bins = _log_bins(2, 1000, 18)
+    centers = [math.sqrt(a * (b - 1)) if b - 1 > a else float(a) for a, b in bins]
+    reference_bin = int(np.argmin(np.abs(np.log(np.asarray(centers) / 10.0))))
+    data_binned = _binned(microc_ps, bins)
+    data_binned = data_binned / data_binned[reference_bin]
+    summary["microc"] = {"slopes": data_slopes, "file": annotation["microc"]["file"]}
+    summary["clock"] = KB1_CLOCK
+    pooled = {name: _pool(results, name) for name in CASES}
+    main = "extrusion" if pooled["extrusion"] else next((name for name in CASES if pooled[name]), None)
+    if main is None:
+        return {"checks": [], "findings": ["No finished run."], "figures": [], "summary": summary}
+    cutoffs = pooled[main][0]["cutoffs"]
+    k_main = cutoffs.index(pooled[main][0]["map_cutoff"])
+    promoter = pooled[main][0]["promoter"]
+    prediction = ("Prediction: no model parameter was fitted to this locus. ")
+    ps_series = [series("Micro-C (Hsieh 2020), 10 Mb around Sox2", centers, data_binned.tolist(), role="experiment",
+                        style="connected")]
+    per_case = {}
+    for name, records in pooled.items():
+        if not records:
+            continue
+        entry = {"replicas": len(records), "samples": int(sum(r["samples"] for r in records)),
+                 "seconds_per_step": records[0]["seconds_per_step"], "mean_loop_kb": records[0]["mean_loop_kb"]}
+        slopes = {}
+        for k, cutoff in enumerate(cutoffs):
+            curves = [_model_ps(r, k) for r in records]
+            slopes[str(cutoff)] = {
+                key: mean_sem([s for s in (_slope(separation[:len(c)], c, *span) for c in curves) if s is not None])
+                for key, span in (("5-50", (5, 50)), ("50-500", (50, 500)))}
+        entry["ps_slopes"] = slopes
+        curve = np.mean([_model_ps(r, k_main) for r in records], axis=0)
+        binned = _binned(curve, bins)
+        binned = binned / binned[reference_bin]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            difference = np.log10(binned / data_binned)
+        entry["ps_log10_rms_difference"] = float(np.sqrt(np.nanmean(difference[np.isfinite(difference)] ** 2)))
+        entry["ps_relative_to_10kb"] = dict(zip([f"{c:.0f} kb" for c in centers], np.round(binned, 5).tolist()))
+        seps = records[0]["r2_separations"]
+        r2 = np.mean([np.asarray(r["r2_sum"]) / r["samples"] for r in records], axis=0)
+        entry["r2_per_kb"] = dict(zip([str(s) for s in seps], np.round(r2 / np.asarray(seps), 3).tolist()))
+        coarse = np.mean([_model_matrix(r) for r in records], axis=0)
+        entry["_coarse"], entry["_curve"] = coarse, curve
+        distances = {}
+        width = records[0]["hist_width"]
+        for label in PAIRS:
+            per_replica = [_distance_statistics(r["hist3"][label], width) for r in records]
+            per_replica_2d = [_distance_statistics(r["hist2"][label], width) for r in records]
+            mean3, sem3 = mean_sem([m for m, _ in per_replica])
+            median2, sem2 = mean_sem([m for _, m in per_replica_2d])
+            distances[label] = {"beads": records[0]["labels"][label], "mean_3d_units": mean3,
+                                "mean_3d_nm": mean3 * nm, "mean_3d_nm_sem": None if sem3 is None else sem3 * nm,
+                                "median_2d_nm": median2 * nm, "median_2d_nm_sem": None if sem2 is None else sem2 * nm}
+        hist = np.sum([r["hist3"]["alexander_sox2_scr"] for r in records], axis=0)
+        precision = measured["sox2_scr_live_distance_alexander2019"]["localization_precision_xyz_nm"]
+        sigma = np.sqrt(np.square(precision["cuO"]) + np.square(precision["tetO"]))
+        distances["alexander_sox2_scr"]["mean_3d_nm_with_localization_error"] = _mean_with_localization_error(
+            hist, width, nm, sigma)
+        entry["distances"] = distances
+        per_case[name] = entry
+        if name in ("extrusion", "bare"):
+            ps_series.append(series({"extrusion": "Model, cohesin and CTCF", "bare": "Model, bare chain"}[name],
+                                    centers, binned.tolist(), group=name, style="connected"))
+    summary["cases"] = {name: {k: v for k, v in entry.items() if not k.startswith("_")} for name, entry in per_case.items()}
+    figures.append(figure("contact_decay", "Contact frequency against genomic separation (1 at 10 kb)",
+                          x_label="separation (kb)", y_label="contact frequency relative to 10 kb",
+                          x_scale="log", y_scale="log", series=ps_series,
+                          note=f"Model contact radius {cutoffs[k_main]:g} bead diameters "
+                               f"({cutoffs[k_main] * nm:.0f} nm at the 1 kb clock). Micro-C is balanced with the "
+                               "file's own weights. Both curves are divided by their value near 10 kb."))
+
+    entry = per_case[main]
+    main_label = {"extrusion": "cohesin and CTCF", "bare": "bare chain", "extrusion_ep": "cohesin, CTCF and E-P well"}[main]
+    for key, span in (("5-50", "5-50 kb"), ("50-500", "50-500 kb")):
+        value, sem = entry["ps_slopes"][str(cutoffs[k_main])][key]
+        checks.append(check(f"decay_slope_{key.replace('-', '_')}kb", f"Contact decay exponent, {span} ({main_label})",
+                            value, data_slopes[key], evidence=EXPERIMENTAL, sem=sem,
+                            low=round(data_slopes[key] - 0.15, 3), high=round(data_slopes[key] + 0.15, 3), unit="log-log slope",
+                            note=prediction + f"Window: the Micro-C exponent +/- 0.15. Contact radius "
+                                              f"{cutoffs[k_main]:g}; other radii are in the summary."))
+    checks.append(check("decay_shape", f"Contact decay 2 kb - 1 Mb against Micro-C ({main_label})",
+                        entry["ps_log10_rms_difference"], 0.0, evidence=EXPERIMENTAL, low=0.0, high=0.15,
+                        unit="rms log10 ratio", note=prediction + "Both curves set to 1 near 10 kb; 0.15 is a factor 1.4."))
+
+    model_ratio = _log_ratio(entry["_coarse"])
+    nb = model_ratio.shape[0]
+    index = np.arange(nb)
+    gap = np.abs(np.subtract.outer(index, index)) * block
+    centre = promoter // block
+    inside = (np.abs(index - centre) * block <= 500)
+    region = np.logical_and.outer(inside, inside) & (gap >= 20) & (gap <= 500) & np.triu(np.ones((nb, nb), bool), 1)
+    r_map, used = _correlation(model_ratio, data_ratio, region)
+    checks.append(check("map_correlation", f"Distance-normalized map, 20-500 kb within 500 kb of Sox2 ({main_label})",
+                        r_map, 1.0, evidence=EXPERIMENTAL, low=0.3, high=None, unit="Pearson r of log2(observed/expected)",
+                        note=prediction + f"{block} kb cells, {used} cells with contacts in both maps."))
+    width = max(2, 100 // block)
+    ins_model, ins_data = _insulation(entry["_coarse"], width), _insulation(data_coarse, width)
+    r_ins, _ = _correlation(ins_model, ins_data, inside)
+    checks.append(check("insulation_correlation", f"Insulation profile within 500 kb of Sox2 ({main_label})",
+                        r_ins, 1.0, evidence=EXPERIMENTAL, low=0.5, high=None, unit="Pearson r",
+                        note=prediction + "Mean contact across each position between the 100 kb on either side."))
+    kb = (index - centre) * block
+    figures.append(figure("insulation", "Insulation around Sox2", x_label="position relative to the Sox2 start (kb)",
+                          y_label="log2 insulation (lower = stronger boundary)",
+                          series=[series("Micro-C", kb[inside].tolist(), ins_data[inside].tolist(), role="experiment",
+                                         style="line"),
+                                  series(f"Model, {main_label}", kb[inside].tolist(), ins_model[inside].tolist(),
+                                         group=main, style="connected")],
+                          note="The SCR lies 105-112 kb to the right of the Sox2 start."))
+
+    # Sox2 promoter - SCR contact relative to the contact expected at that separation.
+    scr = next(e for e in annotation["elements"] if e["id"] == "SCR")
+    scr_beads = np.arange(bead_of(annotation, scr["start"]), bead_of(annotation, scr["end"] - 1) + 1)
+    promoter_beads = np.arange(promoter - 1, promoter + 2)
+    gaps = np.abs(np.subtract.outer(promoter_beads, scr_beads))
+    data_pixels = microc[np.ix_(promoter_beads, scr_beads)]
+    usable = np.isfinite(data_pixels)
+    data_enrichment = float(np.nansum(data_pixels) / np.sum(microc_ps[gaps][usable]))
+    enrichment = {"microc": data_enrichment}
+    for name, case_entry in per_case.items():
+        records = pooled[name]
+        # The stored promoter view gives 1 kb contacts from the promoter bead only.
+        views = np.mean([np.asarray(r["view"][k_main], dtype=float) / r["samples"] for r in records], axis=0)
+        expected = case_entry["_curve"][np.abs(scr_beads - promoter)]
+        enrichment[name] = float(views[scr_beads].sum() / expected.sum())
+    summary["sox2_scr_contact_enrichment"] = enrichment
+    checks.append(check("sox2_scr_enrichment", f"Sox2 promoter - SCR contact over expectation ({main_label})",
+                        math.log2(enrichment[main] / data_enrichment) if enrichment[main] > 0 else None, 0.0,
+                        evidence=EXPERIMENTAL, low=-0.585, high=0.585, unit="log2(model / Micro-C)",
+                        note=prediction + f"Micro-C enrichment {data_enrichment:.2f}, model {enrichment[main]:.2f}; "
+                                          "window: within a factor 1.5."))
+    offsets = np.arange(-300, 301, block)
+    view_series = []
+    with np.errstate(divide="ignore", invalid="ignore"):
+        data_row = np.array([data_ratio[centre, centre + o // block] for o in offsets])
+        model_row = np.array([model_ratio[centre, centre + o // block] for o in offsets])
+    far = np.abs(offsets) >= 15
+    view_series.append(series("Micro-C", offsets[far].tolist(), data_row[far].tolist(), role="experiment", style="line"))
+    view_series.append(series(f"Model, {main_label}", offsets[far].tolist(), model_row[far].tolist(), group=main,
+                              style="connected"))
+    figures.append(figure("promoter_view", "Contacts of the Sox2 promoter relative to expectation",
+                          x_label="position relative to the Sox2 start (kb)", y_label="log2(observed / expected)",
+                          series=view_series, bands=[band("SCR", role="reference", x=(105, 112))],
+                          note=f"{block} kb cells; expectation is the mean at the same separation in the same map."))
+
+    # Distances in nanometres.
+    alexander = measured["sox2_scr_live_distance_alexander2019"]
+    platania = measured["sox2_scr_live_distance_platania2024"]
+    d = entry["distances"]
+    conditional = (f"Conditional on {nm} nm per bead ({KB1_CLOCK['status']}) and on one 2 Mb chain in its own sphere. ")
+    checks.append(check("distance_alexander", f"Mean 3D distance of the Alexander 2019 labels ({main_label})",
+                        d["alexander_sox2_scr"]["mean_3d_nm_with_localization_error"], alexander["mean_3d_distance_nm"],
+                        evidence=EXPERIMENTAL, sem=d["alexander_sox2_scr"]["mean_3d_nm_sem"],
+                        low=round(0.8 * alexander["mean_3d_distance_nm"], 1),
+                        high=round(1.2 * alexander["mean_3d_distance_nm"], 1), unit="nm",
+                        note=prediction + conditional + "Their localization precision is added to the model distance. "
+                                                        "Window: the measured mean +/- 20%."))
+    checks.append(check("distance_platania", f"Median 2D distance of the Platania 2024 labels ({main_label})",
+                        d["platania_sox2_scr"]["median_2d_nm"], platania["median_2d_distance_live_nm"],
+                        evidence=EXPERIMENTAL, sem=d["platania_sox2_scr"]["median_2d_nm_sem"],
+                        low=round(0.8 * platania["median_2d_distance_live_nm"], 1),
+                        high=round(1.2 * platania["median_2d_distance_live_nm"], 1), unit="nm", note=prediction + conditional + "No localization error is added. "
+                                                                   "Window: the measured live median +/- 20%."))
+    ratio = d["alexander_control"]["mean_3d_units"] / d["alexander_sox2_scr"]["mean_3d_units"]
+    checks.append(check("control_pair_farther", f"Control pair across the SCR boundary is farther apart ({main_label})",
+                        ratio, 1.0, evidence=EXPERIMENTAL, low=1.0, high=None, unit="distance ratio",
+                        note=prediction + "Alexander 2019 report a significantly larger distance for labels 43 kb and "
+                                          "164 kb beyond the Sox2 start; their value was not read, so only the "
+                                          "direction is tested."))
+    categories = ["Sox2-SCR, mean 3D (Alexander)", "Sox2-SCR, median 2D (Platania)"]
+    distance_series = [series("Measured", categories, [alexander["mean_3d_distance_nm"],
+                                                       platania["median_2d_distance_live_nm"]], role="experiment")]
+    for name in ("extrusion", "bare", "extrusion_ep"):
+        if name in per_case:
+            dd = per_case[name]["distances"]
+            distance_series.append(series(
+                {"extrusion": "Model, cohesin and CTCF", "bare": "Model, bare chain",
+                 "extrusion_ep": "Model, with E-P well"}[name], categories,
+                [dd["alexander_sox2_scr"]["mean_3d_nm_with_localization_error"], dd["platania_sox2_scr"]["median_2d_nm"]],
+                group=name))
+    figures.append(figure("distances", "Distance between Sox2 and its enhancer", x_label="measurement",
+                          y_label="distance (nm)", categories=categories, series=distance_series,
+                          note=f"Model lengths use {nm} nm per bead (needs review). The two experiments label "
+                               "slightly different positions and report different statistics."))
+
+    if "bare" in per_case and "extrusion" in per_case:
+        b, e = per_case["bare"]["distances"], per_case["extrusion"]["distances"]
+        findings.append("Extrusion changes the Alexander label distance from {:.0f} to {:.0f} nm (before localization "
+                        "error) and the Platania median 2D distance from {:.0f} to {:.0f} nm.".format(
+                            b["alexander_sox2_scr"]["mean_3d_nm"], e["alexander_sox2_scr"]["mean_3d_nm"],
+                            b["platania_sox2_scr"]["median_2d_nm"], e["platania_sox2_scr"]["median_2d_nm"]))
+    slope_short, _ = entry["ps_slopes"][str(cutoffs[k_main])]["5-50"]
+    slope_long, _ = entry["ps_slopes"][str(cutoffs[k_main])]["50-500"]
+    findings.append("Contact decay exponent ({}): {:.2f} at 5-50 kb and {:.2f} at 50-500 kb; Micro-C {:.2f} and {:.2f}."
+                    .format(main_label, slope_short, slope_long, data_slopes["5-50"], data_slopes["50-500"]))
+    findings.append("The two imaging studies imply different sizes for the same region: for a Gaussian coil the mean "
+                    "3D distance is 1.35 times the median 2D distance, but 339 nm is 2.1 times 164 nm.")
+    record = pooled[main][0]
+    if params["time_compression"] != 1 or params["dt"] != 0.004:
+        findings.append("Exploratory settings: extrusion and unloading ran {:g} times faster than the 1 kb clock "
+                        "allows, with dt {:g} (baseline: 0.004). Treat the numbers as a first look.".format(
+                            params["time_compression"], params["dt"]))
+    tau = 125 ** 2 / (3 * math.pi ** 2 * 0.08)
+    findings.append("Each replica sampled {:.0f} reduced time units after burn-in, about {:.1f} relaxation times of a "
+                    "125 kb segment.".format(record["time_done"] * (1 - params["burn_in_fraction"]),
+                                             record["time_done"] * (1 - params["burn_in_fraction"]) / tau))
+    summary["notes"] = ["Micro-C is compared by shape and ratio only; it does not give absolute contact probabilities.",
+                        "One 2 Mb chain in a density-0.3 sphere is confined beyond about 100 kb (docs/JUSUF2026.md).",
+                        "CTCF capture probability = max x s / (s + half), s = peak signal over the genome-wide median "
+                        "(an assumption; parameters ctcf_max_capture and ctcf_half_signal)."]
+    return {"checks": checks, "findings": findings, "figures": figures, "summary": summary}

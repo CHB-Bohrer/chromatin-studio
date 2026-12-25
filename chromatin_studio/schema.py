@@ -109,6 +109,7 @@ def default_config():
 PRESETS = [
     {"id": "coarse_1kb", "group": "main", "name": "1 kb working model · 2 Mb", "description": "The main model: Jusuf et al. 2026 polymer and loop extrusion at 1 kb per bead, with five nucleosome sites inside every bead (occupancy, marks and bound factors per site), a TF, a coactivator that writes H3K27ac, an HP1 reader on an H3K9me3 domain and one transcribed gene. Rates are illustrative; no fitted clock."},
     {"id": "jusuf2026_1kb", "group": "main", "name": "Jusuf 2026 polymer · 2 Mb at 1 kb", "description": "One 2 Mb unit of the Jusuf et al. 2026 loop-extrusion model: 1 kb beads, their bond, angle and soft-core forces, 14 CTCF sites with capture probabilities, 11 sticky enhancer/promoter elements (3 kT) and 300 kb / 240 kb extruders. Reduced time; no fitted clock."},
+    {"id": "sox2_locus_1kb", "group": "main", "name": "Sox2 locus · mouse ES cells · 2 Mb at 1 kb", "description": "mm10 chr3:33.65-35.65 Mb with the Sox2 start at bead 1000: the Jusuf 2026 polymer and extruders, 22 CTCF sites placed and oriented from ChIP-seq peaks and motif strand, and the working model's TF, coactivator, nucleosome sites and gene placed on the Sox2 promoter and its control region 105-112 kb away. Positions are from public data; protein, mark and gene rates are illustrative; no fitted clock."},
     {"id": "nuclear", "group": "reference", "name": "Nuclear neighborhood", "description": "96 kb at 200 bp per bead (480 nucleosome units): six species, two nuclear landmarks, writers, IDRs and cohesin."},
     {"id": "assembly", "group": "reference", "name": "Multivalent assembly", "description": "Explicit flexible sticker chains with higher-order binding on 64 kb at 200 bp per bead; no imposed bodies."},
     {"id": "epigenetic", "group": "reference", "name": "Reader–writer memory", "description": "Mark-dependent binding and spreading on 96 kb at 200 bp per bead."},
@@ -359,6 +360,9 @@ def preset_config(identifier):
         c = jusuf2026_config()
     elif identifier == "coarse_1kb":
         c = coarse_1kb_config()
+    elif identifier == "sox2_locus_1kb":
+        from .loci import sox2_locus_config          # loci imports this module
+        c = sox2_locus_config(extrusion=True, regulation=True)
     elif identifier == "phase_separation":
         # Coarse condensate: each protein is one bead; scaffolds attract each
         # other and clients attract scaffolds through smooth pair wells (kT).
