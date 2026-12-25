@@ -14,7 +14,7 @@ The label is separate from the evidence level (numerical, analytical, experiment
 
 A simulation only knows about the states it has visited. A polymer keeps a memory of how it was started, and that memory fades on the **relaxation time** of the length scale in question, which grows with the square of the genomic separation. A run shorter than that time returns its starting state with noise on top, however many frames it writes. Frames taken close together are also not independent samples, so an error bar computed over frames is too small.
 
-The live-cell clock fit took days because it followed 70,000 beads for 351,000 time units. Most runs of 2026-12-25 followed 240 to 2,000 beads for 240 to 10,000 time units. Measured on the 1 kb chain itself (below), that settles a 2 Mb model only up to a few kb.
+The live-cell clock fit took days because it followed 70,000 beads for 351,000 time units. Most runs of 2026-12-25 followed 240 to 2,000 beads for 240 to 10,000 time units. Measured on the 1 kb chain itself (below), the longest of those settles a 2 Mb model up to about 8 kb, and the shortest up to about 2 kb.
 
 ## The criteria
 
@@ -48,7 +48,29 @@ All apply to a result, not to a study: one study can hold a research-grade numbe
 
 ## How slowly the 1 kb chain relaxes (measured)
 
-@@MEASURED@@
+Measured on 2026-12-25 on the bare 1 kb chain (Jusuf et al. 2026 mechanics, no cohesin, no attraction): 2,000 beads in their density-0.3 sphere, Δt = 0.004, compiled engine on a cloud CPU, 4 runs of 80,000 time units with the first 20,000 discarded, 32 locus pairs per separation. τ is the time at which the autocorrelation of the separation vector falls to 1/e (`sampling.vector_relaxation`). Summary data: [`paper/data/relaxation-1kb.json`](paper/data/relaxation-1kb.json); figure in Section 10 of the paper.
+
+| Separation | τ (time units) | Textbook (Rouse) estimate | Sampled time / τ | Status |
+| --- | --- | --- | --- | --- |
+| 5 kb | 227 | 11 | 266 | resolved |
+| 10 kb | 853 | 42 | 70 | resolved |
+| 14 kb | 1,573 | 83 | 38 | resolved |
+| 20 kb | 3,118 | 169 | 19 | resolved |
+| 35 kb | about 8,900 | 517 | 7 | not resolved |
+| 50 kb | about 16,000 | 1,055 | 4 | not resolved |
+| 80 kb | about 24,000 | 2,700 | 2.5 | not resolved |
+| 125 kb | about 33,000 | 6,590 | 2 | not resolved: three of the four runs did not reach 1/e within 60,000 time units |
+
+With the provisional clock (3.40 ms per unit, needs review) these are 0.8 s at 5 kb, 11 s at 20 kb and about 110 s at 125 kb.
+
+What follows from it:
+
+1. **The textbook estimate is about 20 times too short.** For 5 to 20 kb, τ = 10.8 × s^1.89 time units (s in kb), against s²/2.37 for an isolated segment. A segment inside a longer chain does not relax with one exponential: its vector still holds 0.80 of its correlation after one Rouse time, 0.47 after 10 and 0.23 after 50. The studies of 2026-12-25 sized their runs with the Rouse estimate.
+2. **The tail is long.** After 5 τ the vector still holds 0.16 to 0.19 of its correlation, and 0.1 only after about 19 τ. Squared quantities such as the mean-square distance lose memory faster (integrated time 500 time units at 20 kb), which is why 5 τ of burn-in is workable, but it is also why criterion 2 demands two kinds of starting state and does not rely on the multiple alone. At 125 kb the mean-square distance still differed between the four runs after 60,000 time units (split R-hat 1.19).
+3. **Beyond about 50 kb the chain's own sphere caps the time.** In 2,000 beads the times bend below the law and level near 25,000 to 35,000 time units, because two loci 125 kb apart are already as far apart as the sphere allows. A 400-bead chain caps at 4,900 (measured by the thread on the 1 kb contact mismatch, 8 replicas of 64,000 time units). A larger system follows the law further: 99,000 at 125 kb and 1.4 million at 515 kb if it held that far, which is an extrapolation, not a measurement.
+4. **What a research-grade run costs.** 15 τ per replica (5 discarded, 10 sampled) is 12,800 time units for a result at 10 kb, 47,000 at 20 kb, 240,000 at 50 kb and about 500,000 at 125 kb in a 2 Mb model. On one CPU core with the compiled engine (0.19 ms per step for 2,000 beads) that is 10 minutes, 37 minutes, 3.2 hours and 6.6 hours per replica, times 8 replicas, plus the half-time-step and double-size cases. The longest sampled time on 2026-12-25 was 7,500 time units.
+
+This measurement used 4 runs from one kind of starting state. It is good for sizing runs. Each study still measures τ in its own run, because cohesin, attraction, the chain length and the sphere all change it.
 
 ## How to apply it
 
@@ -82,7 +104,7 @@ The full table is [`paper/data/research-grade-table.md`](paper/data/research-gra
 
 - **Passed on noise (3).** The ideal chain, the worm-like chain and the envelope tethers pass their checks only because their own error bar is as large as the allowed deviation. The worm-like chain run gives a persistence length of 47.9 ± 3.6 nm and cannot tell 45.6 from 50 nm.
 - **Too few replicas and nothing else checked (6).** The three comparisons with experiments (Donovan 3 replicas, Kilic 3, Sox2 search 2), the 1 kb against 200 bp comparison (3), the protein pool (2 to 4) and the droplets (1). None measured a relaxation time or repeated a case at half the time step.
-- **The 1 kb studies of 2026-12-25 (7).** Six are shorter than the chain's own relaxation time, which is every 3D result of that day: the Sox2 locus pilot, the 3D influence test, both strand-crossing results, the environment-size test, and the engine comparison for slow observables. The seventh, the 1D CTCF scan, is long enough (171 cohesin lifetimes, clean control) and lacks only a halved reaction interval and a run from merged code.
+- **The 1 kb studies of 2026-12-25 (7).** Six are shorter than the chain's own relaxation time, which is every 3D result of that day: the Sox2 locus pilot, the 3D influence test, both strand-crossing results, the environment-size test, and the engine comparison for slow observables. The seventh, the 1D CTCF scan, has a long enough production (171 cohesin lifetimes, clean control); its burn-in was 4.3 lifetimes where 5 are needed, and it lacks a halved reaction interval and a run from merged code.
 - **Long and careful, but never measured against its relaxation time (7).** The three polymer clocks, the bead-interior tables and spreading factor, the contact rule and the isolated-segment free energies. These took days and include their own stationarity or time-step checks; what is missing is the measured relaxation time that says whether days were enough.
 
 None of the 23 is known to be wrong. The label means the run cannot yet show that it is right.
@@ -91,7 +113,14 @@ None of the 23 is known to be wrong. The label means the run cannot yet show tha
 
 Generated table: [`paper/data/research-grade-reruns.md`](paper/data/research-grade-reruns.md).
 
-@@RERUN_SUMMARY@@
+Thirteen reruns would settle the 23 preliminary results. Sizes follow from the measured relaxation times and costs from measured step times (compiled engine, one cloud core: 98 ns per bead per step for a bare chain; the 2 Mb Sox2 locus with cohesin 0.23 to 0.28 ms per step with reactions every 16 to 64 steps and 0.58 ms with reactions every step; the same locus among 13,000 filler particles 2.35 ms). They are estimates, good to about a factor of two, and each run measures its own relaxation time before its length is final.
+
+- **Cheap, cloud, about 450 core-hours in all** (5 days on one 4-core session, less when spread over the threads that own the studies): the three closed-form checks, strand crossing, environment size, the 3D influence test, the engine comparison and the comparisons with experiments.
+- **Sox2 locus, the expensive one:** 1,300 to 3,900 core-hours on the home PC's processor for 8 replicas with and 8 without cohesin inside surroundings, because one replica needs 500,000 to 1.5 million time units. The time-step and reaction-interval checks on the 2 Mb locus alone add about 440 core-hours.
+- **Clocks:** first an analysis of the saved frames of the two 70,000-bead runs, under an hour and no new simulation (`tools/calibration/jusuf2026-clock/sampling_70k.py`). A full-length rerun would take about a month of the RTX 3090 per trajectory and is not recommended while the data limit the clock to a factor of two.
+- **Waiting on other work:** the 1 kb against 200 bp comparison and the contact rule wait for the corrected 200 bp reference chain; the bead-interior tables and the protein pool need small additions on the home PC.
+
+No long run was started by this audit. Long runs need the owner's go-ahead (`AGENTS.md`).
 
 ## Sources
 

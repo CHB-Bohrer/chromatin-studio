@@ -4,8 +4,24 @@
  "note": "Facts of the run behind every simulation result in the paper, taken from docs/PROJECT_STATUS.md and the collected reports. The label is computed from these facts by chromatin_studio.sampling.grade (python docs/paper/analysis/research_grade.py). After a rerun change the facts, never a label.",
  "relaxation_law": {
   "model": "bare 1 kb chain (Jusuf 2026 mechanics), 2,000 beads in its density-0.3 sphere",
-  "tau_time_units": "14.3 x (separation in kb)^2",
-  "measured_up_to_kb": 50.0
+  "tau_time_units": "10.8 x (separation in kb)^1.89",
+  "resolved_from_kb": 5,
+  "resolved_to_kb": 20.0,
+  "measured": {
+   "5": 227,
+   "10": 853,
+   "14": 1573,
+   "20": 3118
+  },
+  "not_resolved": {
+   "35": 8900,
+   "50": 16000,
+   "80": 24000,
+   "125": 33000
+  },
+  "run": "4 runs of 80,000 time units (first 20,000 discarded), 32 locus pairs per separation, time step 0.004, compiled engine, cloud CPU, 2026-12-25",
+  "definition": "time at which the autocorrelation of the separation vector falls to 1/e (chromatin_studio.sampling.vector_relaxation)",
+  "note": "Values beyond 20 kb come from runs shorter than 10 of them and may change. Beyond about 80 kb the 2,000-bead chain's own sphere caps the time; a larger system follows the law further."
  },
  "results": [
   {
@@ -328,7 +344,7 @@
    "result": "1 kb polymer clock, 70,000 beads (21.3 nm, 3.40 ms per unit)",
    "section": "11",
    "run": "2 runs of 70,000 beads (68 separate 2 Mb segments), burn-in 101,000 and production 250,000 time units",
-   "basis": "PROJECT_STATUS 2026-12-06. The probe pair is 515 kb apart. Its relaxation time was not measured; the textbook (Rouse) lower bound is 112,000 time units, and the 2 Mb chain measured here relaxes several times more slowly than that estimate. Burn-in ended when the pair's mean-square distance levelled. The 515 kb pair lies beyond the 448 kb at which this chain's own sphere shortens distances. Time step: 0.008 against 0.004 failed by 0.05% in bond length, so 0.004 was used; 0.004 against 0.002 agreed within 0.8% on the 2,000-bead chain. The clock's factor-of-two range comes from the data (two acquisition sets differ 1.5-fold), not from sampling.",
+   "basis": "PROJECT_STATUS 2026-12-06. The probe pair is 515 kb apart. Its relaxation time was not measured. The textbook (Rouse) estimate is 112,000 time units and is used here as a lower bound; the law measured at 5 to 20 kb on the 2,000-bead chain (10.8 x s^1.89) would give 1.4 million if it held to 515 kb. Burn-in ended when the pair's mean-square distance levelled. The 515 kb pair lies beyond the 448 kb at which this chain's own sphere shortens distances. Time step: 0.008 against 0.004 failed by 0.05% in bond length, so 0.004 was used; 0.004 against 0.002 agreed within 0.8% on the 2,000-bead chain. The clock's factor-of-two range comes from the data (two acquisition sets differ 1.5-fold), not from sampling.",
    "facts": {
     "kind": "steady_state",
     "scale": "production",
@@ -350,6 +366,7 @@
      "precision": "a fitted estimate reported with its own interval"
     }
    },
+   "missing": "Relaxation time of the 515 kb pair not measured: the run is at most 2.2 relaxation times long by the textbook lower bound (10 needed) and about 0.2 if the law measured at 5 to 20 kb holds; one kind of starting state; the pair lies beyond the 448 kb at which the sphere acts",
    "rerun": "clock"
   },
   {
@@ -477,11 +494,11 @@
    "result": "Sox2 locus against Micro-C and imaging (pilot)",
    "section": "11",
    "run": "4 replicas per case, 2,000 beads, burn-in 2,500 and production 7,500 time units",
-   "basis": "docs/paper/data/component-sox2_locus.json and the raw pilot runs. The tracked pairs are 125 kb apart. Measured on the pilot itself, their separation vector keeps 0.66 to 0.86 of its correlation after 3,200 time units and never falls to 1/e; even the 14 kb pair still holds 0.25 to 0.38. The value used here is the fitted law of the bare chain.",
+   "basis": "docs/paper/data/component-sox2_locus.json and the raw pilot runs. The tracked pairs are 125 kb apart. Measured on the pilot itself, their separation vector keeps 0.66 to 0.86 of its correlation after 3,200 time units and never falls to 1/e. On the bare chain (4 runs of 80,000 time units) it falls to 1/e after about 33,000 time units, in runs only 2 of those long, so that value is itself not resolved.",
    "facts": {
     "kind": "steady_state",
     "scale": "pilot",
-    "tau": 223438.0,
+    "tau": 33000.0,
     "tau_source": "measured",
     "tau_resolved": false,
     "burn_in": 2500.0,
@@ -518,18 +535,22 @@
      "starts": "constant-rate kinetics with a known spectrum; memory of the start is below 1% after the burn-in"
     }
    },
-   "rerun": "influence"
+   "rerun": "influence",
+   "report": {
+    "file": "component-region_influence.json",
+    "result": "ctcf_scan"
+   }
   },
   {
    "id": "influence_domains",
    "result": "Influence readout: erasing one of three sticky domains (3D)",
    "section": "10",
    "run": "8 replicates, 240 beads, burn-in 240 and production 240 time units",
-   "basis": "docs/paper/data/component-region_influence.json. The domains span 130 kb; the bare chain alone needs about 241,670 time units at that separation by the fitted law, and sticky domains rearrange more slowly. A and B shared a cluster in 7 of 8 starts.",
+   "basis": "docs/paper/data/component-region_influence.json. The relaxation time of the three domains was not measured. A bare chain of 400 beads in its sphere needs up to 4,900 time units (measured by the contact thread), so 3,000 is taken here as a rough lower value for 240 beads; sticky domains rearrange more slowly. A and B shared a cluster in 7 of 8 starts.",
    "facts": {
     "kind": "paired",
     "scale": "standard",
-    "tau": 241670.0,
+    "tau": 3000.0,
     "tau_source": "assumed",
     "burn_in": 240.0,
     "production": 240.0,
@@ -538,18 +559,22 @@
     "control_clean": true,
     "provenance_clean": false
    },
-   "rerun": "influence"
+   "rerun": "influence",
+   "report": {
+    "file": "component-region_influence.json",
+    "result": "domain_coupling"
+   }
   },
   {
    "id": "crossing_rate",
    "result": "Strand-crossing rate against soft-core height",
    "section": "10",
    "run": "2 replicas per height, 600 beads, 1,280 time units",
-   "basis": "docs/paper/data/component-strand_crossing.json. A local rate counted from 3,756 events at the default core; taken here against the measured relaxation of a 10 kb separation.",
+   "basis": "docs/paper/data/component-strand_crossing.json. A local rate counted from 3,756 events at the default core; taken here against the measured relaxation time of a 10 kb separation (853 time units).",
    "facts": {
     "kind": "steady_state",
     "scale": "standard",
-    "tau": 1430.0,
+    "tau": 853.0,
     "tau_source": "measured",
     "tau_resolved": true,
     "burn_in": 8.0,
@@ -559,45 +584,56 @@
     "precision_ratio": 0.12,
     "provenance_clean": false
    },
-   "rerun": "crossing"
+   "rerun": "crossing",
+   "report": {
+    "file": "component-strand_crossing.json",
+    "result": "crossing_rate"
+   }
   },
   {
    "id": "crossing_mixing",
    "result": "Do territories mix faster when strands cross?",
    "section": "10",
    "run": "2 replicas per height, four 150-bead blocks, 1,280 time units",
-   "basis": "docs/paper/data/component-strand_crossing.json. A relaxation followed from separate territories. A 150-bead block needs about 321,750 time units by the fitted law (10,000 by the textbook estimate used in the study).",
+   "basis": "docs/paper/data/component-strand_crossing.json. A relaxation followed from separate territories. The mixing time of a 150-bead block was not measured; about 10,000 time units is taken here (the study's own estimate, between the 4,900 measured for a whole 400-bead chain and the 33,000 for 125 kb in a 2,000-bead chain).",
    "facts": {
     "kind": "relaxation",
     "scale": "standard",
-    "tau": 321750.0,
+    "tau": 10000.0,
     "tau_source": "assumed",
     "production": 1280.0,
     "replicas": 2,
     "independent_starts": true,
     "provenance_clean": false
    },
-   "rerun": "crossing"
+   "rerun": "crossing",
+   "report": {
+    "file": "component-strand_crossing.json",
+    "result": "mixing"
+   }
   },
   {
    "id": "environment_size",
    "result": "Environment size: where the sphere distorts a chain alone",
    "section": "10",
    "run": "2 replicas per size, 250 to 2,000 beads, burn-in 600 and production 600 time units",
-   "basis": "docs/paper/data/component-environment_size.json. The onset for 2,000 beads is put at 34 kb, where the measured relaxation time is 16,531 time units. None of its 10 checks carries a standard error.",
+   "basis": "docs/paper/data/component-environment_size.json. The onset for 2,000 beads is put at 34 kb, where the relaxation time is about 8,900 time units (measured at 35 kb in runs 7 of those long, so not yet resolved). None of its 10 checks carried a standard error.",
    "facts": {
     "kind": "steady_state",
     "scale": "standard",
-    "tau": 16531.0,
+    "tau": 8900.0,
     "tau_source": "measured",
-    "tau_resolved": true,
+    "tau_resolved": false,
     "burn_in": 600.0,
     "production": 600.0,
     "replicas": 2,
     "independent_starts": true,
     "provenance_clean": false
    },
-   "rerun": "environment"
+   "rerun": "environment",
+   "report": {
+    "file": "component-environment_size.json"
+   }
   },
   {
    "id": "engine_equivalence",
@@ -627,7 +663,7 @@
    "id": "closed_form",
    "name": "Closed-form checks that passed on noise",
    "settles": "Ideal chain, worm-like chain, envelope tethers",
-   "size": "Ideal chain 16 replicas at 5 times the length; worm-like chain 32 replicas of 10 million steps (27 times the data); tethers 40 replicas",
+   "size": "Ideal chain: 16 replicas at 5 times the length. Worm-like chain: 32 replicas of 10 million steps (27 times the data). Tethers: 40 replicas",
    "machine": "Cloud",
    "cost": "About 10 core-hours (3 h on 4 cores)",
    "core_hours": 10
@@ -636,37 +672,64 @@
    "id": "crossing",
    "name": "Strand crossing",
    "settles": "Crossing rate against core height; whether territories mix faster",
-   "size": "Rate: 8 replicas per height, 21,000 time units each (15 relaxation times at 10 kb), one height also at half the time step. Mixing: 8 replicas per height followed for 644,000 time units (2 relaxation times of a 150 kb block)",
+   "size": "Rate: 8 replicas per height of 12,800 time units (15 relaxation times at 10 kb), the default height also at half the time step. Mixing: 8 replicas per height followed for 2 relaxation times of a 150 kb block, which the first replica measures (about 10,000 time units expected in a 600-bead chain)",
    "machine": "Cloud, compiled engine",
-   "cost": "About 73 core-hours (18 h on 4 cores)",
-   "core_hours": 73.3
+   "cost": "About 5 core-hours of integration; the crossing counter adds to it",
+   "core_hours": 5
   },
   {
    "id": "environment",
    "name": "Environment size",
    "settles": "Where a chain alone in its sphere stops matching the large chain, with error bars",
-   "size": "8 replicas per size (250 to 4,000 beads), each 15 relaxation times of 1.5 times its onset separation (for 2,000 beads: 558,000 time units); the 2,000-bead case also at half the time step",
-   "machine": "Cloud, compiled engine",
-   "cost": "About 400 core-hours (4.1 days on 4 cores)",
-   "core_hours": 396.0
+   "size": "8 replicas per size (250 to 4,000 beads) of 360,000 time units, which is 15 relaxation times at 64 to 80 kb in the 2,000-bead chain; the 2,000-bead case also at half the time step",
+   "machine": "Cloud or home PC processor, compiled engine",
+   "cost": "About 230 core-hours (2.4 days on 4 cores, 1.2 days with 8 runs side by side)",
+   "core_hours": 230
+  },
+  {
+   "id": "sox2_checks",
+   "name": "Sox2 locus, 2 Mb model alone: time step and reaction interval",
+   "settles": "Whether the time step (0.004) and reactions every 64 steps change the locus results",
+   "size": "8 replicas per case of 500,000 time units (15 relaxation times at 125 kb in the 2 Mb sphere, about 33,000 each): with and without cohesin, the cohesin case again at half the time step and again with reactions every step",
+   "machine": "Home PC processor or cloud, compiled engine",
+   "cost": "About 440 core-hours (2.3 days with 8 runs side by side)",
+   "core_hours": 440
   },
   {
    "id": "sox2",
-   "name": "Sox2 locus against Micro-C and imaging",
-   "settles": "Contact map, insulation, Sox2 to SCR contact and distance, with and without cohesin",
-   "size": "8 replicas per case, 3,352,000 time units each (15 relaxation times at 125 kb; the law is measured to 50 kb and extrapolated beyond, so the first replica must confirm it), for the 2 Mb locus and for the locus inside 4 Mb, plus the cohesin case at half the time step. The current `standard` scale is 60,000 time units",
-   "machine": "Home PC processor (compiled engine), or cloud in several sittings",
-   "cost": "About 4,500 core-hours (23 days with 8 runs side by side)",
-   "core_hours": 4468.8
+   "name": "Sox2 locus inside its surroundings (15,500 particles)",
+   "settles": "Contact map, insulation, Sox2 to SCR contact and distance against Micro-C and imaging",
+   "size": "8 replicas with and 8 without cohesin. Each needs 15 relaxation times at 125 kb: 500,000 time units if the 2 Mb value holds, 1.5 million if the law measured at 5 to 20 kb extends to 125 kb in the larger sphere. The study's `production` scale has 6 replicas of 500,000 and extends from its checkpoints",
+   "machine": "Home PC processor, compiled engine (2.35 ms per step measured on one cloud core)",
+   "cost": "About 1,300 to 3,900 core-hours (7 to 20 days with 8 runs side by side)",
+   "core_hours": 2600
   },
   {
    "id": "influence",
    "name": "Influence readout",
    "settles": "CTCF deletion scan (1D) from merged code with the reaction interval halved; three sticky domains (3D)",
-   "size": "CTCF scan: as before plus one run at half the interval (minutes). Domains: 8 replicates, 1,208,000 time units before the fork and 2,417,000 per arm (relaxation at 130 kb; sticky domains may need more, to be measured), plus a doubled chain",
+   "size": "CTCF scan: as before plus one run at half the interval. Domains: 8 replicates, each 5 relaxation times before the fork and 10 per arm for 5 arms, plus a doubled chain. The relaxation time of the sticky domains is measured in the first replicate (a bare chain of that size needs a few thousand time units)",
    "machine": "Cloud, compiled engine",
-   "cost": "About 300 core-hours (76 h on 4 cores)",
-   "core_hours": 303.9
+   "cost": "CTCF scan under 1 core-hour. Domains about 20 to 100 core-hours, depending on the measured relaxation time",
+   "core_hours": 60
+  },
+  {
+   "id": "experiments",
+   "name": "Comparisons with experiments at 200 bp and 10 kb",
+   "settles": "Donovan (nucleosome and factor kinetics), Kilic (HP1 residence), Sox2 search",
+   "size": "8 replicas per case instead of 2 or 3, relaxation time measured in the first replica, one case each at half the time step and in a doubled confinement",
+   "machine": "Cloud or home PC processor",
+   "cost": "About 3 to 4 times the original runs; an estimated 50 to 100 core-hours, firm once the relaxation times are measured",
+   "core_hours": 75
+  },
+  {
+   "id": "engines",
+   "name": "Fast engines against the reference engine, slow observables",
+   "settles": "Whether chain size and loop size agree between engines, not only fast observables",
+   "size": "8 replicas per engine of 15 cohesin lifetimes (112,500 time units) on a 300-bead model with cohesin, where the reference engine is affordable",
+   "machine": "Cloud",
+   "cost": "About 20 to 40 core-hours",
+   "core_hours": 30
   },
   {
    "id": "resolution",
@@ -678,20 +741,11 @@
    "core_hours": null
   },
   {
-   "id": "experiments",
-   "name": "Comparisons with experiments at 200 bp and 10 kb",
-   "settles": "Donovan (nucleosome and factor kinetics), Kilic (HP1 residence), Sox2 search",
-   "size": "8 replicas per case instead of 2 or 3, relaxation time measured in the first replica, one case each at half the time step and in a doubled confinement",
-   "machine": "Cloud or home PC processor",
-   "cost": "About 3 to 4 times the original runs: an estimated 50 to 100 core-hours, firm once the relaxation times are measured",
-   "core_hours": 75
-  },
-  {
    "id": "bead_tables",
    "name": "Bead-interior tables and spreading factor",
    "settles": "Capture and release tables of the three factors; the 1.72 spreading factor",
-   "size": "Existing replicas are enough. Add: measured relaxation time of the 15-nucleosome chain, 20 patterns at half the time step, 20 in a doubled confinement; record replicas and length of the spreading run",
-   "machine": "Home PC (as the original)",
+   "size": "The existing replicas are enough. Add the measured relaxation time of the 15-nucleosome chain, 20 patterns at half the time step and 20 in a doubled confinement; record replicas and length of the spreading run",
+   "machine": "Home PC, as the original",
    "cost": "About a quarter of the original table runs",
    "core_hours": null
   },
@@ -700,7 +754,7 @@
    "name": "Protein pool against explicit diffusion",
    "settles": "Depletion factor 0.39 and release distance",
    "size": "8 seeds per combination instead of 2 to 4, run to 10 times the slowest capture time",
-   "machine": "Home PC GPU (as the original)",
+   "machine": "Home PC GPU, as the original",
    "cost": "About 4 times the original runs",
    "core_hours": null
   },
@@ -717,19 +771,10 @@
    "id": "clock",
    "name": "Polymer clocks",
    "settles": "1 kb clock (70,000 beads); 200 bp clock",
-   "size": "1 kb: no new simulation first. Measure the relaxation of the 515 kb pair and the drift between halves on the saved frames of the two finished runs. A rerun to 15 relaxation times would need about 56,891,000 time units per trajectory if the law holds to 515 kb. 200 bp: 4 more replicas and all 8 at half the time step",
-   "machine": "Home PC (frames are there)",
-   "cost": "Analysis: under an hour. Full 1 kb rerun: about 160 days of the RTX 3090, not recommended while the data limit the clock to a factor of two",
+   "size": "1 kb, step 1: no new simulation. On the saved frames of the two finished runs, measure how far the 515 kb pair vector decorrelates, the drift between halves, and distances on every scale against the first frames. Step 2, only if step 1 shows drift: one trajectory of 250,000 time units from a different kind of start. A rerun to 15 relaxation times would be 21.6 million time units per trajectory if the measured law extends to 515 kb. 200 bp: 4 more replicas and all 8 at half the time step",
+   "machine": "Home PC (the frames are there); RTX 3090 for step 2",
+   "cost": "Step 1 under an hour. Step 2 about 10 h of the 3090. Full rerun about 31 days of the 3090 per trajectory: not recommended while the data limit the clock to a factor of two",
    "core_hours": null
-  },
-  {
-   "id": "engines",
-   "name": "Fast engines against the reference engine, slow observables",
-   "settles": "Whether chain size and loop size agree between engines, not only fast observables",
-   "size": "8 replicas per engine of 15 cohesin lifetimes (112,500 time units) on a 300-bead model with cohesin, where the reference engine is affordable",
-   "machine": "Cloud",
-   "cost": "About 40 core-hours (10 h on 4 cores)",
-   "core_hours": 40
   }
  ]
 }
