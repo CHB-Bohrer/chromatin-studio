@@ -20,6 +20,7 @@ apart along the chain (``far_pair_hist``) and one per separation up to 60 beads
 
 Requires numba (not a dependency of the application; ``pip install numba``).
 """
+import json
 import math
 import os
 import sys
@@ -356,7 +357,7 @@ class Chain:
     """B replicas of an N-monomer chain. ``classes``: (B, N) ints; ``table``: one class-by-class depth
     table, or a list of tables with ``table_of`` giving each replica's table."""
 
-    def __init__(self, classes, table, params, radius, dt, seed=0, table_of=None, skin=1.2):
+    def __init__(self, classes, table, params, radius, dt, seed=0, table_of=None, skin=1.2, start_fraction=0.85):
         self.p = dict(params)
         self.dt, self.radius, self.seed, self.skin = float(dt), float(radius), int(seed), float(skin)
         self.cls = np.ascontiguousarray(classes, dtype=np.int64)
@@ -367,16 +368,19 @@ class Chain:
         self.has_wells = bool(np.any(self.tables != 0))
         self.kappa = self.p["persistence"] / self.p["bond_length"] - self.p.get("zigzag", 0.0)
         self.rng = np.random.default_rng(self.seed)
-        self.x = self._grow()
+        self.x = self._grow(start_fraction)
         self.rng_state = np.zeros((self.B, 4), dtype=np.uint64)      # one xoshiro256++ stream per replica
         for b, sd in enumerate(self.rng.integers(1, 2 ** 62, self.B)):
             _rng_seed(int(sd), self.rng_state[b])
         self.steps = 0
         self.list_max = 0
 
-    def _grow(self):
-        """Confined random walk (overlaps allowed; the bounded soft core removes them)."""
-        b, lim = self.p["bond_length"], 0.85 * self.radius
+    def _grow(self, fraction=0.85):
+        """Confined random walk (overlaps allowed; the bounded soft core removes them).
+
+        The walk stays within ``fraction`` of the radius: 0.85 is the standard start, a small
+        value (0.5) a compressed one, for checking that results do not depend on the start."""
+        b, lim = self.p["bond_length"], fraction * self.radius
         x = np.zeros((self.B, self.N, 3))
         for i in range(1, self.N):
             step = self.rng.standard_normal((self.B, 3))
@@ -419,8 +423,15 @@ class Chain:
 
 def run(chain, *, warmup_steps, production_steps, sample_every, cutoffs_nm, log=print, label="",
         monomer_separations=101, far_sep=None, far_bin_nm=2.0, far_max_nm=120.0, chunk=20000,
-        monomer_cutoffs_nm=()):
+        monomer_cutoffs_nm=(), checkpoint=None, checkpoint_s=600.0):
     """Warm up, then sample. Returns the arrays of chain_gpu.run plus the extra accumulators.
+
+    ``checkpoint``: a file path. The run saves its whole state there every ``checkpoint_s`` seconds
+    (positions, each replica's random-number state, all accumulators) and, when the file exists
+    and belongs to the same run, continues from it. A continued run is statistically the same
+    run, not bit for bit: the neighbour list is rebuilt at the restart, which changes the order
+    of additions. ``contact_series`` in the result is the number of beads within the first
+    cutoff of a bead, per sample and replica, for drift and autocorrelation checks.
 
     counts are filled for i <= j only and symmetrised on return. ``monomer_cutoffs_nm`` adds
     ``monomer_contacts``: for each cutoff and bead pair, the mean number of monomer pairs (one
@@ -441,9 +452,41 @@ def run(chain, *, warmup_steps, production_steps, sample_every, cutoffs_nm, log=
     mcut2 = np.array([(c / nm) ** 2 for c in monomer_cutoffs_nm])
     mono_contacts = np.zeros((len(monomer_cutoffs_nm), chain.B, M, M))
     samples = [0, 0]
+    n_samples = production_steps // sample_every
+    series = np.zeros((n_samples, chain.B))
     t0 = time.time()
-    done = min(2000, warmup_steps)
-    chain.step(done, max_force=50.0)                 # capped forces until random-walk overlaps are gone
+    state = dict(counts=counts, dist_sum=dist_sum, dist2_sum=dist2_sum, mono2=mono2, far_hist=far_hist,
+                 sep_hist=sep_hist, mono_contacts=mono_contacts, series=series)
+    key = np.array(json.dumps([chain.B, chain.N, warmup_steps, production_steps, sample_every, list(cutoffs_nm), chain.seed,
+                               chain.dt, chain.radius, sorted(chain.p.items()), chain.cls.tolist() if chain.cls.any() else 0,
+                               chain.tables.tolist()], default=float))
+    done, first = 0, 0
+
+    def save(done, s_next):
+        tmp = checkpoint + ".tmp.npz"
+        np.savez(tmp, key=key, done=done, s_next=s_next, samples=np.array(samples), x=chain.x, rng_state=chain.rng_state,
+                 chain_steps=chain.steps, elapsed=time.time() - t0, **state)
+        os.replace(tmp, checkpoint)
+
+    if checkpoint and os.path.exists(checkpoint):
+        with np.load(checkpoint) as ck:
+            if str(ck["key"]) != str(key):
+                raise ValueError(f"{checkpoint} belongs to a different run (chain, lengths, time step or seed differ); "
+                                 "delete it or use another output folder")
+            for name, arr in state.items():
+                arr[...] = ck[name]
+            chain.x[...] = ck["x"]
+            chain.rng_state[...] = ck["rng_state"]
+            chain.steps = int(ck["chain_steps"])
+            samples = [int(v) for v in ck["samples"]]
+            done, first = int(ck["done"]), int(ck["s_next"])
+            t0 -= float(ck["elapsed"])
+        log(f"{label} continued from {checkpoint}: warm-up step {done}, sample {first}/{n_samples}")
+    last_save = time.time()
+    if done == 0:
+        done = min(2000, warmup_steps)
+        chain.step(done, max_force=50.0)             # capped forces until random-walk overlaps are gone
+    warm = done < warmup_steps
     while done < warmup_steps:
         k = min(chunk, warmup_steps - done)
         chain.step(k)
@@ -451,14 +494,19 @@ def run(chain, *, warmup_steps, production_steps, sample_every, cutoffs_nm, log=
         lm, lx = chain.bond_stats()
         if not math.isfinite(lm):
             raise FloatingPointError("chain blew up")
+        if checkpoint and time.time() - last_save > checkpoint_s:
+            save(done, 0)
+            last_save = time.time()
     lm, lx = chain.bond_stats()
-    log(f"{label} warmup {done} steps, bond mean {lm:.3f} max {lx:.3f} ({time.time() - t0:.0f}s)")
-    n_samples = production_steps // sample_every
-    for s in range(n_samples):
+    if warm or first == 0:
+        log(f"{label} warmup {done} steps, bond mean {lm:.3f} max {lx:.3f} ({time.time() - t0:.0f}s)")
+    for s in range(first, n_samples):
         chain.step(sample_every)
         half = 0 if s < n_samples // 2 else 1
+        before = counts[half][0].sum(axis=(1, 2))
         _sample(chain.x, p["group"], cut2, counts[half], dist_sum, dist2_sum, mono2, far_hist[half],
                 far_sep, far_bin_nm / nm, sep_hist)
+        series[s] = (2 * (counts[half][0].sum(axis=(1, 2)) - before) - 2 * M) / M     # i <= j filled, diagonal always in contact
         if len(mcut2):
             _sample_monomer_contacts(chain.x, p["group"], mcut2, mono_contacts)
         samples[half] += 1
@@ -467,9 +515,14 @@ def run(chain, *, warmup_steps, production_steps, sample_every, cutoffs_nm, log=
             if not math.isfinite(lm):
                 raise FloatingPointError("chain blew up")
             log(f"{label} sample {s + 1}/{n_samples} bond mean {lm:.3f} max {lx:.3f} ({time.time() - t0:.0f}s)")
+        if checkpoint and time.time() - last_save > checkpoint_s:
+            save(done, s + 1)
+            last_save = time.time()
+    if checkpoint:
+        save(done, n_samples)
     total = max(1, sum(samples))
     sym = lambda a: a + np.swapaxes(a, -1, -2) - np.einsum("...ii->...i", a)[..., None] * np.eye(M)
-    return dict(counts=sym(counts).astype(np.float32), samples=np.array(samples),
+    return dict(counts=sym(counts).astype(np.float32), samples=np.array(samples), contact_series=series,
                 mean_distance=(sym(dist_sum) / total).astype(np.float32),
                 mean_sq_distance=(sym(dist2_sum) / total).astype(np.float32),
                 monomer_sq_distance=mono2 / total, far_pair_hist=far_hist, far_sep=far_sep,

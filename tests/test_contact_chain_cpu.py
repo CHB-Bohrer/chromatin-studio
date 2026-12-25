@@ -8,6 +8,7 @@ import pytest
 pytest.importorskip("numba")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools", "calibration", "contacts"))
 import chain_cpu  # noqa: E402
+import chain_params  # noqa: E402
 
 PARAMS = dict(bond_length=0.85, bond_k=45.0, persistence=-1.2, repulsion=8.0, sigma=0.85, confinement_k=30.0,
               diffusion=0.08, well_radius=1.25, min_sep=3, group=5, nm_per_unit=12.94, nucleosomes_per_monomer=1)
@@ -100,3 +101,36 @@ def test_sampler_counts_contacts():
     assert np.allclose(P[1], 1.0)                      # every bead pair is within 1 um
     assert np.allclose(P[0], np.swapaxes(P[0], -1, -2)) and np.allclose(np.diagonal(P[0, 0]), 1.0)
     assert res["mean_sq_distance"][0, 0, 3] > res["mean_sq_distance"][0, 0, 1] > 0
+
+
+def test_run_continues_from_checkpoint(tmp_path):
+    """An interrupted run continues from its saved state and finishes with every sample taken."""
+    params = dict(chain_params.COARSE)
+    kwargs = dict(warmup_steps=400, production_steps=2000, sample_every=100, cutoffs_nm=(32.0,), log=lambda m: None)
+
+    def chain():
+        return chain_cpu.Chain(np.zeros((2, 40), dtype=int), np.zeros((1, 1)), params, 4.0, dt=0.008, seed=3)
+
+    whole = chain_cpu.run(chain(), **kwargs)
+    per_bead = 2 * np.triu(whole["counts"].sum(0)[0], 1).sum(axis=(1, 2)) / whole["samples"].sum() / 40
+    assert np.allclose(whole["contact_series"].mean(0), per_bead)           # the series is the contacts per bead
+
+    path = str(tmp_path / "checkpoint.npz")
+
+    class Stop(Exception):
+        pass
+
+    def interrupt(message):
+        if "sample 8/20" in message:
+            raise Stop
+
+    with pytest.raises(Stop):
+        chain_cpu.run(chain(), **dict(kwargs, log=interrupt), checkpoint=path, checkpoint_s=0.0)
+    messages = []
+    rest = chain_cpu.run(chain(), **dict(kwargs, log=messages.append), checkpoint=path, checkpoint_s=0.0)
+    assert any("continued from" in m for m in messages)
+    assert rest["samples"].sum() == 20
+    assert np.array_equal(rest["contact_series"][:7], whole["contact_series"][:7])     # same trajectory up to the stop
+    assert (rest["contact_series"][7:] > 0).all()
+    with pytest.raises(ValueError):                                         # a checkpoint of another run is refused
+        chain_cpu.run(chain(), **dict(kwargs, production_steps=3000), checkpoint=path)

@@ -18,7 +18,10 @@ no baseline: pass ``--eps 0.4 0.8 1.2`` with ``--chain legacy`` for the earlier 
 adds the replicas of depth E from an earlier reference, with their layouts and
 final coordinates, so an unequilibrated depth can run on.
 
-``--backend cpu`` runs on CPU cores (chain_cpu.py, needs numba; no checkpoints).
+``--backend cpu`` runs on CPU cores (chain_cpu.py, needs numba). It saves its state to
+``checkpoint-cpu.npz`` every ``--checkpoint-min`` minutes and continues from it when started
+again with the same arguments. ``--start-fraction 0.5`` starts every chain compressed, for
+the check that two different starts give the same contacts.
 ``--chain legacy`` uses the stiff reference chain of the runs before 2026-12-25
 (chain_params.FINE_LEGACY) instead of the zigzag chain. ``--mM`` defaults to
 0.34; ``--mM matched`` uses the 1 kb model's own packing (0.258 mM), so both
@@ -59,6 +62,8 @@ def main():
     ap.add_argument("--max-temp", type=float, default=80.0, help="pause above this GPU temperature (C)")
     ap.add_argument("--neighbors", type=int, default=160, help="Verlet list length; the run stops if more monomers fall within the cutoff")
     ap.add_argument("--checkpoint-min", type=float, default=10.0)
+    ap.add_argument("--start-fraction", type=float, default=0.85,
+                    help="CPU backend: the starting walk fills this fraction of the radius (0.5: a compressed start)")
     ap.add_argument("--layouts", default=None, help="kind:count,... per depth (default half blocks, half domains)")
     ap.add_argument("--continue-from", default=None, help="earlier reference directory")
     ap.add_argument("--continue-eps", type=float, nargs="*", default=[])
@@ -103,7 +108,8 @@ def main():
     radius = confinement_radius(params, n, a.mM)
     if a.backend == "cpu":
         import chain_cpu
-        chain = chain_cpu.Chain(classes, table, params, radius, dt=a.ddt / params["diffusion"], seed=a.seed)
+        chain = chain_cpu.Chain(classes, table, params, radius, dt=a.ddt / params["diffusion"], seed=a.seed,
+                                start_fraction=a.start_fraction)
         if x_prev is not None:
             chain.x[len(counts) - len(x_prev):] = x_prev
     else:
@@ -130,10 +136,11 @@ def main():
     extra = {}
     if a.backend == "cpu":
         res = chain_cpu.run(chain, warmup_steps=a.warmup, production_steps=a.production, sample_every=a.sample_every,
-                            cutoffs_nm=CUTOFFS_NM, log=log, label="ref")
+                            cutoffs_nm=CUTOFFS_NM, log=log, label="ref",
+                            checkpoint=os.path.join(a.out, "checkpoint-cpu.npz"), checkpoint_s=60 * a.checkpoint_min)
         guard_summary, overflow, final_x = "CPU backend: no GPU guard", chain.list_max, chain.x
         extra = dict(mean_sq_distance=res["mean_sq_distance"], separation_hist=res["separation_hist"].astype(np.float32),
-                     hist_bin_nm=res["far_bin_nm"])
+                     hist_bin_nm=res["far_bin_nm"], contact_series=res["contact_series"].astype(np.float32))
     else:
         guard = GpuGuard.from_env(duty=a.duty, max_temp=a.max_temp, log=log)
         with guard:
