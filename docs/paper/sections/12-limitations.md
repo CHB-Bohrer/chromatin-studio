@@ -12,13 +12,14 @@ Sources: AGENTS.md "Scientific distinctions to preserve", README.md "What this v
 
 **Units and calibration.**
 
-- No preset has an accepted physical clock. The 1 kb fit in the source's 70,000-bead geometry gives 3.40 ms per unit within a factor of two, needs review and is preliminary (Section 11).
+- No preset has an accepted physical clock. The 1 kb fit in the source's 70,000-bead geometry gives 3.40 ms per unit with a range of 1.9 to 4.7 ms, needs review and is preliminary: the 515 kb scale it was fitted on had not relaxed in the run, and the fitted time rises 14% from the first to the last quarter of the frames (Section 11).
 - Association inputs are hazards per encounter, not molar $k_\text{on}$ or $K_d$.
 
 **Physics and chemistry.**
 
 - Soft repulsion lets chains pass through each other; topology is not preserved. Measured (Section 10): 0.039 crossings per bond per time unit at the default 3 $k_BT$ core, about 12 per kb per second with the provisional clock, and none at 10 $k_BT$ in the same run. Kinetics that depend on entanglement are not represented.
 - One chain alone in a sphere, no periodic images (by decision). In a 2 Mb model, distances between loci fall short of the large chain's beyond about 34 kb, and distant loci touch with probability 2.0e-03, about 100 times the level at 1 Mb in the 70,000-bead chain (Section 10). The saturation and onset-scaling checks of that study did not pass at this run length.
+- The soft core is bounded, so attraction between chromatin beads has a ceiling: above $\tfrac{\varepsilon}{2}(\sigma/R)^3$ (0.89 $k_BT$ at radius 1.5 in the 1 kb model, 0.38 at radius 2) a large group of attracting beads compacts without a limiting density. The engine reports such configurations and does not prevent them. Above the limit today: the enhancer–promoter stickiness of the Jusuf 2026 model (11 beads in `jusuf2026_1kb` and `coarse_1kb`). Strong heterochromatin-like attraction therefore cannot be represented by deeper wells alone; it needs a harder core or an explicit bridging protein.
 - Nucleosomes are on/off states on fixed sites inside 1 kb beads, with no wrapped DNA, histone identity, tails or histone pool. The sites have no positions of their own: a factor bound to one site is tethered to the centre of its bead.
 - The rules that turn site states into bead-level forces and hazards (attraction weight, spreading weight, per-site binding at a 1 kb bead, shared remodeler rate) are coarse-graining assumptions until they are calibrated against the 200 bp reference.
 - IDRs are coarse bead chains, not sequences. Speckles and nucleoli are imposed fields, not self-assembled condensates. Attraction-mode condensates form by themselves, but their well depths are illustrative and they do not yet bind chromatin. Large clusters alone are not evidence of phase separation.

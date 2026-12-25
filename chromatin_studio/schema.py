@@ -1043,6 +1043,9 @@ def validate_config(config):
             pair = tuple(sorted([str(r["tf_species"]), str(r["coactivator_species"])]))
             if pair not in pair_keys:
                 warnings.append(path + ": recruitment requires a TF–coactivator protein interaction rule, which is currently absent.")
+    if not errors:
+        from .stability import stability_warnings
+        warnings += stability_warnings(config)
     return {"valid": not errors, "errors": errors, "warnings": warnings,
             "particle_count": int(particle_count), "genomic_span_bp": genomic_span}
 

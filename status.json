@@ -60,7 +60,7 @@
           {
             "name": "Chromatin mechanics",
             "state": "built",
-            "note": "Bead-spring polymer with bending stiffness, soft repulsion, state-selective attraction and adjustable confinement. The main model uses 1 kb per bead with the published polymer and loop-extrusion baseline of Jusuf et al. 2026, which this project extends with explicit TFs, coactivators and transcription; 200 bp models are kept as a calibration reference. Soft potentials do not preserve topology: with the default settings strands pass through each other freely, and this is now counted directly."
+            "note": "Bead-spring polymer with bending stiffness, soft repulsion, state-selective attraction and adjustable confinement. The main model uses 1 kb per bead with the published polymer and loop-extrusion baseline of Jusuf et al. 2026, which this project extends with explicit TFs, coactivators and transcription; 200 bp models are kept as a calibration reference. Soft potentials do not preserve topology: with the default settings strands pass through each other freely, and this is now counted directly. Because the repulsion is bounded, attraction between beads has a ceiling above which large groups of attracting beads pack without limit; the simulator now reports any model above it."
           },
           {
             "name": "Proteins and multivalent assemblies",
@@ -120,7 +120,7 @@
           {
             "name": "Research-grade sampling standard",
             "state": "partial",
-            "note": "In development, not yet released: every simulation result carries a label that says whether the run behind it was long enough. Research grade needs a measured relaxation time, a burn-in of 5 and a production of 10 relaxation times, 8 independent replicas, and checks at half the time step and double size. Of the 30 results in the software paper, 7 meet it (closed-form checks of kinetics and diffusion) and 23 are marked preliminary, including every comparison with an experiment and every 3D result of the 1 kb model. The label says how well the model was sampled, not that the model is right."
+            "note": "In development, not yet released: every simulation result carries a label that says whether the run behind it was long enough. Research grade needs a measured relaxation time, a burn-in of 5 and a production of 10 relaxation times, 8 independent replicas, and checks at half the time step and double size. Of the 30 results in the software paper, 7 meet it (closed-form checks of kinetics and diffusion) and 23 are marked preliminary, including every comparison with an experiment and every 3D result of the 1 kb model. A check of the saved frames behind the 1 kb clock found that the longest scale it was fitted on had not relaxed during the run, so the clock stays preliminary. The label says how well the model was sampled, not that the model is right."
           },
           {
             "name": "Influence between regions",

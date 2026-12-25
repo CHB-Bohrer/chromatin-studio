@@ -204,7 +204,7 @@ def main():
     ap.add_argument("--far-sep", type=int, default=100, help="pairs at least this many kb apart count as far")
     ap.add_argument("--seed", type=int, default=2026)
     ap.add_argument("--start-fraction", type=float, default=0.85,
-                    help="the starting walk fills this fraction of the radius (0.5: a compressed start)")
+                    help="the starting walk fills this fraction of the radius (1.3: a swollen start that the wall pushes in)")
     ap.add_argument("--checkpoint-min", type=float, default=10.0, help="minutes between saved states (a rerun continues)")
     ap.add_argument("--no-nucleosome-contacts", action="store_true",
                     help="skip the nucleosome-level contact count of 200 bp chains (every pair of nucleosomes per sample)")

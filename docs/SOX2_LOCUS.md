@@ -2,7 +2,7 @@
 
 The owner chose mouse ES cells and Sox2 as the first system to calibrate end to end (2026-12-06); a human cell line follows once the pipeline works. This page describes the pipeline built on 2026-12-25: the public data, what each source turned out to be, the locus model, the comparison study and its first result.
 
-**Nothing in the model is fitted to this locus.** Polymer and extrusion are the Jusuf et al. 2026 baseline ([JUSUF2026.md](JUSUF2026.md)); CTCF sites come from ChIP-seq; lengths and times come from the 1 kb clock fitted on a different locus (Fbn2; `core.KB1_CLOCK`, 21.3 nm and 3.40 ms per unit, **needs review**). Every experimental check here is therefore a **prediction**, and a failed check is information about the baseline, not a fitting error.
+**Nothing in the model is fitted to this locus.** Polymer and extrusion are the Jusuf et al. 2026 baseline ([JUSUF2026.md](JUSUF2026.md)); CTCF sites come from ChIP-seq; lengths and times come from the 1 kb clock fitted on a different locus (Fbn2; `core.KB1_CLOCK`, 21.3 nm and 3.40 ms per unit, **preliminary and needs review**). Every experimental check here is therefore a **prediction**, and a failed check is information about the baseline, not a fitting error.
 
 ## The data
 
@@ -162,7 +162,7 @@ The engine's regulatory regions multiply a promoter's on rate while an enhancer 
 ## Limits
 
 - No parameter is fitted here, and none should be until the contact-distance work on the 1 kb mechanics is settled (thread "Fix 1 kb contact distance mismatch"); contact-map results are provisional until then.
-- Lengths and times rest on `KB1_CLOCK`, which needs review (1.9–4.0 ms per unit between the two halves of its own data).
+- Lengths and times rest on `KB1_CLOCK`, which needs review (1.9–4.0 ms per unit between the two halves of its own data) and is preliminary under [RESEARCH_GRADE.md](RESEARCH_GRADE.md): the 515 kb scale it was fitted on had not relaxed in the 70,000-bead run, and the same fit on the last quarter of its frames gives a time 14% longer than on the first, so the range reaches 4.7 ms (2026-12-25).
 - Micro-C gives relative contact frequencies; its capture radius is unknown.
 - The deletion-line subtraction assumes the same offset in every cell line.
 - One isolated 2 Mb chain; no neighbouring chromatin, no A/B compartment forces, no transcription-dependent forces.

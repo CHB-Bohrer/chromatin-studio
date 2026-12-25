@@ -223,7 +223,7 @@ The NumPy engine is not in that list because it would need about 20 hours per re
 
 `coarse_1kb` (2,000 beads with 10,000 nucleosome sites, 72 proteins, cohesin, one gene), one cloud CPU core per run (Xeon 2.3 GHz) with four runs side by side, averaged over the equivalence runs above:
 
-| Engine | ms per step | One hour of polymer time (2.6×10⁸ steps at the provisional 3.40 ms per unit) |
+| Engine | ms per step | One hour of polymer time (2.6×10⁸ steps at the provisional 3.40 ms per unit, which is preliminary) |
 | --- | --- | --- |
 | NumPy | 26–34 | 80–100 days |
 | compiled, K = 1 | 10–11 | about 32 days |
@@ -235,7 +235,7 @@ The NumPy engine is not in that list because it would need about 20 hours per re
 
 Where the time goes in the compiled engine: the motion costs 0.3–0.7 ms per step (more as H3K9me3 spreads and more beads attract each other); one reaction step costs 6–8 ms in Python (marks 3.4, binding 2.1, the substep rule 1.3, the rest under 1) and is paid once per K steps. The NumPy engine spends about 21 ms per step on the motion and 6 ms on reactions.
 
-The hour estimates use a clock that is not an accepted calibration (range 1.9–4.0 ms per unit) and convert polymer time only; protein and transcription rates are not in seconds. For ~2,000 particles a compiled CPU loop is as fast as the GPU: the device needs 0.33–0.77 ms per step on the RTX 2060 against 0.3–0.7 ms for the compiled loop on a cloud core, and in both the Python reaction step (8–11 ms per call on that PC, 6–8 ms in the cloud) takes most of the time up to K = 16. A GPU is expected to matter for much larger systems, which is untested.
+The hour estimates use a clock that is not an accepted calibration (range 1.9–4.7 ms per unit, preliminary) and convert polymer time only; protein and transcription rates are not in seconds. For ~2,000 particles a compiled CPU loop is as fast as the GPU: the device needs 0.33–0.77 ms per step on the RTX 2060 against 0.3–0.7 ms for the compiled loop on a cloud core, and in both the Python reaction step (8–11 ms per call on that PC, 6–8 ms in the cloud) takes most of the time up to K = 16. A GPU is expected to matter for much larger systems, which is untested.
 
 ### A larger time step does not help
 
