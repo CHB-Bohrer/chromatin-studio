@@ -654,6 +654,11 @@ def cal_sox2():
     ax.set_title("(d) Labelled pairs", loc="left")
     ax.legend(loc="upper right", fontsize=7)
     fig.tight_layout()
+    if d.get("grade") != "converged":
+        # The report's own grade: a run that does not meet the study's convergence criteria is marked on the figure.
+        fig.subplots_adjust(top=0.89)
+        fig.text(0.5, 0.995, "PRELIMINARY TRIAL RUN: too short and too small to count as a result", ha="center",
+                 va="top", fontsize=9, color="#b00020", fontweight="bold")
     save(fig, "cal-sox2")
 
 
