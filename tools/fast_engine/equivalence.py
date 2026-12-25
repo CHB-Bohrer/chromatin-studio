@@ -118,6 +118,8 @@ def _second_start(config, seed):
 def _replica(task):
     config, engine, steps, burn, every, lag, device_index, precision, windows = task[:9]
     start = task[9] if len(task) > 9 else None
+    thresholds = task[10] if len(task) > 10 else None     # (dissolved at or below, formed at or above)
+    condensed = None
     name, _, rest = engine.partition(":")
     interval, _, platform = rest.partition(":")
     started = time.time()
@@ -168,6 +170,20 @@ def _replica(task):
             if genes is not None and measured:
                 count("rate.gene_switch", sum(a != b for a, b in zip(genes, state)))
             genes = state
+        if thresholds is not None:
+            # A large cluster "forms" when the largest cluster reaches the upper size and "dissolves"
+            # when it falls to the lower one; the gap between the two keeps flicker from counting.
+            size = int(sim._largest_cluster()) if sim.molecules else 0
+            if condensed is None:
+                condensed = size >= thresholds[1]
+            elif not condensed and size >= thresholds[1]:
+                condensed = True
+                if measured:
+                    count("rate.cluster_formed")
+            elif condensed and size <= thresholds[0]:
+                condensed = False
+                if measured:
+                    count("rate.cluster_dissolved")
         if not measured:
             if sim.genes:
                 transcripts = gene_totals()
@@ -181,6 +197,8 @@ def _replica(task):
         close = cKDTree(sim.positions[live]).query_pairs(1.0, output_type="ndarray") if live.size > 1 else np.empty((0, 2), int)
         molecule = np.array([sim._particle_info[int(i)]["molecule"] for i in live])
         line["protein_contacts"] = float(np.count_nonzero(molecule[close[:, 0]] != molecule[close[:, 1]])) if len(close) else 0.0
+        if thresholds is not None:
+            line["condensed"] = float(bool(condensed))
         if sim.genes:
             line["rna.mature"] = float(sum(int(gene.get("mature", 0)) for gene in sim.genes))
             line["rna.unprocessed"] = float(sum(int(gene.get("unprocessed", 0)) for gene in sim.genes))
@@ -212,6 +230,9 @@ def _replica(task):
                 counts[f"rate.nucleosome.{key}"] = int(value) - nucleosomes[key]
     if sim.molecules and sim.interactions:
         counts.setdefault("rate.protein_link_formed", 0)
+    if thresholds is not None:
+        counts.setdefault("rate.cluster_formed", 0)
+        counts.setdefault("rate.cluster_dissolved", 0)
     for key in sim.species:
         if f"chromatin_bonds.{key}" in result:
             counts.setdefault(f"rate.chromatin_bind.{key}", 0)
@@ -321,15 +342,19 @@ def grade(table, series, starts, engines, *, headline, tau, tau_source, dt, step
         present = [key for key in headline if key in rows and "z" in rows[key]]
         both = [diagnostics[engine], diagnostics[reference]]
         measured = worst(found[key]["tau_int"] for found in both for key in found)
-        slowest, source, resolved = float(tau), tau_source, None
-        if measured is not None and measured > slowest:
+        # The slowest relaxation time: the one named for the run, or a longer correlation time
+        # found in the headline series themselves (measured only if those series resolve it).
+        slowest, source, resolved = (None, None, None) if tau is None else (float(tau), tau_source, None)
+        if measured is not None and (slowest is None or measured > slowest):
             slowest, source = measured, "measured"
             resolved = all(found[key]["tau_int_resolved"] for found in both for key in found)
         ratios = [rows[key]["detectable"] / 1.96 / (allowed * abs(table[reference][key]["mean"]))
                   for key in present if table[reference][key]["mean"] != 0]
-        name, _, k = engine.partition(":")
-        base_name, _, base_k = reference.partition(":")
-        finer = name == base_name and int((k.split(":")[0] or 1)) > int((base_k.split(":")[0] or 1))
+        # A comparison with a reference that reacts more often is the reaction-interval check itself.
+        # The NumPy engine reacts at every step.
+        k = engine.split(":")[1] if ":" in engine else ""
+        base_k = reference.split(":")[1] if ":" in reference else ""
+        finer = int(k or 1) > int(base_k or 1)
         waived = {"system_size": "an engine comparison on one model; it makes no claim about another size"}
         if not finer:
             waived["time_step"] = "both engines use the same time step and reaction interval; the comparison is between engines"
@@ -346,7 +371,7 @@ def grade(table, series, starts, engines, *, headline, tau, tau_source, dt, step
         block["headline"] = list(headline)
         block["headline_missing"] = [key for key in headline if key not in present]
         block["largest_z"] = worst(rows[key]["z"] for key in present)
-        block["tau_given"] = float(tau)
+        block["tau_given"] = None if tau is None else float(tau)
         block["tau_measured_in_series"] = measured
         blocks[engine] = block
     return blocks, diagnostics
@@ -379,7 +404,12 @@ def main(argv=None):
                              "replicas then alternate two kinds of starting conformation; needs --tau and --headline")
     parser.add_argument("--tau", type=float, default=None,
                         help="with --grade: slowest relaxation time of the processes compared, in reduced time "
-                             "(for example the longest configured residence, switching or RNA lifetime)")
+                             "(for example the longest configured residence, switching or RNA lifetime); without it, "
+                             "or if a headline series is slower, the correlation time measured in the run is used")
+    parser.add_argument("--cluster-thresholds", type=int, nargs=2, default=None, metavar=("DISSOLVED", "FORMED"),
+                        help="count a large cluster as formed when the largest cluster reaches FORMED molecules and as "
+                             "dissolved when it falls to DISSOLVED; adds rate.cluster_formed, rate.cluster_dissolved "
+                             "and the fraction of time condensed")
     parser.add_argument("--tau-source", default="analytical", choices=["analytical", "measured", "assumed"],
                         help="where --tau comes from: a rate the model fixes, a measurement in a longer run, or an estimate")
     parser.add_argument("--headline", nargs="+", default=None,
@@ -387,8 +417,8 @@ def main(argv=None):
     parser.add_argument("--allowed-deviation", type=float, default=0.10,
                         help="with --grade: relative difference the comparison must be able to see")
     arguments = parser.parse_args(argv)
-    if arguments.grade and (arguments.tau is None or not arguments.headline):
-        raise SystemExit("--grade needs --tau (the slowest relaxation time) and --headline (the observables compared).")
+    if arguments.grade and not arguments.headline:
+        raise SystemExit("--grade needs --headline (the observables the comparison is about).")
     if arguments.model:
         arguments.config = str(MODELS / f"{arguments.model}.json")
     config = json.loads(Path(arguments.config).read_text()) if arguments.config else preset_config(arguments.preset)
@@ -404,7 +434,10 @@ def main(argv=None):
             task = ({**config, "seed": base + replica}, engine, arguments.steps, arguments.burn,
                     arguments.sample_every, arguments.lag, arguments.device_index, arguments.precision,
                     arguments.windows)
-            tasks.append(task + (STARTS[replica % len(STARTS)],) if arguments.grade else task)
+            if arguments.grade or arguments.cluster_thresholds:
+                task += (STARTS[replica % len(STARTS)] if arguments.grade else None,
+                         tuple(arguments.cluster_thresholds) if arguments.cluster_thresholds else None)
+            tasks.append(task)
     results = {engine: [] for engine in arguments.engines}
     series = {engine: [] for engine in arguments.engines}
     starts = {engine: [] for engine in arguments.engines}

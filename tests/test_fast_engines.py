@@ -307,6 +307,15 @@ class CompiledEngine(unittest.TestCase):
         self.assertTrue({"burn_in", "production", "replicas"} <= set(block["unmet"]))
         self.assertIn("drift_z", diagnostics["compiled:2"]["pooled_particles"])
         self.assertEqual(block["headline"], ["pooled_particles"])
+        # Formation and dissolution of a large cluster are counted with two thresholds.
+        cluster = checked_config(json.loads((Path(equivalence.MODELS) / "sticker_cluster.json").read_text()))
+        # No burn-in: the run starts mixed, so the first formation falls inside the counted window.
+        _, counted, _ = equivalence._replica((cluster, "compiled:2", 2000, 0, 40, 2, None, "mixed", 1, None, (2, 8)))
+        for key in ("rate.cluster_formed", "rate.cluster_dissolved", "condensed"):
+            self.assertIn(key, counted)
+        self.assertGreater(counted["largest_cluster"], 4.0)        # three bonds per molecule: more than pairs
+        self.assertGreater(counted["rate.cluster_formed"], 0.0)
+        self.assertGreater(counted["condensed"], 0.0)
         # A quantity present in a single replica gets no z value instead of an infinite one.
         lonely = {"a": [{"x": 1.0, "y": 2.0}, {"x": 2.0}], "b": [{"x": 1.5, "y": 3.0}, {"x": 2.5, "y": 4.0}]}
         compared = equivalence.compare(lonely, "a")["b"]
