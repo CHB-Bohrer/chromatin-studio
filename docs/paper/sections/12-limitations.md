@@ -12,7 +12,7 @@ Sources: AGENTS.md "Scientific distinctions to preserve", README.md "What this v
 
 **Units and calibration.**
 
-- No preset has an accepted physical clock; the 1 kb fit exists but is limited by its small test box (Section 11).
+- No preset has an accepted physical clock. The 1 kb fit in the source's 70,000-bead geometry gives 3.40 ms per unit within a factor of two, needs review and is preliminary (Section 11).
 - Association inputs are hazards per encounter, not molar $k_\text{on}$ or $K_d$.
 
 **Physics and chemistry.**
@@ -40,6 +40,7 @@ Sources: AGENTS.md "Scientific distinctions to preserve", README.md "What this v
 
 **Validation.**
 
+- **Most results are preliminary.** By the research-grade standard of Section 10, 7 of the 30 simulation results here are research grade and 23 are preliminary: too few replicas, a run shorter than the chain's relaxation time, or a relaxation time that was never measured. A preliminary number is not a conclusion and nothing should be fitted to it. A research-grade label says the model was sampled well, not that the model is right.
 - Each mechanism has been checked on its own. The combined model has been explored with ablations, but its biological predictions have not been validated, and no published figure has been fully reproduced.
 - The cohesin study against Fbn2 data has not been run.
 - Influence matrices are differences between simulated arms of the configured model, in reduced units. The reported runs are preliminary by the project's sampling standard: the 3D test lasts 240 time units, shorter than the relaxation time of its domains, the strand-crossing and environment-size runs last about 1,200 time units with 2 replicas, and no enhancer-to-gene scan has been run. Research-scale versions exist and have not been run.

@@ -77,17 +77,29 @@ class EnvironmentResearchTests(unittest.TestCase):
         cases = {case["id"]: case for case in environment_size.cases(params)}
         self.assertIn("chain_250_half_dt", cases)
         self.assertGreaterEqual(params["replicas"], 8)
+        margin, (a, b), (c, d) = params["tau_margin"], params["tau_law"], params["cap_law"]
+        self.assertGreaterEqual(margin, 1.0)
+        # A whole chain: its free Rouse time or the sphere's cap, whichever is shorter.
         whole = environment_size.run_plan(params, cases["chain_250"], 0.004)
-        self.assertEqual(whole["sized_for_beads"], 250)
-        self.assertEqual(whole["burn_in_steps"], math.ceil(5.0 * run_sizing.rouse_time(250) / 0.004))
-        self.assertEqual(whole["steps"], math.ceil(10.0 * run_sizing.rouse_time(250) / 0.004))
+        tau = margin * min(run_sizing.rouse_time(250), c * 250 ** d)
+        self.assertEqual((whole["sized_for_beads"], whole["sized_from"]), (250, "sphere_cap"))
+        self.assertEqual(whole["burn_in_steps"], math.ceil(5.0 * tau / 0.004))
+        self.assertEqual(whole["steps"], math.ceil(10.0 * tau / 0.004))
+        # A separation inside a longer chain: the measured law, far above its own Rouse time.
         inner = environment_size.run_plan(params, cases["chain_2000"], 0.004)
-        a, b = params["tau_law"]
-        self.assertAlmostEqual(inner["rouse_estimate"], a * params["equilibrate_beads"] ** b)
-        self.assertGreater(inner["rouse_estimate"], run_sizing.rouse_time(params["equilibrate_beads"]))
+        self.assertEqual(inner["sized_from"], "law")
+        self.assertAlmostEqual(inner["rouse_estimate"], margin * a * params["equilibrate_beads"] ** b)
+        self.assertGreater(inner["rouse_estimate"], 10 * run_sizing.rouse_time(params["equilibrate_beads"]))
+        self.assertEqual(environment_size.run_plan(params, cases["chain_1000"], 0.004)["sized_from"], "sphere_cap")
+        # Without the cap and the margin the plan is the earlier one.
+        plain = dict(params, cap_law=None, tau_margin=1.0)
+        self.assertEqual(environment_size.run_plan(plain, cases["chain_250"], 0.004)["steps"],
+                         math.ceil(10.0 * run_sizing.rouse_time(250) / 0.004))
+        self.assertAlmostEqual(environment_size.run_plan(plain, cases["chain_2000"], 0.004)["rouse_estimate"],
+                               a * params["equilibrate_beads"] ** b)
         # The half-step case covers the same time in twice the steps.
         half = environment_size.run_plan(params, cases["chain_250_half_dt"], 0.002)
-        self.assertEqual(half["steps"], math.ceil(10.0 * run_sizing.rouse_time(250) / 0.002))
+        self.assertEqual(half["steps"], math.ceil(10.0 * tau / 0.002))
         self.assertEqual(environment_size.model(cases["chain_250_half_dt"], params, 1)["simulation"]["dt"], 0.002)
 
     def test_existing_scales_keep_their_run_lengths(self):
