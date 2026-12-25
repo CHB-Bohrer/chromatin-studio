@@ -19,7 +19,10 @@
  "checks": {
   "sox2_coding_start_1based": 34650416,
   "sox2_coding_start_inside_annotated_gene": true,
-  "mm9_to_mm10_shift_bp": 101078
+  "mm9_to_mm10_shift_bp": 101078,
+  "sgrna_shift_bp": [
+   101078
+  ]
  },
  "elements": [
   {
@@ -79,11 +82,12 @@
   }
  ],
  "imaging_labels": {
-  "alexander2019_sox2": 34642005,
-  "alexander2019_scr": 34767005,
-  "alexander2019_control_a": 34693005,
-  "alexander2019_control_b": 34814005,
-  "alexander2019_scr_control_b": 34892005,
+  "alexander2019_sox2": 34641866,
+  "alexander2019_scr": 34766780,
+  "alexander2019_control_a": 34693923,
+  "alexander2019_control_b": 34813828,
+  "alexander2019_scr_control_b": 34891449,
+  "alexander2019_sox2_plus_14kb": 34655866,
   "platania2024_promoter": 34644505,
   "platania2024_scr": 34758505
  },

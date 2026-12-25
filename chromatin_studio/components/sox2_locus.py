@@ -12,9 +12,13 @@ Compared with:
    separation, the distance-normalized map, insulation, and the enrichment of
    the Sox2 promoter - SCR contact. Micro-C gives relative frequencies, so
    only shapes and ratios are compared, never absolute probabilities.
-2. Live imaging of labels at Sox2 and the SCR: mean 3D distance (Alexander et
-   al. 2019) and median 2D distance (Platania et al. 2024), in nanometres
-   through the 1 kb clock's length (``core.KB1_CLOCK``, needs review).
+2. Live imaging of labelled pairs (Alexander et al. 2019, per-frame tracks in
+   ``references/sox2/alexander2019_tracking.json``; Platania et al. 2024), in
+   nanometres and seconds through the 1 kb clock (``core.KB1_CLOCK``, needs
+   review). Alexander's labels sit about 250 nm apart even when only 14 kb of
+   DNA separates them (their line with 1-112 kb deleted), so their distances
+   are compared as mean squares above that line: what the genomic separation
+   adds. The same subtraction gives the two-point relaxation in time.
 
 Cases: ``extrusion`` (cohesin and CTCF), ``bare`` (neither) and
 ``extrusion_ep`` (plus a 3 kT well between the promoter and the SCR elements).
@@ -42,10 +46,15 @@ from .core import (EXPERIMENTAL, KB1_CLOCK, NUMERICAL, band, check, figure, mean
 REFERENCE = REFERENCES / "sox2"
 HIST_WIDTH, HIST_BINS = 0.25, 320            # distance histograms: 0.25 bead units up to 80
 R2_SEPARATIONS = [1, 2, 5, 10, 20, 50, 100, 125, 200, 500]
+MSD_LAGS = [1, 2, 3, 5, 8, 12, 20, 30, 50, 80, 120, 200, 300, 500, 800, 1200, 2000, 3000, 5000]   # in samples
+# Alexander 2019 cell line that each model pair is compared with.
+ALEXANDER_LINES = {"alexander_sox2_scr": "Sox2-SCR_ESC", "alexander_control": "Control-Control_ESC",
+                   "alexander_scr_control": "SCR-Control_ESC"}
 PAIRS = {                                     # imaging label pairs (keys of locus.json imaging_labels)
     "alexander_sox2_scr": ("alexander2019_sox2", "alexander2019_scr"),
     "alexander_control": ("alexander2019_control_a", "alexander2019_control_b"),
     "alexander_scr_control": ("alexander2019_scr", "alexander2019_scr_control_b"),
+    "alexander_short": ("alexander2019_sox2", "alexander2019_sox2_plus_14kb"),
     "platania_sox2_scr": ("platania2024_promoter", "platania2024_scr"),
 }
 
@@ -61,8 +70,8 @@ STUDY = {
         source("Hsieh et al. (2020) Mol. Cell 78:539", "https://doi.org/10.1016/j.molcel.2020.03.002",
                "Micro-C contact map of mouse ES cells (4DN file 4DNFINNZDDXV, 1 kb bins, mm10)."),
         source("Alexander et al. (2019) eLife 8:e41769", "https://doi.org/10.7554/eLife.41769",
-               "Mean 3D distance of 339 nm between labels 8 kb upstream of Sox2 and 5 kb beyond the SCR; "
-               "a control pair across the SCR boundary is farther apart."),
+               "Per-frame 3D positions of label pairs (20 s frames): Sox2-SCR, two control pairs, and a line "
+               "with 1-112 kb deleted. Mean 3D distance 339 nm for Sox2-SCR and 253 nm with the deletion."),
         source("Platania et al. (2024) Sci. Adv. 10:eadq0987", "https://doi.org/10.1126/sciadv.adq0987",
                "Median 2D distance of 164 nm (live) and 160 nm (fixed) between labels at the Sox2 promoter "
                "and inside the SCR."),
@@ -114,7 +123,8 @@ def build_config(params, case, seed):
 
 def _label_beads(annotation):
     labels = annotation["imaging_labels"]
-    return {name: (bead_of(annotation, labels[a]), bead_of(annotation, labels[b])) for name, (a, b) in PAIRS.items()}
+    return {name: (bead_of(annotation, labels[a]), bead_of(annotation, labels[b]))
+            for name, (a, b) in PAIRS.items() if a in labels and b in labels}
 
 
 def simulate(params, case, seed, save_partial):
@@ -142,6 +152,17 @@ def simulate(params, case, seed, save_partial):
     hist3 = {name: np.zeros(HIST_BINS, dtype=np.int64) for name in labels}
     hist2 = {name: np.zeros(HIST_BINS, dtype=np.int64) for name in labels}
     loop_sum, loop_count, samples = 0.0, 0, 0
+    tracks = {name: [] for name in labels}        # separation vector of each pair at every sample
+
+    def two_point_msd():
+        """Mean squared change of each pair's separation vector at lags of whole samples."""
+        lags = [lag for lag in MSD_LAGS if lag < samples]
+        record = {"lag_units": [lag * every * sim.dt for lag in lags], "pairs": {}}
+        for name, vectors in tracks.items():
+            v = np.asarray(vectors)
+            record["pairs"][name] = {
+                "sum": [float(np.sum((v[lag:] - v[:-lag]) ** 2)) for lag in lags], "count": [len(v) - lag for lag in lags]}
+        return record
 
     def observables():
         return {"beads": n, "dt": sim.dt, "cutoffs": cutoffs, "map_cutoff": cutoffs[map_index], "map_bin": block,
@@ -152,7 +173,7 @@ def simulate(params, case, seed, save_partial):
                 "hist2": {k: v.tolist() for k, v in hist2.items()},
                 "mean_loop_kb": loop_sum / loop_count if loop_count else None,
                 "cohesin": dict(sim.cohesin_config) if case["extrusion"] else None,
-                "barriers": len(sim.barriers), "seconds_per_step": seconds_per_step}
+                "barriers": len(sim.barriers), "seconds_per_step": seconds_per_step, "msd": two_point_msd()}
 
     seconds_per_step = None
     clock = time.perf_counter()
@@ -176,6 +197,7 @@ def simulate(params, case, seed, save_partial):
             delta = x[a] - x[b]
             hist3[name][min(HIST_BINS - 1, int(math.sqrt(float(delta @ delta)) / HIST_WIDTH))] += 1
             hist2[name][min(HIST_BINS - 1, int(math.hypot(delta[0], delta[1]) / HIST_WIDTH))] += 1
+            tracks[name].append(delta.copy())
         for left, right in sim.cohesin:
             loop_sum += right - left
             loop_count += 1
@@ -298,20 +320,41 @@ def _distance_statistics(histogram, width):
     return mean, median
 
 
-def _mean_with_localization_error(histogram, width, nm_per_unit, sigma_xyz_nm, draws=200_000):
-    """Mean 3D distance after adding Gaussian localization error to each axis.
-
-    Directions are isotropic. The random numbers are the analysis's own (fixed
-    seed); the simulation's stream is not touched.
-    """
-    rng = np.random.default_rng(20261225)
+def _mean_square(histogram, width):
     counts = np.asarray(histogram, dtype=float)
-    centers = (np.arange(counts.size) + 0.5) * width * nm_per_unit
-    distance = rng.choice(centers, size=draws, p=counts / counts.sum())
-    direction = rng.normal(size=(draws, 3))
-    direction /= np.linalg.norm(direction, axis=1)[:, None]
-    noisy = direction * distance[:, None] + rng.normal(size=(draws, 3)) * np.asarray(sigma_xyz_nm)
-    return float(np.mean(np.linalg.norm(noisy, axis=1)))
+    centers = (np.arange(counts.size) + 0.5) * width
+    return float((counts * centers ** 2).sum() / counts.sum())
+
+
+def _chain_r2(record, separation):
+    """Chain-averaged <R^2> at a separation, interpolated on the recorded ones (log-log)."""
+    seps = np.asarray(record["r2_separations"], dtype=float)
+    r2 = np.asarray(record["r2_sum"], dtype=float) / record["samples"]
+    return float(np.exp(np.interp(math.log(separation), np.log(seps), np.log(r2))))
+
+
+def _floor_r2(record):
+    """Mean square distance (units^2) of the 14 kb pair that stands in for the deletion line."""
+    if "alexander_short" in record["hist3"]:
+        return _mean_square(record["hist3"]["alexander_short"], record["hist_width"])
+    return _chain_r2(record, 14)       # runs made before the pair was recorded
+
+
+def _relaxation(record, pair):
+    """Fraction of the pair's two-point plateau reached at each lag, above the 14 kb pair.
+
+    (MSD_pair - MSD_short) / (2 (R2_pair - R2_short)): 0 at lag zero, 1 once the
+    separation vector has lost its memory. Dimensionless, so it tests the clock's
+    time and not its length.
+    """
+    msd = record.get("msd")
+    if not msd or pair not in msd["pairs"] or "alexander_short" not in msd["pairs"] or not msd["lag_units"]:
+        return None
+    one, short = msd["pairs"][pair], msd["pairs"]["alexander_short"]
+    width = record["hist_width"]
+    plateau = 2.0 * (_mean_square(record["hist3"][pair], width) - _floor_r2(record))
+    excess = np.asarray(one["sum"]) / np.asarray(one["count"]) - np.asarray(short["sum"]) / np.asarray(short["count"])
+    return np.asarray(msd["lag_units"], dtype=float), excess / plateau
 
 
 def _pool(results, case_id):
@@ -322,6 +365,7 @@ def analyze(params, results):
     checks, findings, figures, summary = [], [], [], {}
     annotation = sox2_annotation()
     measured = json.loads((REFERENCE / "measurements.json").read_text(encoding="utf-8"))
+    tracking = json.loads((REFERENCE / "alexander2019_tracking.json").read_text(encoding="utf-8"))
     microc, microc_ps = _microc()
     nm = KB1_CLOCK["length_nm_per_unit"]
     block = int(params["map_bin"])
@@ -373,19 +417,33 @@ def analyze(params, results):
         entry["_coarse"], entry["_curve"] = coarse, curve
         distances = {}
         width = records[0]["hist_width"]
+        floors = [_floor_r2(r) for r in records]
         for label in PAIRS:
+            if label not in records[0]["hist3"]:
+                continue
             per_replica = [_distance_statistics(r["hist3"][label], width) for r in records]
             per_replica_2d = [_distance_statistics(r["hist2"][label], width) for r in records]
+            squares = [_mean_square(r["hist3"][label], width) for r in records]
             mean3, sem3 = mean_sem([m for m, _ in per_replica])
             median2, sem2 = mean_sem([m for _, m in per_replica_2d])
-            distances[label] = {"beads": records[0]["labels"][label], "mean_3d_units": mean3,
-                                "mean_3d_nm": mean3 * nm, "mean_3d_nm_sem": None if sem3 is None else sem3 * nm,
-                                "median_2d_nm": median2 * nm, "median_2d_nm_sem": None if sem2 is None else sem2 * nm}
-        hist = np.sum([r["hist3"]["alexander_sox2_scr"] for r in records], axis=0)
-        precision = measured["sox2_scr_live_distance_alexander2019"]["localization_precision_xyz_nm"]
-        sigma = np.sqrt(np.square(precision["cuO"]) + np.square(precision["tetO"]))
-        distances["alexander_sox2_scr"]["mean_3d_nm_with_localization_error"] = _mean_with_localization_error(
-            hist, width, nm, sigma)
+            square, square_sem = mean_sem(squares)
+            excess, excess_sem = mean_sem([a - b for a, b in zip(squares, floors)])
+            distances[label] = {"beads": records[0]["labels"][label], "mean_3d_nm": mean3 * nm,
+                                "mean_3d_nm_sem": None if sem3 is None else sem3 * nm,
+                                "median_2d_nm": median2 * nm, "median_2d_nm_sem": None if sem2 is None else sem2 * nm,
+                                "mean_square_nm2": square * nm * nm,
+                                "mean_square_nm2_sem": None if square_sem is None else square_sem * nm * nm,
+                                "excess_mean_square_nm2": excess * nm * nm,
+                                "excess_mean_square_nm2_sem": None if excess_sem is None else excess_sem * nm * nm}
+        entry["floor_mean_square_nm2"] = float(np.mean(floors)) * nm * nm
+        entry["floor_from"] = ("the recorded 14 kb pair" if "alexander_short" in records[0]["hist3"]
+                               else "the chain-averaged <R^2> at 14 kb (pair not recorded in these runs)")
+        curves = [c for c in (_relaxation(r, "alexander_sox2_scr") for r in records) if c is not None]
+        if curves:
+            shortest = min(len(c[0]) for c in curves)
+            fractions = np.array([c[1][:shortest] for c in curves])
+            entry["_relaxation"] = (curves[0][0][:shortest] * KB1_CLOCK["time_s_per_unit"], fractions.mean(axis=0),
+                                    fractions.std(axis=0, ddof=1) / math.sqrt(len(curves)) if len(curves) > 1 else None)
         entry["distances"] = distances
         per_case[name] = entry
         if name in ("extrusion", "bare"):
@@ -473,58 +531,125 @@ def analyze(params, results):
                           series=view_series, bands=[band("SCR", role="reference", x=(105, 112))],
                           note=f"{block} kb cells; expectation is the mean at the same separation in the same map."))
 
-    # Distances in nanometres.
-    alexander = measured["sox2_scr_live_distance_alexander2019"]
+    # Distances in nanometres and relaxation in seconds.
     platania = measured["sox2_scr_live_distance_platania2024"]
+    lines = tracking["lines"]
     d = entry["distances"]
     conditional = (f"Conditional on {nm} nm per bead ({KB1_CLOCK['status']}) and on one 2 Mb chain in its own sphere. ")
-    checks.append(check("distance_alexander", f"Mean 3D distance of the Alexander 2019 labels ({main_label})",
-                        d["alexander_sox2_scr"]["mean_3d_nm_with_localization_error"], alexander["mean_3d_distance_nm"],
-                        evidence=EXPERIMENTAL, sem=d["alexander_sox2_scr"]["mean_3d_nm_sem"],
-                        low=round(0.8 * alexander["mean_3d_distance_nm"], 1),
-                        high=round(1.2 * alexander["mean_3d_distance_nm"], 1), unit="nm",
-                        note=prediction + conditional + "Their localization precision is added to the model distance. "
-                                                        "Window: the measured mean +/- 20%."))
+    floor_note = ("Both sides are mean square 3D distances above the pair that is 14 kb apart (Alexander's line with "
+                  "1-112 kb deleted; in the model " + entry["floor_from"] + "). ")
+    data = lines["Sox2-SCR_ESC"]
+    checks.append(check("excess_distance_sox2_scr", f"Sox2 - SCR labels: mean square distance added by 111 kb ({main_label})",
+                        d["alexander_sox2_scr"]["excess_mean_square_nm2"], data["excess_mean_square_nm2"],
+                        evidence=EXPERIMENTAL, sem=d["alexander_sox2_scr"]["excess_mean_square_nm2_sem"],
+                        low=round(data["excess_mean_square_nm2"] - 2 * data["excess_mean_square_nm2_sem"]),
+                        high=round(data["excess_mean_square_nm2"] + 2 * data["excess_mean_square_nm2_sem"]), unit="nm^2",
+                        note=prediction + conditional + floor_note + "Window: the measurement +/- 2 standard errors "
+                             "(bootstrap over loci)."))
+    data_ratio_control = lines["Control-Control_ESC"]["excess_mean_square_nm2"] / data["excess_mean_square_nm2"]
+    ratio = d["alexander_control"]["excess_mean_square_nm2"] / d["alexander_sox2_scr"]["excess_mean_square_nm2"]
+    checks.append(check("control_pair_farther", f"Control pair across the SCR boundary against Sox2 - SCR ({main_label})",
+                        ratio, data_ratio_control, evidence=EXPERIMENTAL, low=1.0, high=None,
+                        unit="ratio of added mean square distance",
+                        note=prediction + floor_note + f"Measured ratio {data_ratio_control:.2f} for labels 43 kb and "
+                             "164 kb beyond the Sox2 start against the Sox2 - SCR labels, at nearly the same genomic "
+                             "separation. Only the direction (above 1) is required; the length scale cancels."))
     checks.append(check("distance_platania", f"Median 2D distance of the Platania 2024 labels ({main_label})",
                         d["platania_sox2_scr"]["median_2d_nm"], platania["median_2d_distance_live_nm"],
                         evidence=EXPERIMENTAL, sem=d["platania_sox2_scr"]["median_2d_nm_sem"],
                         low=round(0.8 * platania["median_2d_distance_live_nm"], 1),
-                        high=round(1.2 * platania["median_2d_distance_live_nm"], 1), unit="nm", note=prediction + conditional + "No localization error is added. "
+                        high=round(1.2 * platania["median_2d_distance_live_nm"], 1),
+                        unit="nm", note=prediction + conditional + "No localization error is added. "
                                                                    "Window: the measured live median +/- 20%."))
-    ratio = d["alexander_control"]["mean_3d_units"] / d["alexander_sox2_scr"]["mean_3d_units"]
-    checks.append(check("control_pair_farther", f"Control pair across the SCR boundary is farther apart ({main_label})",
-                        ratio, 1.0, evidence=EXPERIMENTAL, low=1.0, high=None, unit="distance ratio",
-                        note=prediction + "Alexander 2019 report a significantly larger distance for labels 43 kb and "
-                                          "164 kb beyond the Sox2 start; their value was not read, so only the "
-                                          "direction is tested."))
-    categories = ["Sox2-SCR, mean 3D (Alexander)", "Sox2-SCR, median 2D (Platania)"]
-    distance_series = [series("Measured", categories, [alexander["mean_3d_distance_nm"],
-                                                       platania["median_2d_distance_live_nm"]], role="experiment")]
+    # Mean square distances side by side. Platania's median 2D distance is turned into a mean square 3D
+    # distance as for a Gaussian coil (1.5 x median^2 / ln 2); the model values make no such assumption.
+    platania_square = 1.5 * platania["median_2d_distance_live_nm"] ** 2 / math.log(2)
+    categories = ["Sox2-SCR (Alexander)", "Control pair (Alexander)", "SCR-control (Alexander)", "Sox2-SCR (Platania)"]
+    measured_values = [lines[ALEXANDER_LINES[k]]["excess_mean_square_nm2"] / 1000 for k in ALEXANDER_LINES]
+    measured_sem = [lines[ALEXANDER_LINES[k]]["excess_mean_square_nm2_sem"] / 1000 for k in ALEXANDER_LINES]
+    distance_series = [series("Measured", categories, measured_values + [platania_square / 1000], role="experiment",
+                              low=[v - e for v, e in zip(measured_values, measured_sem)] + [None],
+                              high=[v + e for v, e in zip(measured_values, measured_sem)] + [None])]
     for name in ("extrusion", "bare", "extrusion_ep"):
         if name in per_case:
             dd = per_case[name]["distances"]
             distance_series.append(series(
                 {"extrusion": "Model, cohesin and CTCF", "bare": "Model, bare chain",
                  "extrusion_ep": "Model, with E-P well"}[name], categories,
-                [dd["alexander_sox2_scr"]["mean_3d_nm_with_localization_error"], dd["platania_sox2_scr"]["median_2d_nm"]],
-                group=name))
-    figures.append(figure("distances", "Distance between Sox2 and its enhancer", x_label="measurement",
-                          y_label="distance (nm)", categories=categories, series=distance_series,
-                          note=f"Model lengths use {nm} nm per bead (needs review). The two experiments label "
-                               "slightly different positions and report different statistics."))
+                [dd[k]["excess_mean_square_nm2"] / 1000 for k in ALEXANDER_LINES]
+                + [dd["platania_sox2_scr"]["mean_square_nm2"] / 1000], group=name))
+    figures.append(figure("distances", "Mean square distance of the labelled pairs", x_label="pair",
+                          y_label="mean square 3D distance (1,000 nm^2)", categories=categories, series=distance_series,
+                          note=f"Model lengths use {nm} nm per bead (needs review). Alexander pairs: above the pair "
+                               "14 kb apart, +/- 1 standard error. Platania: converted from the median 2D distance as "
+                               "for a Gaussian coil, nothing subtracted."))
+    summary["alexander2019"] = {name: {key: line[key] for key in ("genomic_separation_kb", "loci", "mean_3d_nm",
+                                                                 "mean_square_3d_nm2", "mean_square_3d_nm2_sem")}
+                                | {key: line[key] for key in ("excess_mean_square_nm2", "excess_mean_square_nm2_sem")
+                                   if key in line} for name, line in lines.items()}
+    summary["platania2024_mean_square_3d_nm2_if_gaussian"] = platania_square
+
+    # Two-point relaxation in seconds: how fast the Sox2 - SCR vector loses its memory.
+    lag_s = np.asarray(tracking["msd_lag_s"])
+    data_plateau = 2.0 * data["excess_mean_square_nm2"]
+    data_fraction = np.asarray(data["excess_two_point_msd_nm2"]) / data_plateau
+    data_fraction_sem = np.asarray(data["excess_two_point_msd_nm2_sem"]) / data_plateau
+    relaxation_series = [series("Measured (Alexander 2019)", lag_s.tolist(), data_fraction.tolist(), role="experiment",
+                                low=(data_fraction - data_fraction_sem).tolist(),
+                                high=(data_fraction + data_fraction_sem).tolist(), style="connected")]
+    summary["alexander2019_relaxation"] = {"lag_s": lag_s.tolist(), "fraction": data_fraction.tolist()}
+    reached = False
+    for name in ("extrusion", "bare", "extrusion_ep"):
+        if name in per_case and "_relaxation" in per_case[name]:
+            times, fraction, sem = per_case[name]["_relaxation"]
+            per_case[name]["relaxation"] = {"lag_s": times.tolist(), "fraction": fraction.tolist()}
+            summary["cases"][name]["relaxation"] = per_case[name]["relaxation"]
+            relaxation_series.append(series(
+                {"extrusion": "Model, cohesin and CTCF", "bare": "Model, bare chain",
+                 "extrusion_ep": "Model, with E-P well"}[name], times.tolist(), fraction.tolist(), group=name,
+                style="connected", low=None if sem is None else (fraction - sem).tolist(),
+                high=None if sem is None else (fraction + sem).tolist()))
+            if name == main and times[-1] >= 100.0 and params["time_compression"] == 1:
+                reached = True
+                at = float(np.interp(100.0, times, fraction))
+                expected = float(np.interp(100.0, lag_s, data_fraction))
+                checks.append(check("relaxation_100s", f"Sox2 - SCR two-point relaxation reached at 100 s ({main_label})",
+                                    at, expected, evidence=EXPERIMENTAL, low=round(0.5 * expected, 3),
+                                    high=round(2.0 * expected, 3), unit="fraction of plateau",
+                                    note=prediction + f"Conditional on {KB1_CLOCK['time_s_per_unit'] * 1000:.2f} ms per "
+                                         f"time unit ({KB1_CLOCK['status']}). (MSD of the Sox2 - SCR separation vector "
+                                         "minus that of the 14 kb pair) / (twice the added mean square distance). "
+                                         "Window: within a factor 2 of the measurement."))
+    if len(relaxation_series) > 1:
+        figures.append(figure("relaxation", "How fast the Sox2 - SCR separation loses its memory",
+                              x_label="lag (s)", y_label="fraction of the two-point plateau", x_scale="log",
+                              series=relaxation_series,
+                              note=f"Model time uses {KB1_CLOCK['time_s_per_unit'] * 1000:.2f} ms per unit (needs "
+                                   "review). Both curves: two-point MSD above the 14 kb pair, over twice the added "
+                                   "mean square distance. Error bars +/- 1 standard error."))
+    if not reached:
+        findings.append("Two-point relaxation against Alexander 2019 is not tested at this scale: it needs lags of "
+                        "100 s (about {:.0f} time units) at the physical extrusion speed. Measured fraction of the "
+                        "plateau: {:.2f} at 100 s and {:.2f} at 1,000 s.".format(
+                            100.0 / KB1_CLOCK["time_s_per_unit"], float(np.interp(100.0, lag_s, data_fraction)),
+                            float(np.interp(1000.0, lag_s, data_fraction))))
 
     if "bare" in per_case and "extrusion" in per_case:
         b, e = per_case["bare"]["distances"], per_case["extrusion"]["distances"]
-        findings.append("Extrusion changes the Alexander label distance from {:.0f} to {:.0f} nm (before localization "
-                        "error) and the Platania median 2D distance from {:.0f} to {:.0f} nm.".format(
+        findings.append("Extrusion changes the mean 3D distance of the Sox2 - SCR labels from {:.0f} to {:.0f} nm and "
+                        "the Platania median 2D distance from {:.0f} to {:.0f} nm.".format(
                             b["alexander_sox2_scr"]["mean_3d_nm"], e["alexander_sox2_scr"]["mean_3d_nm"],
                             b["platania_sox2_scr"]["median_2d_nm"], e["platania_sox2_scr"]["median_2d_nm"]))
     slope_short, _ = entry["ps_slopes"][str(cutoffs[k_main])]["5-50"]
     slope_long, _ = entry["ps_slopes"][str(cutoffs[k_main])]["50-500"]
     findings.append("Contact decay exponent ({}): {:.2f} at 5-50 kb and {:.2f} at 50-500 kb; Micro-C {:.2f} and {:.2f}."
                     .format(main_label, slope_short, slope_long, data_slopes["5-50"], data_slopes["50-500"]))
-    findings.append("The two imaging studies imply different sizes for the same region: for a Gaussian coil the mean "
-                    "3D distance is 1.35 times the median 2D distance, but 339 nm is 2.1 times 164 nm.")
+    findings.append("Alexander's labels are {:.0f} nm apart on average with 14 kb between them and {:.0f} nm with 125 kb. "
+                    "Taking the difference of mean squares, 111 kb adds {:.0f} thousand nm^2; Platania's median 2D "
+                    "distance corresponds to {:.0f} thousand nm^2 for 114 kb. The raw distances of the two studies "
+                    "disagree; these two numbers agree.".format(
+                        lines[tracking["floor_line"]]["mean_3d_nm"], data["mean_3d_nm"],
+                        data["excess_mean_square_nm2"] / 1000, platania_square / 1000))
     record = pooled[main][0]
     if params["time_compression"] != 1 or params["dt"] != 0.004:
         findings.append("Exploratory settings: extrusion and unloading ran {:g} times faster than the 1 kb clock "

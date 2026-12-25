@@ -9,6 +9,9 @@ Writes into ``references/sox2/``:
   file's own balancing weights for the window at 1 kb.
 - ``microc_ps_1kb.csv``: contact frequency against genomic separation in the
   10 Mb neighbourhood.
+- ``alexander2019_tracking.json``: distance distributions and two-point mean
+  squared displacement of the labelled pairs of Alexander et al. 2019, from the
+  per-frame tracking table deposited with the paper (CC BY).
 
 Downloads go to ``--cache`` (a folder outside the repository; nothing is
 downloaded again when the file is already there):
@@ -17,7 +20,8 @@ downloaded again when the file is already there):
 
 Needs ``cooler``, ``h5py``, ``fsspec`` and ``aiohttp`` for the Micro-C file
 (read by HTTP range requests, about 30 MB of a 5.2 GB file) and ``pyjaspar``
-for the CTCF matrix. None of these is needed to run the model or the study;
+for the CTCF matrix. ``--skip-microc`` reuses the Micro-C entries already in
+``locus.json`` (for a change that touches only the other parts). None of these is needed to run the model or the study;
 they are needed only to rebuild the reference files. Sources, licences and what
 was checked are in ``references/sox2/README.md``.
 """
@@ -66,6 +70,38 @@ MM9_TO_MM10 = 101_078
 SCR_MM9 = (34_653_927, 34_660_927)
 MOTIF_ID = "MA0139.1"
 MOTIF_FLANK = 100                               # bp each side of the peak summit
+# Alexander et al. 2019 (eLife 8:e41769), files as deposited at PubMed Central
+# (open-access bucket, CC BY). supp3: sgRNA table; supp4: per-frame positions
+# of both labels for every tracked locus.
+PMC_ALEXANDER = "https://pmc-oa-opendata.s3.amazonaws.com/PMC6534382.1/"
+ALEXANDER_TRACKS = "elife-41769-supp4.csv"
+# Insertion sites of the label arrays: sgRNA target sequence and its mm9 start
+# as printed in supp3. Each sequence is located in the mm10 sequence, so the
+# label positions do not rest on the mm9 to mm10 shift.
+ALEXANDER_SGRNA = {
+    "8C": ("TATGTTAAGCTAGTTTCTGA", 34_540_788),      # 8 kb centromeric of the Sox2 start
+    "43T": ("TCTAGCCTGCAACCGTGCTG", 34_592_845),
+    "104T": ("TTCTTGATTCTTGGGATTTC", 34_653_582),    # SCR deletion, centromeric cut
+    "112T": ("ACTGTTCTCGAACACTCTGT", 34_661_198),    # SCR deletion, telomeric cut
+    "117T": ("GTAAGCTATCTCATTGCCCG", 34_665_702),    # 5 kb telomeric of the SCR
+    "164T": ("TAGTTCTGAGCACCGGTGAC", 34_712_750),
+    "242T": ("GATCACTTCGTGTCGGCCAC", 34_790_371),
+}
+# Cell lines of the tracking table (ES cells only) and the labels they carry
+# (key resources table of the paper). "Sox2-del-SCR" lacks 1-112 kb from the
+# Sox2 start, which leaves about 14 kb between the same two labels.
+ALEXANDER_LINES = {
+    "Sox2-SCR_ESC": {"labels": ["8C", "117T"], "deleted_kb_from_tss": None},
+    "Control-Control_ESC": {"labels": ["43T", "164T"], "deleted_kb_from_tss": None},
+    "SCR-Control_ESC": {"labels": ["117T", "242T"], "deleted_kb_from_tss": None},
+    "Sox2-SCRdel_ESC": {"labels": ["8C", "117T"], "deleted_kb_from_tss": [104, 112]},
+    "Sox2-del-SCR_ESC": {"labels": ["8C", "117T"], "deleted_kb_from_tss": [1, 112]},
+}
+ALEXANDER_FLOOR_LINE = "Sox2-del-SCR_ESC"
+HISTOGRAM_NM, HISTOGRAM_BINS = 20.0, 100         # 0-2,000 nm
+MSD_LAGS = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60]   # frames of 20 s
+BOOTSTRAPS = 400
+
 MOTIF_MIN_BITS = 10.0                           # log-odds score needed to call an orientation
 BACKGROUND_WINDOWS = 2000                       # random windows used to state how rare that score is
 
@@ -210,7 +246,7 @@ def build_microc(cache):
     raw_total = np.bincount(separation[keep], weights=count[keep], minlength=max_s + 1)
     pairs = np.array([np.sum(valid[:n - s] & valid[s:]) for s in range(max_s + 1)], dtype=float)
     with (OUT / "microc_ps_1kb.csv").open("w", newline="") as handle:
-        writer = csv.writer(handle)
+        writer = csv.writer(handle, lineterminator="\n")
         writer.writerow(["separation_kb", "balanced_frequency", "raw_contacts", "valid_bin_pairs"])
         for s in range(max_s + 1):
             writer.writerow([s, f"{total[s] / pairs[s]:.8g}" if pairs[s] else "", int(raw_total[s]), int(pairs[s])])
@@ -229,9 +265,126 @@ def build_microc(cache):
             "neighbourhood": [CHROM, *NEIGHBOURHOOD], "ps_max_separation_kb": max_s}
 
 
+def locate_sgrnas(offset, sequence):
+    """mm10 start (1-based) of every Alexander 2019 sgRNA target, found in the sequence."""
+    complement = str.maketrans("ACGT", "TGCA")
+    found = {}
+    for name, (target, mm9_start) in ALEXANDER_SGRNA.items():
+        hits = []
+        for query in (target, target.translate(complement)[::-1]):
+            at = sequence.find(query)
+            while at >= 0:
+                hits.append(at)
+                at = sequence.find(query, at + 1)
+        if len(hits) != 1:
+            raise SystemExit(f"sgRNA {name} occurs {len(hits)} times in the downloaded sequence (expected once).")
+        found[name] = {"mm10_start": offset + hits[0] + 1, "mm9_start": mm9_start,
+                       "shift_bp": offset + hits[0] + 1 - mm9_start}
+    return found
+
+
+def _bootstrap_sem(per_locus_sum, per_locus_count, rng):
+    """Standard error of sum/count over loci, resampling whole loci."""
+    loci = per_locus_sum.shape[0]
+    draws = rng.integers(0, loci, size=(BOOTSTRAPS, loci))
+    totals, counts = per_locus_sum[draws].sum(axis=1), per_locus_count[draws].sum(axis=1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.nanstd(totals / counts, axis=0)
+
+
+def build_alexander(cache, sgrnas):
+    """Distance distributions and two-point MSD per ES cell line from the deposited tracks.
+
+    Distances are the paper's chromatic-aberration-corrected ones
+    (``Corrected_*_Distance_um``). The two-point MSD is the mean squared change
+    of the corrected separation vector between frames of the same locus.
+    """
+    path = fetch(PMC_ALEXANDER + ALEXANDER_TRACKS, Path(cache) / ALEXANDER_TRACKS)
+    tracks = {name: {} for name in ALEXANDER_LINES}
+    steps = set()
+    with path.open(newline="", encoding="utf-8-sig") as handle:
+        for row in csv.DictReader(handle):
+            if row["Cell_Line"] not in tracks:
+                continue
+            steps.add(float(row["C1_T_Step_sec"]))
+            vector = [1000.0 * float(row[f"Corrected_{axis}_Distance_um"]) for axis in "XYZ"]
+            tracks[row["Cell_Line"]].setdefault(row["Locus_ID"], {})[int(row["C1_T_Value_frame"])] = vector
+    if steps != {20.0}:
+        raise SystemExit(f"Unexpected frame intervals in the tracking table: {sorted(steps)}")
+    rng = np.random.default_rng(20261225)
+    lines = {}
+    for name, loci in tracks.items():
+        frames = max(max(track) for track in loci.values()) + 1
+        vectors = np.full((len(loci), frames, 3), np.nan)
+        for index, track in enumerate(loci.values()):
+            for frame, vector in track.items():
+                vectors[index, frame] = vector
+        seen = np.isfinite(vectors[:, :, 0])
+        square = np.where(seen, np.sum(vectors ** 2, axis=2), 0.0)
+        distance = np.sqrt(np.sum(vectors ** 2, axis=2))[seen]
+        distance_2d = np.sqrt(np.sum(vectors[:, :, :2] ** 2, axis=2))[seen]
+        msd, msd_sem, pairs = [], [], []
+        for lag in MSD_LAGS:
+            change = np.sum((vectors[:, lag:] - vectors[:, :-lag]) ** 2, axis=2)
+            usable = np.isfinite(change)
+            total, count = np.where(usable, change, 0.0).sum(axis=1), usable.sum(axis=1)
+            msd.append(float(total.sum() / count.sum()))
+            msd_sem.append(float(_bootstrap_sem(total, count.astype(float), rng)))
+            pairs.append(int(count.sum()))
+        beads = [sgrnas[label]["mm10_start"] for label in ALEXANDER_LINES[name]["labels"]]
+        deleted = ALEXANDER_LINES[name]["deleted_kb_from_tss"]
+        lines[name] = {
+            **ALEXANDER_LINES[name],
+            "label_positions_mm10": beads,
+            "genomic_separation_kb": round((abs(beads[1] - beads[0]) - (1000 * (deleted[1] - deleted[0]) if deleted else 0))
+                                           / 1000, 1),
+            "loci": len(loci), "frames": int(seen.sum()),
+            "mean_3d_nm": float(distance.mean()), "median_3d_nm": float(np.median(distance)),
+            "sd_3d_nm": float(distance.std()), "mean_2d_nm": float(distance_2d.mean()),
+            "median_2d_nm": float(np.median(distance_2d)),
+            "mean_square_3d_nm2": float(square.sum() / seen.sum()),
+            "mean_square_3d_nm2_sem": float(_bootstrap_sem(square.sum(axis=1), seen.sum(axis=1).astype(float), rng)),
+            "histogram_3d_counts": np.histogram(distance, bins=HISTOGRAM_BINS,
+                                                range=(0, HISTOGRAM_NM * HISTOGRAM_BINS))[0].tolist(),
+            "histogram_2d_counts": np.histogram(distance_2d, bins=HISTOGRAM_BINS,
+                                                range=(0, HISTOGRAM_NM * HISTOGRAM_BINS))[0].tolist(),
+            "beyond_histogram_3d": int(np.sum(distance >= HISTOGRAM_NM * HISTOGRAM_BINS)),
+            "two_point_msd_nm2": msd, "two_point_msd_nm2_sem": msd_sem, "two_point_msd_pairs": pairs,
+        }
+    floor = lines[ALEXANDER_FLOOR_LINE]
+    for name, line in lines.items():
+        if name == ALEXANDER_FLOOR_LINE:
+            continue
+        line["excess_mean_square_nm2"] = line["mean_square_3d_nm2"] - floor["mean_square_3d_nm2"]
+        line["excess_mean_square_nm2_sem"] = math.hypot(line["mean_square_3d_nm2_sem"], floor["mean_square_3d_nm2_sem"])
+        line["excess_two_point_msd_nm2"] = [a - b for a, b in zip(line["two_point_msd_nm2"], floor["two_point_msd_nm2"])]
+        line["excess_two_point_msd_nm2_sem"] = [math.hypot(a, b) for a, b in zip(line["two_point_msd_nm2_sem"],
+                                                                                 floor["two_point_msd_nm2_sem"])]
+    record = {
+        "citation": "Alexander et al. (2019) eLife 8:e41769", "doi": "10.7554/eLife.41769", "licence": "CC BY 4.0",
+        "file": ALEXANDER_TRACKS, "url": PMC_ALEXANDER + ALEXANDER_TRACKS, "sha256": sha256(path),
+        "cell_type": "mouse ES cells (129/CastEiJ F1, labels on the 129 allele)",
+        "frame_interval_s": 20.0, "msd_lag_s": [20.0 * lag for lag in MSD_LAGS],
+        "histogram_bin_nm": HISTOGRAM_NM,
+        "distances": "the table's chromatic-aberration-corrected distances (Corrected_*_Distance_um)",
+        "floor_line": ALEXANDER_FLOOR_LINE,
+        "floor_note": "The line with 1-112 kb deleted keeps both labels about 14 kb apart yet measures a mean 3D "
+                      "distance near 250 nm. 'excess' values subtract that line's mean square (or MSD) from each "
+                      "other line: an estimate of what the genomic separation adds, on the assumption that label "
+                      "size and measurement error contribute equally in every line. That assumption is this "
+                      "repository's, not the paper's.",
+        "standard_errors": f"bootstrap over loci, {BOOTSTRAPS} resamples",
+        "sgrna_sites": sgrnas, "lines": lines,
+    }
+    (OUT / "alexander2019_tracking.json").write_text(json.dumps(record, indent=1) + "\n")
+    return record
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--cache", required=True, help="download folder outside the repository")
+    parser.add_argument("--skip-microc", action="store_true",
+                        help="keep the Micro-C files and the Micro-C entry already in locus.json")
     args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     offset, sequence, header, sequence_path = load_sequence(args.cache)
@@ -261,12 +414,23 @@ def main():
         element("SRR18", tss + 18_000, tss + 19_000, "enhancer",
                 zhou + "; reporter activity, deletion has no effect on Sox2 in ES cells"),
     ]
+    sgrnas = locate_sgrnas(offset, sequence)
+    site = {name: found["mm10_start"] for name, found in sgrnas.items()}
     labels = {
-        "alexander2019_sox2": tss - 8_000, "alexander2019_scr": scr[1] + 5_000,
-        "alexander2019_control_a": tss + 43_000, "alexander2019_control_b": tss + 164_000,
-        "alexander2019_scr_control_b": tss + 242_000,
+        # Alexander 2019: the array insertion sites, located by their sgRNA targets.
+        "alexander2019_sox2": site["8C"], "alexander2019_scr": site["117T"],
+        "alexander2019_control_a": site["43T"], "alexander2019_control_b": site["164T"],
+        "alexander2019_scr_control_b": site["242T"],
+        # A point 14 kb from the Sox2-side label: the separation the two labels keep
+        # in the line with 1-112 kb deleted. The deletion itself is not modelled.
+        "alexander2019_sox2_plus_14kb": site["8C"] + 14_000,
+        # Platania 2024: positions as described in the text.
         "platania2024_promoter": tss - 5_500, "platania2024_scr": (scr[0] + scr[1]) // 2,
     }
+    if args.skip_microc:
+        microc = json.loads((OUT / "locus.json").read_text())["microc"]
+    else:
+        microc = build_microc(args.cache)
     locus = {
         "assembly": ASSEMBLY, "chromosome": CHROM, "window": list(WINDOW), "bp_per_bead": BIN,
         "cell_type": "mouse embryonic stem cells",
@@ -274,17 +438,22 @@ def main():
                      "range_0based": [offset, offset + len(sequence)], "sha256": sha256(sequence_path)},
         "checks": {"sox2_coding_start_1based": cds_start,
                    "sox2_coding_start_inside_annotated_gene": True,
-                   "mm9_to_mm10_shift_bp": MM9_TO_MM10},
+                   "mm9_to_mm10_shift_bp": MM9_TO_MM10,
+                   "sgrna_shift_bp": sorted({found["shift_bp"] for found in sgrnas.values()})},
         "elements": elements,
         "imaging_labels": {key: int(value) for key, value in labels.items()},
         "ctcf": build_ctcf(args.cache, offset, sequence),
-        "microc": build_microc(args.cache),
+        "microc": microc,
     }
     (OUT / "locus.json").write_text(json.dumps(locus, indent=1) + "\n")
     oriented = [s for s in locus["ctcf"]["sites"] if s["motif_strand"]]
     print(f"Sox2 coding start at {CHROM}:{cds_start:,}; SCR {scr[0]:,}-{scr[1]:,}")
     print(f"CTCF peaks in window: {len(locus['ctcf']['sites'])}, with an oriented motif: {len(oriented)}")
     print(f"Micro-C contacts in window: {locus['microc']['window_contacts']:,}")
+    tracking = build_alexander(args.cache, sgrnas)
+    for name, line in tracking["lines"].items():
+        print(f"{name}: {line['loci']} loci, mean 3D {line['mean_3d_nm']:.0f} nm, "
+              f"excess mean square {line.get('excess_mean_square_nm2', float('nan')):.0f} nm2")
 
 
 if __name__ == "__main__":
