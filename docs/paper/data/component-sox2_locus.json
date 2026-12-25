@@ -3,7 +3,7 @@
  "title": "Sox2 locus in mouse ES cells at 1 kb: contacts and distances",
  "question": "Without fitting anything to this locus, how close does the 1 kb baseline come to the measured contact map and to the measured Sox2 - enhancer distance?",
  "scale": "pilot",
- "analyzed_utc": "2026-12-25T15:41:54+00:00",
+ "analyzed_utc": "2026-12-25T16:53:03+00:00",
  "application_version": "0.10.0",
  "source_matches_current": false,
  "changed_since_run": [
@@ -162,7 +162,7 @@
   }
  ],
  "findings": [
-  "PRELIMINARY. This run does not meet 7 of 7 criteria for a converged comparison, so the checks below are not results: Extrusion at its physical speed relative to chain motion (time_compression 16); Time step no larger than the baseline's (dt 0.01, baseline 0.004; a larger step needs its own convergence check); Surroundings large enough for the compared separations (bare chain against the 70,000-bead chain) (<R^2> at 125 kb is 0.65 and at 500 kb 0.18 of the large-chain value; within 10% required); Replicas (cohesin and CTCF) (4 finished or partial, 6 required); Run length against measured relaxation (cohesin and CTCF) (not measurable: these runs carry no time series (made before 2026-12-25) or fewer than 8 rows); Replicas (bare chain) (4 finished or partial, 6 required); Run length against measured relaxation (bare chain) (not measurable: these runs carry no time series (made before 2026-12-25) or fewer than 8 rows).",
+  "PRELIMINARY (research-grade standard, version 1). 13 of 14 criteria are not met or not assessed, so the checks below are not results: relaxation time not met (not resolved found, measured required); burn in not assessed; production not assessed; replicas not met (4 found, 8 required); stationarity not assessed; starts not assessed; time step not assessed; system size not met (29.83 found, |z| <= 2.00 required); precision not met (1.41 found, <= 0.5 required); provenance not assessed; extrusion speed not met (16.0 found, time_compression 1 required); baseline time step not met (0.01 found, dt <= 0.004 required); surroundings not met (0.183 found, within 10% of the 70,000-bead chain required).",
   "Model against itself (half of the replicas against the other half): r = 0.04 for the distance-normalized map and 0.24 for the insulation profile. That is below the pass mark of the map and insulation profile checks, so at this run length a failure there says the run is too short, not that the model is wrong.",
   "Averaged over every pair of the window, 111 kb adds 58 +/- 1 thousand nm^2 of mean square distance (cohesin and CTCF); the three measured pairs add 57, 106 and 79 thousand.",
   "In the bare chain every pair at one separation is equivalent, yet the same ratio of the control pair to the Sox2 - SCR pair comes out at 2.00 there: that is the scatter between single pairs at this run length, and the ratio with cohesin (2.26) has to be read against it.",
@@ -174,7 +174,9 @@
   "Alexander's labels are 253 nm apart on average with 14 kb between them and 339 nm with 125 kb. Taking the difference of mean squares, 111 kb adds 57 thousand nm^2; Platania's median 2D distance corresponds to 58 thousand nm^2 for 114 kb. The raw distances of the two studies disagree; these two numbers agree.",
   "Extrusion and unloading ran 16 times faster than the 1 kb clock allows (processivity unchanged), with dt 0.01. Loops then turn over faster relative to chain motion than they should.",
   "Confinement: two random points in the model's sphere are 74 thousand nm^2 apart (mean square); beads 125 kb apart are 69 thousand nm^2 apart on average over the window (cohesin and CTCF). At this separation the sphere that stands in for the rest of the nucleus, not the chain, sets the distance.",
-  "Each replica sampled 7500 reduced time units (26 s) after burn-in, about 0.6 Rouse times of a free 125 kb segment (an estimate; measured relaxation times are listed where the runs recorded them)."
+  "Each replica sampled 7500 reduced time units (26 s) after burn-in, about 0.6 Rouse times of a free 125 kb segment (an estimate; measured relaxation times are listed where the runs recorded them).",
+  "Measured relaxation of the label pairs' separation vectors, 1/e time (cohesin and CTCF): 14 kb: 7.5 s (2215 time units; not resolved, the run is shorter than 10 of them); 120-125 kb: not reached, over 16 s.",
+  "Measured relaxation of the label pairs' separation vectors, 1/e time (bare chain): 14 kb: not reached, over 16 s; 120-125 kb: not reached, over 16 s."
  ],
  "figures": [
   {
@@ -2540,62 +2542,206 @@
    "One 2 Mb chain in a density-0.3 sphere; a 2 Mb chain alone is confined beyond about 100 kb (docs/JUSUF2026.md).",
    "CTCF capture probability = max x s / (s + half), s = peak signal over the genome-wide median (an assumption; parameters ctcf_max_capture and ctcf_half_signal)."
   ],
-  "convergence": {
-   "grade": "preliminary",
-   "limits": {
-    "replicas": 6,
-    "burn_in_tau": 5.0,
-    "replica_length_tau": 10.0,
-    "effective_samples": 100.0,
-    "drift_z": 3.5,
-    "surroundings": 0.1,
-    "baseline_dt": 0.004
-   },
+  "sampling": {
+   "standard_version": 1,
+   "label": "preliminary",
+   "kind": "steady_state",
+   "scale": null,
+   "tau": 4800.0,
+   "tau_source": "measured",
+   "equilibrated_to_kb": null,
+   "largest_separation_kb": 500.0,
+   "unmet": [
+    "relaxation_time",
+    "burn_in",
+    "production",
+    "replicas",
+    "stationarity",
+    "starts",
+    "time_step",
+    "system_size",
+    "precision",
+    "provenance",
+    "extrusion_speed",
+    "baseline_time_step",
+    "surroundings"
+   ],
+   "summary": "preliminary: relaxation_time not met (not resolved found, measured required); burn_in not assessed; production not assessed; replicas not met (4 found, 8 required); stationarity not assessed; starts not assessed; time_step not assessed; system_size not met (29.83 found, |z| <= 2.00 required); precision not met (1.41 found, <= 0.5 required); provenance not assessed; extrusion_speed not met (16.0 found, time_compression 1 required); baseline_time_step not met (0.01 found, dt <= 0.004 required); surroundings not met (0.183 found, within 10% of the 70,000-bead chain required)",
    "criteria": [
     {
-     "id": "extrusion_speed",
-     "label": "Extrusion at its physical speed relative to chain motion",
-     "passed": false,
-     "detail": "time_compression 16"
+     "id": "relaxation_time",
+     "status": "not_met",
+     "found": "not resolved",
+     "required": "measured",
+     "note": "needs a run of at least 10 relaxation times"
+    },
+    {
+     "id": "burn_in",
+     "status": "not_assessed",
+     "found": null,
+     "required": ">= 5 tau",
+     "note": "burn-in in relaxation times"
+    },
+    {
+     "id": "production",
+     "status": "not_assessed",
+     "found": null,
+     "required": ">= 10 tau",
+     "note": "production per replica in relaxation times"
+    },
+    {
+     "id": "replicas",
+     "status": "not_met",
+     "found": 4,
+     "required": 8,
+     "note": "too few independent replicas"
+    },
+    {
+     "id": "stationarity",
+     "status": "not_assessed",
+     "found": null,
+     "required": "|z| <= 2",
+     "note": "second half against first half: not run"
+    },
+    {
+     "id": "starts",
+     "status": "not_assessed",
+     "found": null,
+     "required": "|z| <= 2",
+     "note": "two families of starting states: not run"
     },
     {
      "id": "time_step",
-     "label": "Time step no larger than the baseline's",
-     "passed": false,
-     "detail": "dt 0.01, baseline 0.004; a larger step needs its own convergence check"
+     "status": "not_assessed",
+     "found": null,
+     "required": "|z| <= 2",
+     "note": "half the time step and reaction interval: not run"
+    },
+    {
+     "id": "system_size",
+     "status": "not_met",
+     "found": 29.83,
+     "required": "|z| <= 2.00",
+     "note": "doubled chain or environment; worst of 1 observable(s)"
+    },
+    {
+     "id": "precision",
+     "status": "not_met",
+     "found": 1.41,
+     "required": "<= 0.5",
+     "note": "standard error over allowed deviation, worst headline check"
+    },
+    {
+     "id": "control",
+     "status": "not_applicable",
+     "found": null,
+     "required": null,
+     "note": "no paired control arm in this design"
+    },
+    {
+     "id": "provenance",
+     "status": "not_assessed",
+     "found": null,
+     "required": "frozen merged source, seeds, backend",
+     "note": null
+    },
+    {
+     "id": "extrusion_speed",
+     "status": "not_met",
+     "found": 16.0,
+     "required": "time_compression 1",
+     "note": "extrusion at its physical speed relative to chain motion (condition of the sox2_locus study)"
+    },
+    {
+     "id": "baseline_time_step",
+     "status": "not_met",
+     "found": 0.01,
+     "required": "dt <= 0.004",
+     "note": "time step no larger than the baseline's (condition of the sox2_locus study)"
     },
     {
      "id": "surroundings",
-     "label": "Surroundings large enough for the compared separations (bare chain against the 70,000-bead chain)",
-     "passed": false,
-     "detail": "<R^2> at 125 kb is 0.65 and at 500 kb 0.18 of the large-chain value; within 10% required"
-    },
-    {
-     "id": "replicas_extrusion",
-     "label": "Replicas (cohesin and CTCF)",
-     "passed": false,
-     "detail": "4 finished or partial, 6 required"
-    },
-    {
-     "id": "sampling_extrusion",
-     "label": "Run length against measured relaxation (cohesin and CTCF)",
-     "passed": false,
-     "detail": "not measurable: these runs carry no time series (made before 2026-12-25) or fewer than 8 rows"
-    },
-    {
-     "id": "replicas_bare",
-     "label": "Replicas (bare chain)",
-     "passed": false,
-     "detail": "4 finished or partial, 6 required"
-    },
-    {
-     "id": "sampling_bare",
-     "label": "Run length against measured relaxation (bare chain)",
-     "passed": false,
-     "detail": "not measurable: these runs carry no time series (made before 2026-12-25) or fewer than 8 rows"
+     "status": "not_met",
+     "found": 0.183,
+     "required": "within 10% of the 70,000-bead chain",
+     "note": "bare-chain <R^2> at 500 kb over the large-chain value (condition of the sox2_locus study)"
     }
    ],
-   "series": {}
+   "relaxation": {
+    "pairs": [
+     "alexander_sox2_scr",
+     "alexander_control",
+     "alexander_scr_control"
+    ],
+    "tau": null,
+    "resolved": false,
+    "duration": 10000.000000171856,
+    "lower_bound": 4800.0,
+    "source": "recorded two-point mean squared displacement (run written before the vectors were stored)"
+   },
+   "surroundings": [
+    {
+     "separation_kb": 125,
+     "model": 162.02084368857115,
+     "model_sem": 11.300325048292159,
+     "large_chain": 249.3445940096628,
+     "large_chain_sem": 4.957703651036965,
+     "ratio": 0.6497868715866059,
+     "z": -7.076465672746775
+    },
+    {
+     "separation_kb": 500,
+     "model": 161.12746928360423,
+     "model_sem": 4.281221817549717,
+     "large_chain": 880.0259999999998,
+     "large_chain_sem": 23.716163417663772,
+     "ratio": 0.1830939873181068,
+     "z": -29.8304496908201
+    }
+   ],
+   "starts": [
+    "walk"
+   ],
+   "half_time_step_companion_replicas": 0,
+   "grade_source_sha256": "6e1d11c2beefd6bbd4ab65ccf65c918aef1eaeb15a2327a328d795ca386c0557"
+  },
+  "sampling_details": {
+   "extrusion": {
+    "replicas": 4,
+    "relaxation_125kb": {
+     "tau": null,
+     "resolved": false,
+     "duration": 10000.000000171856,
+     "lower_bound": 4800.0,
+     "source": "recorded two-point mean squared displacement (run written before the vectors were stored)"
+    },
+    "relaxation_14kb": {
+     "tau": 2215.163120815272,
+     "resolved": false,
+     "duration": 10000.000000171856,
+     "lower_bound": null,
+     "source": "recorded two-point mean squared displacement (run written before the vectors were stored)"
+    },
+    "series": {}
+   },
+   "bare": {
+    "replicas": 4,
+    "relaxation_125kb": {
+     "tau": null,
+     "resolved": false,
+     "duration": 10000.000000171856,
+     "lower_bound": 4800.0,
+     "source": "recorded two-point mean squared displacement (run written before the vectors were stored)"
+    },
+    "relaxation_14kb": {
+     "tau": null,
+     "resolved": false,
+     "duration": 10000.000000171856,
+     "lower_bound": 4800.0,
+     "source": "recorded two-point mean squared displacement (run written before the vectors were stored)"
+    },
+    "series": {}
+   }
   }
  },
  "parameters": {
