@@ -773,9 +773,9 @@
    "id": "clock",
    "name": "Polymer clocks",
    "settles": "1 kb clock (70,000 beads); 200 bp clock",
-   "size": "1 kb: both analyses of the saved frames are done (2026-12-25). The 515 kb pair needs about 1.2 million time units to relax and the run sampled 250,000; the fit on each quarter of the frames gives a time rising 14% through the run, not levelled off. No trajectory of that length can settle it; 10 relaxation times would be about 12 million time units. Whether to add a fit to a pair 150 kb apart (Mach et al. 2022; about 2.1 million time units per replica on a 4,000-bead chain) is with the owner. 200 bp: 4 more replicas and all 8 at half the time step",
-   "machine": "Home PC processor",
-   "cost": "A 150 kb fit: roughly 500 to 1,000 core-hours, no GPU. A full 70,000-bead rerun: about 18 days of the RTX 3090 per trajectory at full speed, not recommended",
+   "size": "1 kb: the 515 kb pair cannot be settled by a run of this length (about 1.2 million time units to relax; 250,000 sampled; fitted time rising 14% through the run). The owner chose on 2026-12-25 to add a fit to a pair 150 kb apart (Mach et al. 2022), which relaxes in about 140,000 time units by extrapolation. First a preliminary fit from the saved frames, no new simulation. Research grade: the two saved 70,000-bead runs continued by about 1.75 million time units each and one run of 2.1 million from a different kind of start. 200 bp: 4 more replicas and all 8 at half the time step",
+   "machine": "Home PC: processor for the preliminary fit, RTX 3090 for the long run",
+   "cost": "Preliminary fit: analysis only. Long run: about 8 days of the RTX 3090 at 2,000 steps per second, or about 4,000 core-hours on a processor with 8 runs of 35,000 particles; needs the owner's go-ahead",
    "core_hours": null
   }
  ]
