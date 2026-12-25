@@ -34,7 +34,7 @@ counts = ref["bead_counts"]
 M = counts.shape[1]
 
 fig = plt.figure(figsize=(3.3 * len(layouts) + 3.6, 3.9))
-gs = fig.add_gridspec(2, len(layouts) + 1, height_ratios=[1, 0.07], hspace=0.05)
+gs = fig.add_gridspec(2, len(layouts) + 1, height_ratios=[1, 0.07], hspace=0.05, wspace=0.42)
 norm = LogNorm(1e-3, 1)
 for col, kind in enumerate(layouts):
     r = int(np.flatnonzero((ref["eps"] == eps) & (kinds == kind))[0])

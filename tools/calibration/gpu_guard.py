@@ -19,6 +19,11 @@ workers) every long GPU job goes through this guard:
 * **power watch**: if the board draws more than ``max_power`` W the duty cycle is
   tightened for the rest of the run.
 
+The PC has two cards since 2026-12-24. ``device`` ("cuda:1") names the torch device the job
+runs on; the guard then watches that card (found by UUID, since torch and nvidia-smi may number
+cards differently) and takes that card's own lock. Without it, everything refers to GPU 0, the
+RTX 3090, as before. The memory-clock cap is set for the 3090; the RTX 2060 never reaches it.
+
 Use::
 
     guard = GpuGuard.from_env(log=print)   # CHROMATIN_GPU_DUTY etc. override defaults
@@ -33,16 +38,34 @@ import time
 LOCK_PATH = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "chromatin-gpu.lock")
 
 
-def query_gpu():
-    """(temperature C, power W, memory clock MHz) of GPU 0, or None if nvidia-smi is unavailable."""
+def smi_id(device):
+    """nvidia-smi identifier of a torch device: its UUID, or "0" when none is given."""
+    if device is None:
+        return "0"
+    import torch
+    uuid = str(torch.cuda.get_device_properties(torch.device(device)).uuid)
+    return uuid if uuid.startswith("GPU-") else "GPU-" + uuid
+
+
+def query_gpu(gpu="0"):
+    """(temperature C, power W, memory clock MHz) of one GPU, or None if nvidia-smi is unavailable."""
     try:
         out = subprocess.run(["nvidia-smi", "--query-gpu=temperature.gpu,power.draw,clocks.mem",
-                              "--format=csv,noheader,nounits", "-i", "0"],
+                              "--format=csv,noheader,nounits", "-i", gpu],
                              capture_output=True, text=True, timeout=15).stdout.strip()
         t, p, m = (float(v) for v in out.split(","))
         return t, p, m
     except Exception:
         return None
+
+
+def smi_id_of_index_0():
+    """UUID of nvidia-smi's GPU 0 ("" if unavailable)."""
+    try:
+        return subprocess.run(["nvidia-smi", "--query-gpu=uuid", "--format=csv,noheader", "-i", "0"],
+                              capture_output=True, text=True, timeout=15).stdout.strip()
+    except Exception:
+        return ""
 
 
 class MemoryClockTooHigh(RuntimeError):
@@ -68,10 +91,14 @@ class GpuBusy(RuntimeError):
 
 class GpuGuard:
     def __init__(self, *, duty=0.8, max_temp=80.0, resume_temp=70.0, max_power=330.0, max_mem_clock=9501.0, poll_s=20.0,
-                 lock=True, log=print, sync=None):
+                 lock=True, log=print, sync=None, device=None):
         self.duty, self.max_temp, self.resume_temp = float(duty), float(max_temp), float(resume_temp)
         self.max_power, self.poll_s, self.lock, self.log = float(max_power), float(poll_s), lock, log
         self.max_mem_clock = float(max_mem_clock)
+        self.gpu = smi_id(device)
+        self.lock_path = LOCK_PATH
+        if self.gpu not in ("0", smi_id_of_index_0()):      # GPU 0 keeps the original lock name
+            self.lock_path = LOCK_PATH.replace(".lock", f"-{self.gpu[-12:]}.lock")
         self.sync = sync                  # callable that waits for queued GPU work (torch.cuda.synchronize)
         self._last_tick = None
         self._last_poll = 0.0
@@ -92,7 +119,8 @@ class GpuGuard:
             try:
                 import torch
                 if torch.cuda.is_available():
-                    kw["sync"] = torch.cuda.synchronize
+                    device = kw.get("device")
+                    kw["sync"] = lambda: torch.cuda.synchronize(device)
             except ImportError:
                 pass
         return cls(**kw)
@@ -111,25 +139,25 @@ class GpuGuard:
     def _acquire(self):
         while True:
             try:
-                fd = os.open(LOCK_PATH, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                fd = os.open(self.lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
                 os.write(fd, str(os.getpid()).encode())
                 os.close(fd)
                 self._held = True
                 return
             except FileExistsError:
                 try:
-                    pid = int(open(LOCK_PATH).read().strip() or 0)
+                    pid = int(open(self.lock_path).read().strip() or 0)
                 except (OSError, ValueError):
                     pid = 0
                 if _pid_alive(pid) and pid != os.getpid():
-                    raise GpuBusy(f"another GPU job (pid {pid}) holds {LOCK_PATH}; run one GPU job at a time")
-                os.remove(LOCK_PATH)          # stale lock from a crash
+                    raise GpuBusy(f"another GPU job (pid {pid}) holds {self.lock_path}; run one GPU job at a time")
+                os.remove(self.lock_path)          # stale lock from a crash
                 self.log(f"gpu_guard: removed stale lock of pid {pid}")
 
     def release(self):
         if self._held:
             try:
-                os.remove(LOCK_PATH)
+                os.remove(self.lock_path)
             except OSError:
                 pass
             self._held = False
@@ -155,7 +183,7 @@ class GpuGuard:
         self._last_tick = time.time()
 
     def _check(self):
-        q = query_gpu()
+        q = query_gpu(self.gpu)
         if q is None:
             return
         t, p, m = q
@@ -171,7 +199,7 @@ class GpuGuard:
             t0 = time.time()
             while True:
                 time.sleep(15)
-                q = query_gpu()
+                q = query_gpu(self.gpu)
                 if q is None or q[0] <= self.resume_temp or time.time() - t0 > 1800:
                     break
             self.paused_s += time.time() - t0

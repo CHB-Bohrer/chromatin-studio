@@ -175,6 +175,10 @@ With that correction, activator–p300 pairs are within 6% of explicit diffusion
 
 ![**The protein pool across combinations of factors.** For every combination of species set, amount and mark layout, each observable of the hybrid pool divided by its explicit-diffusion value (D = 5). Open: before pool–pool pairing was corrected for crowding. Filled: after (± SE over 2 seeds). Grey band: ±10%.](figures/cal-pool-factorial.png){#fig:poolfactorial width=100%}
 
+**All tests together** (2026-12-12). A further 96 runs varied the capture rate (×0.4, ×1, ×4), how long protein–protein bonds last (×1, ×3) and whether marks are frozen or live (written and spread). The lowest capture rate was still drifting after 200 units, so it was repeated with 4 seeds of 400 units. Across all rounds there are 202 observables (figure below). The pool is within 10% of explicit diffusion for 81% of the first round, 69% of the second and 75% of the low-capture repeat, with median ratios of 1.05, 1.02 and 1.07. The worst cases are small counts, up to about 35% off.
+
+![**Every protein-pool test in one picture.** Left: each observable of every combination, hybrid pool against explicit diffusion (± SE over seeds); band ±10%. Right: distribution of the ratio in each round.](figures/cal-pool-parity.png){#fig:poolparity width=100%}
+
 **Limits.** Molecules in the explicit halo still diffuse at the model's D. The pool is one well-mixed compartment for the whole confinement, so a nucleus with several compartments would need one pool per compartment, or a coarse concentration field. Free pool molecules form pairs, but not larger complexes, until they become explicit.
 
 ### Mark-dependent chromatin contacts: a thermodynamic calibration (2026-12-07 to 12-09)
@@ -221,6 +225,37 @@ At each depth three rules were scored on each layout:
 - *1.2 kT, now equilibrated:* the held-out domains, previously χ²/n 13, give 6.1 with the rule fitted before. With a refit (ε₁ 1.3, repulsion 0.75) they give 1.8. That refit sits at the edge of the ε₁ grid, so the best ε₁ may be slightly larger.
 
 ![**Does the 1 kb contact rule carry over to other attraction strengths and mark layouts?** Left three panels: χ²/n of each rule against the nucleosome-resolution reference for each layout. Only the blocks were used for the refit; the other layouts are held out. Above each panel: change in contacts between the two production halves (equilibration). Right: the best rule against the nucleosome attraction (0.4 and 0.8 kT from the first fit).](figures/cal-contacts-combos.png){#fig:contactscombos width=100%}
+
+**Is the contact really pairwise?** (2026-12-12; `segments.py`, `environment.py`; GPU, about 7 h.) The 1 kb rule assumes that two beads interact in a way that depends only on their own marks. Two tests check this directly.
+
+*Isolated segments.* Two or three separate 1 kb segments, each a chain of five nucleosomes, were put alone in a small sphere, about 97,000 pair systems and 120,000 triplet systems. The same was done with 1 kb beads. This removes the chain and the surroundings.
+
+- Pairs are weak. Two fully marked segments attract by 0.13 ± 0.03, 0.25 ± 0.04 and 0.43 ± 0.04 kT at ε_nuc = 0.4, 0.8 and 1.2 kT.
+- The 1 kb rule fitted in dense chromatin gives 0.04, 0.08 and 0.25 kT for the same isolated pair, so it is too weak in dilute conditions. The rule fitted in dense chromatin is therefore an effective one, and should not be read as the bare interaction of two 1 kb segments.
+- Three bodies: at 0.4 and 0.8 kT the triplet free energy equals the sum of its pairs (mean difference 0.03 ± 0.03 and 0.00 ± 0.03 kT). At 1.2 kT triplets are 0.16 ± 0.03 kT more stable than the sum, and 0.37 ± 0.10 kT for three fully marked segments. The 1 kb beads, which interact only in pairs, show a difference of −0.04 to −0.11 kT by the same measure, so part of this comes from how contacts are counted, not from a true three-body force.
+
+![**Isolated 1 kb segments at nucleosome resolution.** a: pair free energy against the 1 kb model for every count pair. b: marks clustered, spread or random inside the bead; the counts matter much more than the arrangement. c, d: triplet free energy against the sum of its three pairs, and the difference.](figures/cal-pairwise-segments.png){#fig:segments width=100%}
+
+*Inside dense chromatin.* In the 400 kb reference, a pair's contact free energy depends on the marks around it. At 1.2 kT two marked beads gain 1.0 kT in mixed surroundings and 1.6 kT inside a marked domain. A marked–unmarked pair costs from 0.4 to 0.9 kT. The 1 kb model shows the same trends, because domains compact in it too, but usually at a smaller size: about half to three quarters for marked pairs, and between almost nothing and three quarters for marked–unmarked pairs.
+
+![**A pair's contact free energy depends on its surroundings.** Black: nucleosome-resolution reference. Blue: 1 kb model with the fitted rule.](figures/cal-pairwise-environment.png){#fig:environment width=100%}
+
+So the pair rule is not failing because of a large three-body force. Isolated interactions are close to additive. The missing part appears only in dense chromatin, where many weak contacts act together.
+
+**Does the rule hold at other densities?** (2026-12-13; references at half and double the nucleosome concentration, 9.6 h GPU.) Entries are the rms error in kT of the rule predicted from the original fit, with the engine rule in brackets:
+
+| ε_nuc, density | blocks | scattered | large domains | alternating domains |
+| --- | --- | --- | --- | --- |
+| 0.4, half | 0.42 (0.22) | 0.08 (0.05) | 0.27 (0.17) | 0.22 (0.49) |
+| 0.4, double | 0.58 (0.72) | 0.09 (0.05) | 0.20 (0.27) | 0.19 (0.08) |
+| 0.8, half | 0.25 (0.40) | 0.07 (0.08) | 0.46 (0.67) | 0.29 (0.62) |
+| 0.8, double | 0.65 (0.65) | 0.09 (0.10) | 0.41 (0.42) | 0.25 (0.47) |
+
+The predicted rule stays within a few tenths of a kT for most layouts, but not within the statistical error for domains (χ²/n 2–15). A refit at each density asks for more marked–unmarked repulsion at double density (0.4 kT: 0.25 → 0.75). At 0.8 kT and double density the refit ends in a corner of the grid (ε₁ 0.25, repulsion 1.0) and fails badly on domains, so it should not be used. The rule is therefore tied to the density it was fitted at. Which of the three rules scores best also depends on the contact cutoff: the same rule wins at all three cutoffs in only 12 of the 26 combinations of attraction, density and layout. Small differences between the rules should not be over-read.
+
+**Absolute contacts do not match, only relative ones.** The calibration compares each model with its own unmarked chain. The figure below compares raw contact probabilities. The 1 kb chain has about 3–4 times more contacts than the reference at 3–5 kb, and roughly 2–10 times fewer beyond about 50 kb. The fitted rule therefore gives the effect of the marks on contacts, not a Hi-C map in absolute terms. Contact probabilities from the 1 kb model should not be compared with data until the two chains' unmarked contact curves have been matched.
+
+![**Raw contact maps, reference against the 1 kb model, at 1.0 kT.** Upper triangles: nucleosome-resolution reference. Lower triangles: 1 kb model with the refitted rule. One replica per layout. Right: contact probability against separation on the held-out layouts.](figures/cal-contacts-maps-1.0.png){#fig:contactmaps width=100%}
 
 **What carries over, and what does not.** The form of the rule holds over the whole range: an attraction that grows with the nucleosome attraction, plus a marked–unmarked repulsion of 0.5–0.75 kT. For attraction up to about 0.8 kT the rule transfers to new layouts within error. For stronger attraction it still gets every layout right to within a few tenths of a kT. The remaining misfit depends on the layout, mainly domain size, so it comes from many-body compaction that a pairwise well cannot represent. A domain-size-dependent term, or a 1 kb rule that depends on each bead's neighbourhood, is the next candidate. The engine should take the rule (ε₁, repulsion) from the nucleosome attraction it is meant to represent, read from the right panel. Until ε_nuc is tied to measured compaction, the engine keeps its current rule, which is the 0.4–0.6 kT end.
 
