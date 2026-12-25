@@ -507,7 +507,7 @@ def analyze(params, results):
                           series=[series("Micro-C", kb[inside].tolist(), ins_data[inside].tolist(), role="experiment",
                                          style="line"),
                                   series(f"Model, {main_label}", kb[inside].tolist(), ins_model[inside].tolist(),
-                                         group=main, style="connected")],
+                                         group=main, style="line")],
                           note="The SCR lies 105-112 kb to the right of the Sox2 start."))
 
     # Sox2 promoter - SCR contact relative to the contact expected at that separation.
@@ -539,7 +539,7 @@ def analyze(params, results):
     far = np.abs(offsets) >= 15
     view_series.append(series("Micro-C", offsets[far].tolist(), data_row[far].tolist(), role="experiment", style="line"))
     view_series.append(series(f"Model, {main_label}", offsets[far].tolist(), model_row[far].tolist(), group=main,
-                              style="connected"))
+                              style="line"))
     figures.append(figure("promoter_view", "Contacts of the Sox2 promoter relative to expectation",
                           x_label="position relative to the Sox2 start (kb)", y_label="log2(observed / expected)",
                           series=view_series, bands=[band("SCR", role="reference", x=(105, 112))],
@@ -643,6 +643,13 @@ def analyze(params, results):
                               note=f"Model time uses {KB1_CLOCK['time_s_per_unit'] * 1000:.2f} ms per unit (needs "
                                    "review). Both curves: two-point MSD above the 14 kb pair, over twice the added "
                                    "mean square distance. Error bars +/- 1 standard error."))
+    for name in ("bare", "extrusion"):
+        if not reached and name in per_case and "relaxation" in per_case[name]:
+            curve = per_case[name]["relaxation"]
+            findings.append("Relaxation, {}: the model's Sox2 - SCR separation has reached {:.2f} of its two-point "
+                            "plateau at {:.2g} s (its longest lag here); the measurement is at {:.2f} at 20 s.".format(
+                                "bare chain" if name == "bare" else "cohesin and CTCF, extrusion compressed",
+                                curve["fraction"][-1], curve["lag_s"][-1], float(data_fraction[0])))
     if not reached:
         findings.append("Two-point relaxation against Alexander 2019 is not tested at this scale: it needs lags of "
                         "100 s (about {:.0f} time units). Measured fraction of the "

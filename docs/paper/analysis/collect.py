@@ -19,7 +19,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 DATA = HERE.parent / "data"
 STUDIES = ["polymer_wlc", "protein_diffusion", "nucleosome_turnover", "telegraph_transcription",
-           "cohesin_extrusion"]
+           "cohesin_extrusion", "sox2_locus"]
 KEEP = ["study", "title", "question", "scale", "analyzed_utc", "application_version", "source_matches_current",
         "changed_since_run", "complete_jobs", "expected_jobs", "check_summary", "checks", "findings", "figures",
         "summary"]
