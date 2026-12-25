@@ -31,7 +31,7 @@ import numpy as np
 
 from scipy import stats
 
-from .. import influence, sampling, surroundings
+from .. import influence, sampling, stability, surroundings
 from ..schema import jusuf2026_config, preset_config
 from .core import NUMERICAL, check, figure, matrix, series, source, validated
 from .run_sizing import (RunStore, advance, backend, make_engine, precision_ratio, provenance, replica_index, replica_mean_sem,
@@ -68,21 +68,34 @@ STUDY = {
         # CTCF scan (1D, frozen coordinates): burn-in of 5.3 cohesin residence times, 170 per arm,
         # 16 replicas, and a companion case at half the reaction interval.
         # Domain test (3D): a shorter chain among filler beads (surroundings sized for the A-C
-        # separation), weaker attraction so that clusters form and dissolve, arms started from one
-        # equilibrated state with independent noise on the compiled engine, run lengths in units of
-        # ``tau_estimate`` (the report grades against the relaxation time it measures). Companion
-        # cases: a 10 kT core (owner's decision of 2026-12-25), doubled surroundings, half the time step.
+        # separation), arms started from one equilibrated state with independent noise on the
+        # compiled engine, run lengths in units of ``tau_estimate`` (the report grades against the
+        # relaxation time it measures). Companion cases: a 10 kT core (owner's decision of
+        # 2026-12-25), doubled surroundings, half the time step.
+        # Attraction: the bounded soft core balances a well of radius R only up to the collapse depth
+        # repulsion/2 * (diameter/R)^3 = 0.375 kT at R = 2 (``collapse_ratio``); above it a group of
+        # marked beads compacts without a limiting density. The well is 0.3 kT, 0.8 of that depth,
+        # with a negative second virial coefficient (-0.21 bead volumes): net attractive, bounded.
+        # Design pilots on 2026-12-25 (bare chain, four seeds of 12,000 time units; not evidence):
+        # 16 kb domains shrink about 10% and touch each other 3 to 4 times as often as unmarked
+        # chain, contacts last 200 to 400 time units; at 0.45 kT 32 kb domains fuse into one
+        # permanent cluster. The 10 kT companion uses 0.49 kT, the depth with the same second virial
+        # coefficient under that core (0.39 of its collapse depth); at 0.3 kT it would be net repulsive.
+        # ``tau_estimate``: the vector between the centres of A and C lost its correlation in about
+        # 4,100 time units on a bare 96-bead chain, and filler beads halve bead mobility.
+        # The ``smoke`` and ``standard`` scales above keep their earlier wells (0.8 and 0.6 kT at
+        # R = 2, above the collapse depth) for replay; their domain contacts show the soft core.
         "research": {
             "scale_name": "research",
             "ctcf": {"sites": None, "burn_in_steps": 10000, "steps": 320000, "sample_every": 10, "windows": 16,
                      "reaction_interval": 4.0, "bin_beads": 20},
             "ctcf_half_interval": True,
-            "domains": {"design": "arms", "beads": 128, "domain_beads": 16, "gap_beads": 8, "strength": 0.45,
-                        "separation_beads": 48, "density": 0.3, "tau_estimate": 5000.0, "burn_in_tau": 5.0,
+            "domains": {"design": "arms", "beads": 96, "domain_beads": 16, "gap_beads": 8, "strength": 0.3,
+                        "radius": 2.0, "separation_beads": 48, "density": 0.3, "tau_estimate": 9000.0, "burn_in_tau": 5.0,
                         "production_tau": 10.0, "samples": 1000, "contact_radius": 1.5, "engine": "compiled",
                         "starts": ["walk", "compact"],
                         "companions": [
-                            {"id": "domain_coupling_10kT", "core_kT": 10.0, "replicas": 8},
+                            {"id": "domain_coupling_10kT", "core_kT": 10.0, "strength": 0.49, "replicas": 8},
                             {"id": "domain_coupling_double", "particles_factor": 2, "replicas": 8, "run_fraction": 0.5},
                             {"id": "domain_coupling_half_dt", "dt_factor": 0.5, "replicas": 8, "run_fraction": 0.5}]},
             "checkpoint_dir": None, "checkpoint_minutes": 20.0, "fdr": 0.1, "replicas": 16, "seed": 2026},
@@ -176,16 +189,29 @@ def domain_model(params, case, seed, erased=()):
     config["chromatin"].update(
         beads=int(settings["beads"]), barriers=[],
         initial_marks=[{"start": start, "end": end, "mark": "M"} for name, (start, end) in layout.items() if name not in erased],
-        state_interactions=[{"a": "M", "b": "M", "strength": float(settings["strength"]), "radius": 2.0,
-                             "min_separation": 3}])
+        state_interactions=[{"a": "M", "b": "M", "strength": float(case.get("strength", settings["strength"])),
+                             "radius": float(settings.get("radius", 2.0)), "min_separation": 3}])
     if case.get("core_kT"):
         config["chromatin"]["repulsion"] = 2.0 * float(case["core_kT"])      # U = repulsion / 2 at full overlap
+    if collapse_ratio(config) >= 1.0:
+        raise ValueError(f"{case['id']}: the domain attraction is {collapse_ratio(config):.2f} times the depth the soft core can "
+                         "balance; the domains would compact without a limiting density. Lower domains.strength or domains.radius.")
     if case.get("dt_factor"):
         config["simulation"]["dt"] = float(config["simulation"]["dt"]) * float(case["dt_factor"])
     particles = surroundings.particles_for_separation(settings["separation_beads"], settings["density"])
     config = surroundings.with_surroundings(config, particles * int(case.get("particles_factor", 1)),
                                             density=settings["density"])
     return validated(config)
+
+
+def collapse_ratio(config):
+    """Depth of the model's deepest state-selective well over its collapse depth
+    (``chromatin_studio.stability``). At 1 or above a large group of beads that carry the state
+    compacts without a limiting density."""
+    chromatin = config["chromatin"]
+    diameter = float(chromatin.get("bead_diameter") or chromatin.get("bond_length", 1.0))
+    return max((float(rule["strength"]) / stability.collapse_depth(chromatin["repulsion"], diameter, rule["radius"])
+                for rule in chromatin.get("state_interactions", [])), default=0.0)
 
 
 def arms_plan(params, case, dt):
@@ -254,6 +280,7 @@ def _simulate_arms(params, case, seed, save_partial):
     store.finish()
     return {"arms": record, "start": start, **state["base"], "dt": dt, "burn_in_time": state["burn_in_time"],
             "production_time": samples * plan["sample_every"] * dt,
+            "collapse_ratio": round(collapse_ratio(domain_model(params, case, seed)), 4),
             "sample_interval": plan["sample_every"] * dt, "surroundings": state["surroundings"],
             "substeps": state["substeps"], "run_sizing_sha256": source_hash(), "resumed_from_checkpoint": store.resumed}
 
