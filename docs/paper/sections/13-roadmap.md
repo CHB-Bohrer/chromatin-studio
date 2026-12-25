@@ -14,7 +14,7 @@ The project now works at 1 kb per bead, with nucleosome-level state inside each 
 4. **Calibrate the attraction and spreading weights** against the 200 bp reference, then nucleosome turnover and remodeling.
 5. **Human factors for the nucleosome study.** Replace or extend the four yeast factors of Experiment 1 with human ones, once a data set with matched kinetics is chosen.
 6. **Run the cohesin–Fbn2 study** with the accepted clock.
-7. **GPU for the 1 kb chemistry**: move binding and marks to the device so large regions can reach hours of real time.
+7. **Hours of real time at 1 kb**: the compiled engine and exact restart (Section 8) bring one hour of polymer time to days on one CPU core. Next: speed up the Python reaction step (now the largest cost on the CPU and on the GPU alike), compare the OpenMM coupled engine's statistics on a GPU, and repeat the reaction-interval check once the rates are calibrated.
 8. **New biology when a question needs it**: more molecular species and phase separation (a stated goal), emergent bodies, RNA chains, polymerase traffic, mechanochemical remodeling.
 
-Engineering items also remain: exact restart checkpoints, packaging the web assets so the app installs without a source checkout, and choosing a software licence.
+Engineering items also remain: running the fast engines from the app, packaging the web assets so the app installs without a source checkout, and choosing a software licence.
