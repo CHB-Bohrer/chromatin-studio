@@ -22,7 +22,7 @@ Start with [AGENTS.md](../AGENTS.md) and [PROJECT_STATUS.md](PROJECT_STATUS.md).
 | `static/genome-view.js`, `genome-live.css` | 1D genomic tracks, binding/occupancy detail and recorded-event display. |
 | `static/interaction-view.js`, `regulation-view.js`, `transcription-view.js` | Protein context, regulatory dependencies and individual RNA inspection. |
 | `static/calibration-view.js`, `cluster-view.js`, `study-view.js` | Calibration, cluster planning and isolated study interfaces. |
-| `static/evidence-view.js`, `evidence-view.css` | Evidence tab: read-only charts of saved component-study reports, drawn from each study's figure data (`chromatin_studio/components/evidence.py` serves the index). Pure helpers are tested in `tests/test_evidence_ui.cjs`. |
+| `static/evidence-view.js`, `evidence-view.css` | Evidence tab: read-only charts (line, category and heat-map figures) of saved component-study reports, drawn from each study's figure data (`chromatin_studio/components/evidence.py` serves the index). Pure helpers are tested in `tests/test_evidence_ui.cjs`. |
 | `static/learn-view.js`, `model-explain.js` | Explanatory illustrations and teaching controls, separate from measured run state. |
 | `examples/` | Complete editable model JSON specifications. |
 | `tests/`, `benchmarks/`, `references/` | Implementation tests and recorded scientific evidence; provenance and scope matter. |

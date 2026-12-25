@@ -31,7 +31,7 @@ import numpy as np
 
 from .. import influence
 from ..schema import jusuf2026_config, preset_config
-from .core import NUMERICAL, check, figure, series, source, validated
+from .core import NUMERICAL, check, figure, matrix, series, source, validated
 
 STUDY = {
     "id": "region_influence",
@@ -138,6 +138,19 @@ def _number(value, spec=".2f"):
     return "not available" if value is None else format(value, spec)
 
 
+def _matrix(report, observable, identifier, title, value_label, row_label, rows, note):
+    """The influence matrix of one per-bin observable as a heat-map figure."""
+    record = report["observables"][observable]
+    perturbations = report["perturbations"]
+    bp = report["model"]["bp_per_bead"]
+    return matrix(
+        identifier, title, x_label="genomic position (kb)", y_label=row_label, value_label=value_label,
+        x=report["bins"]["centers_kb"], rows=rows,
+        values=[record["rows"][p["id"]]["delta"] for p in perturbations],
+        marked=[[k, b] for k, p in enumerate(perturbations) for b in record["rows"][p["id"]]["significant"]],
+        row_marks=[0.5 * (p["source"][0] + p["source"][1]) * bp / 1000.0 for p in perturbations], note=note)
+
+
 def _own_bins(report, perturbation):
     width = report["bins"]["beads"]
     start, end = perturbation["source"]
@@ -201,6 +214,13 @@ def _ctcf(params, report, out):
             "entries are not evidence of long reach.")
     else:
         findings.append("No loop-coverage entry passed FDR 0.1: this run does not resolve changes of loop coverage.")
+    site_names = [f"{p['source'][0]} kb" for p in perturbations]
+    matrix_note = ("Rows: the deleted CTCF site. Columns: 20 kb bins. Color: perturbed - baseline. Dots: entries that "
+                   "pass FDR 0.1. Ticks: the deleted site.")
+    figures.append(_matrix(report, "cohesin_legs", "ctcf_matrix_legs", "Influence matrix: cohesin legs per bin",
+                           "change of cohesin legs per bin", "deleted CTCF site", site_names, matrix_note))
+    figures.append(_matrix(report, "loop_coverage", "ctcf_matrix_coverage", "Influence matrix: loop coverage",
+                           "change of loop coverage", "deleted CTCF site", site_names, matrix_note))
     edges = [0, 20, 40, 60, 100, 150, 200, 300, 500, 800, 2000]
     centers = [0.5 * (a + b) for a, b in zip(edges[:-1], edges[1:])]
     figures.append(figure(
@@ -276,6 +296,11 @@ def _domains(params, report, out):
         + [series("Twin control arm", labels, pairs["rows"][perturbations[0]["id"]]["null_delta"], role="reference")],
         note="Domains A, B, C at beads " + ", ".join(f"{name} {a}-{b}" for name, (a, b) in layout.items())
              + ". Error bars ±1 SEM over replicates."))
+    figures.append(_matrix(report, "contact_degree", "domain_matrix", "Influence matrix: contacts per bead",
+                           "change of contacts per bead", "erased domain",
+                           [f"domain {p['id'][-1]}" for p in perturbations],
+                           "Rows: the erased domain. Columns: 10 kb bins. Color: perturbed - baseline. Dots: entries "
+                           "that pass FDR 0.1. Ticks: the erased domain."))
     kb = report["bins"]["centers_kb"]
     figures.append(figure(
         "domain_profiles", "Erasing one sticky domain: contacts per bead along the chain",

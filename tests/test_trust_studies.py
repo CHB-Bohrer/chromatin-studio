@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 
 from chromatin_studio import influence
-from chromatin_studio.components import environment_size, region_influence, runner, strand_crossing
+from chromatin_studio.components import core, environment_size, region_influence, runner, strand_crossing
 from chromatin_studio.topology import intermixing_index
 
 
@@ -92,6 +92,22 @@ class RegionInfluenceTests(unittest.TestCase):
         self.assertTrue(np.allclose(np.array(a, dtype=float), np.array(b, dtype=float), equal_nan=True))
         with self.assertRaises(ValueError):
             influence.normalize_spec(config, {"sample_unit": "sample", "perturbations": [{"kind": "remove_barrier", "bead": 200}]})
+
+
+class MatrixFigureTests(unittest.TestCase):
+    def test_matrix_figure_keeps_shape_flags_and_missing_values(self):
+        record = core.matrix("m", "Influence", x_label="kb", y_label="site", value_label="change", x=[10, 30, 50],
+                             rows=["a", "b"], values=[[0.1, float("nan"), -0.2], [0.0, 0.3, None]], marked=[(0, 2)],
+                             row_marks=[10, None])
+        self.assertEqual(record["kind"], "matrix")
+        self.assertEqual(record["values"], [[0.1, None, -0.2], [0.0, 0.3, None]])
+        self.assertEqual(record["marked"], [[0, 2]])
+        self.assertEqual(core.colored_groups(record), set())
+        with self.assertRaises(ValueError):
+            core.matrix("m", "t", x_label="x", y_label="y", value_label="v", x=[1, 2], rows=["a"], values=[[1.0]])
+        with self.assertRaises(ValueError):
+            core.matrix("m", "t", x_label="x", y_label="y", value_label="v", x=[1], rows=["a"], values=[[1.0]],
+                        row_marks=[1, 2])
 
 
 if __name__ == "__main__":
