@@ -94,6 +94,26 @@ class Clock150kb(unittest.TestCase):
         self.assertLess(low, high)
         self.assertIn("traj-seed1", first)                                                 # each trajectory is also fitted alone
         self.assertEqual(len(report["fits"]), 9)                                           # 3 analyses x 3 error scales
+        # the model's distance spreads as widely as the "measured" one here, so the amplitude fit has a meaning
+        plateau = first["plateau"]
+        self.assertAlmostEqual(plateau["measured_over_simulated"], 1.0, delta=0.1)
+        self.assertIsNone(plateau["measured_curve_10pct_above_simulated_plateau_from_s"])
+        self.assertAlmostEqual(plateau["simulated_um2"], 2 * (1 - 8 / (3 * math.pi)) * first["measured_mean_square_um2"],
+                               delta=0.1 * plateau["simulated_um2"])                       # a Gaussian chain with Gaussian error
+
+    def test_reports_a_measurement_that_spreads_more_than_the_model(self):
+        with open(self.reference, encoding="utf-8") as handle:
+            reference = json.load(handle)
+        row = dict(reference["distance_by_condition"]["-CTCF-RAD21"])
+        row["mean_um"] *= 0.95                                    # same mean square, lower mean: a wider distribution
+        reference["distance_by_condition"]["-CTCF-RAD21"] = row
+        curve = reference["radial_msd_per_track_mean_by_condition"]["-CTCF-RAD21"]
+        reference["radial_msd_per_track_mean_by_condition"]["-CTCF-RAD21"] = {"lag_s": curve["lag_s"], "mean_um2": [1.5 * v for v in curve["mean_um2"]]}
+        with open(self.reference, "w", encoding="utf-8") as handle:
+            json.dump(reference, handle)
+        plateau = self.run_fit()["fits"][0]["plateau"]
+        self.assertGreater(plateau["measured_over_simulated"], 1.3)
+        self.assertIsNotNone(plateau["measured_curve_10pct_above_simulated_plateau_from_s"])
 
     def test_error_scale_moves_the_length_the_expected_way(self):
         report = self.run_fit()
