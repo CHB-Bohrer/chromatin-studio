@@ -262,10 +262,35 @@ class RegionInfluenceResearchTests(unittest.TestCase):
         self.assertEqual(len(erased["chromatin"]["initial_marks"]), 2)
         hard = region_influence.domain_model(params, cases["domain_coupling_10kT"], 1)
         self.assertEqual(hard["chromatin"]["repulsion"], 20.0)
+        # The 10 kT companion has a deeper well with the same net attraction, see the scale's comment.
+        self.assertGreater(hard["chromatin"]["state_interactions"][0]["strength"],
+                           main["chromatin"]["state_interactions"][0]["strength"])
         double = region_influence.domain_model(params, cases["domain_coupling_double"], 1)
         self.assertGreater(double["simulation"]["confinement_radius"], main["simulation"]["confinement_radius"])
         half = region_influence.domain_model(params, cases["domain_coupling_half_dt"], 1)
         self.assertEqual(half["simulation"]["dt"], main["simulation"]["dt"] / 2)
+
+    def test_domain_attraction_stays_below_the_collapse_depth_of_the_soft_core(self):
+        params = runner.parameters("region_influence", "research")
+        well = params["domains"]
+        # repulsion 6 = 3 kT core: the depth a well of radius 2 can have is 3 / 2^3 = 0.375 kT.
+        for case in region_influence.cases(params)[2:]:
+            ratio = region_influence.collapse_ratio(region_influence.domain_model(params, case, 1))
+            self.assertLess(ratio, 0.9, case["id"])
+        main = region_influence.domain_model(params, {"id": "domain_coupling"}, 1)
+        self.assertAlmostEqual(region_influence.collapse_ratio(main), well["strength"] * well["radius"] ** 3 / 3.0)
+        # Net attractive all the same: the second virial coefficient of core plus well is negative.
+        r = np.linspace(1e-6, well["radius"], 20001)
+        u = np.where(r < 1, 3.0 * (1 - r * r) ** 2, 0.0) - well["strength"] * (1 - (r / well["radius"]) ** 2) ** 2
+        self.assertLess(2 * np.pi * np.sum((1 - np.exp(-u)) * r * r) * (r[1] - r[0]), 0.0)
+        # A well above the depth is refused, whichever way it is reached.
+        for change in ({"strength": 0.45}, {"radius": 2.5}):
+            unstable = dict(params, domains=dict(well, **change))
+            with self.assertRaisesRegex(ValueError, "soft core"):
+                region_influence.domain_model(unstable, {"id": "domain_coupling"}, 1)
+        # The same well under a 10 kT core is far below that core's depth.
+        self.assertLess(region_influence.collapse_ratio(
+            region_influence.domain_model(dict(params, domains=dict(well, strength=0.45)), {"id": "x", "core_kT": 10.0}, 1)), 0.5)
 
     @unittest.skipUnless(HAVE_NUMBA, "numba is not installed")
     def test_arms_design_runs_and_is_graded(self):

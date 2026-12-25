@@ -37,7 +37,7 @@
       "label": "current release"
     },
     {
-      "value": "474 passed",
+      "value": "485 passed",
       "label": "Python tests on the development branch (25 Dec 2026; 8 platform-dependent skips, no GPU). Browser interface tests: 86 of 86 pass"
     },
     {
