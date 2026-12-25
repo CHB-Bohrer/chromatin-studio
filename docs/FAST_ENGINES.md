@@ -86,6 +86,7 @@ Against the NumPy engine. "Observables" counts those that vary; "largest \|z\|" 
 | `phase_separation` (IDR chains, attraction wells; includes the number of protein contacts) | compiled K = 1 / 4 | 16 × 2,000 | 5 | 1.3 / 1.2 |
 | `nuclear` with an ellipsoidal envelope and lamina tethers | compiled K = 1 | 16 × 3,000 | 19 | 1.4 |
 | `nuclear` | OpenMM coupled, CPU platform, K = 1 / 4 | 16 × 3,000 | 19 | 2.1 / 1.8 |
+| Sox2 locus (`sox2_locus` study: 2,000 beads, cohesin with CTCF barriers from ChIP-seq, extrusion 16× compressed, dt 0.01) | compiled K = 1 / 16 / 64 | 16 × 20,480 | 4 | 0.7 / 1.2 / 0.9 |
 | `nuclear` with envelope and tethers | OpenMM coupled, CPU platform, K = 1 | 16 × 3,000 | 19 | 1.9 |
 
 No observable is beyond the threshold in any row. The `coarse_1kb` comparison has the fewest replicas because the NumPy engine needs 34 ms per step there; its largest values are loop size (K = 16, z = +3.0) and protein mobility (z = −2.0 to −2.5 at all three K, with 6% more bound HP1 in the same runs).

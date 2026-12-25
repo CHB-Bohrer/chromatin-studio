@@ -3,11 +3,15 @@
  "title": "Environment size: how much chain a region needs around it",
  "question": "At which genomic separation does the confining sphere change distances and contacts inside a 1 kb chain, and how does that separation grow with the amount of chain simulated?",
  "scale": "standard",
- "analyzed_utc": "2026-12-25T14:51:03+00:00",
+ "analyzed_utc": "2026-12-25T16:00:36+00:00",
  "application_version": "0.10.0",
  "source_matches_current": false,
  "changed_since_run": [
-  "core.py"
+  "core.py",
+  "engine.py",
+  "environment_size.py",
+  "schema.py",
+  "transcription.py"
  ],
  "complete_jobs": 10,
  "expected_jobs": 10,
@@ -182,6 +186,7 @@
   }
  ],
  "findings": [
+  "Sampling quality (preliminary, standard version 1): this run recorded no time series, so no relaxation time was measured and nothing here can be called equilibrated. Treat every number as preliminary.",
   "Distances inside the chain fall 10% short of the unconfined chain once the unconfined mean-square distance reaches 0.54 of the sphere radius squared. With R^2 = 2.00 s for this chain, a model of 2,000 beads (2 Mb, radius 11.7) is undistorted only up to about 37 kb, 20,000 beads (20 Mb) up to about 173 kb, and 70,000 beads up to about 398 kb.",
   "To keep separations up to 100 kb, 300 kb and 1 Mb undistorted, one chain in its own density-0.3 sphere needs 8,822, 45,840, 278,973 beads respectively. The cost grows as the separation to the power 3/2, because the sphere radius grows only as the cube root of the bead count.",
   "250 beads (sphere radius 5.8, 57% of beads within 1.5 of the wall): distances fall 10% short beyond 7 kb; beyond a few times that, any two loci touch with probability about 1.5e-02, whatever their separation.",
@@ -189,7 +194,7 @@
   "1,000 beads (sphere radius 9.3, 40% of beads within 1.5 of the wall): distances fall 10% short beyond 30 kb; beyond a few times that, any two loci touch with probability about 3.9e-03, whatever their separation.",
   "2,000 beads (sphere radius 11.7, 33% of beads within 1.5 of the wall): distances fall 10% short beyond 34 kb; beyond a few times that, any two loci touch with probability about 2.0e-03, whatever their separation.",
   "A 250-bead chain among 1,750 free beads has R^2(32 kb) = 63.2, against 61.5 for the unconfined chain in a melt and 37.9 for the same chain alone in its sphere. At this separation the chain among free beads matches the unconfined chain within 10%.",
-  "Run length: 1,200 reduced time units relax segments up to roughly 53 beads (Rouse estimate, one relaxation time). Statistics at longer separations still carry the initial grown walk, which is itself close to a confined ideal chain."
+  "Run length: 1,200 reduced time units relax segments up to roughly 53 beads (Rouse estimate, one relaxation time; the measured relaxation of a separation inside a longer chain is several times slower). Statistics at longer separations still carry the initial grown walk, which is itself close to a confined ideal chain."
  ],
  "figures": [
   {
@@ -1922,7 +1927,30 @@
      0.21931808289760027,
      0.16905781506225614,
      0.17358900239075242
-    ]
+    ],
+    "r2_sem": [
+     0.000412162653635196,
+     0.004628477609484093,
+     0.013868851513481446,
+     0.028119363073667792,
+     0.048233668790941576,
+     0.07427034230639915,
+     0.15461768282220514,
+     0.27983866914224204,
+     0.44021556304549125,
+     0.7983219252551663,
+     1.011934843019596,
+     1.070452611511527,
+     1.1597317788422818,
+     0.8960637605355911,
+     0.7591173245519762,
+     1.5648384115558838,
+     2.1909023233204894,
+     2.2082545303470518,
+     5.525445763023185,
+     3.0017360029008042
+    ],
+    "replicas": 2
    },
    "chain_500": {
     "beads": 500,
@@ -2035,7 +2063,34 @@
      0.17394339259915914,
      0.12939201187914512,
      0.12917089232511267
-    ]
+    ],
+    "r2_sem": [
+     0.00039070285095742517,
+     0.006325674080661537,
+     0.01966367446163082,
+     0.03897047775620046,
+     0.06623045899670063,
+     0.1023661239397738,
+     0.19255241114796,
+     0.30159043072500846,
+     0.41604318954725655,
+     0.6239879011391968,
+     0.7724489803485873,
+     0.9009308331005705,
+     1.147244342951969,
+     1.4003962463129134,
+     1.5556767904021986,
+     0.6607455521019217,
+     1.711903104924318,
+     2.9398458727491072,
+     3.638268261319199,
+     2.2630944528241015,
+     2.0421947887232514,
+     2.695136578862819,
+     2.7203646838309195,
+     5.15967829163773
+    ],
+    "replicas": 2
    },
    "chain_1000": {
     "beads": 1000,
@@ -2160,7 +2215,37 @@
      0.12288600474046046,
      0.08176638394430799,
      0.0640894980259969
-    ]
+    ],
+    "r2_sem": [
+     0.00020678114414224172,
+     0.003315363415524632,
+     0.010157945866624062,
+     0.01976849948232449,
+     0.03391158725348583,
+     0.052046717515632175,
+     0.09856197198561979,
+     0.1551682578026791,
+     0.2228056148602771,
+     0.34609522569673323,
+     0.48571699629289483,
+     0.6705234022533573,
+     1.0767239838113538,
+     1.2817567979163649,
+     1.1996864937596001,
+     0.636701993430813,
+     0.47243041366599337,
+     1.6156814820503673,
+     5.999448660336373,
+     8.654499136327017,
+     3.499880210426635,
+     2.547459043257655,
+     0.6806225049661494,
+     3.750941094791677,
+     3.3762504191812854,
+     3.1706143918249388,
+     4.943558998847574
+    ],
+    "replicas": 2
    },
    "chain_2000": {
     "beads": 2000,
@@ -2293,7 +2378,39 @@
      0.12076350977849,
      0.08953000178627415,
      0.06131975338294308
-    ]
+    ],
+    "r2_sem": [
+     0.00016828236987195423,
+     0.0016020954473010944,
+     0.005402917301343103,
+     0.011620984842536226,
+     0.020345062571810544,
+     0.032070841567691265,
+     0.061594101643366234,
+     0.09620925522958355,
+     0.13467230976648933,
+     0.22085466578507512,
+     0.31130039633422957,
+     0.3861883092318053,
+     0.49215532024841063,
+     0.596423445307965,
+     0.6270457750612645,
+     0.3480322456479538,
+     0.37320894068795835,
+     1.4870940117146003,
+     2.472845445104127,
+     1.747299000469872,
+     1.9770942932060926,
+     5.099857843263616,
+     8.124705976232407,
+     3.1869508639883515,
+     2.702890535888531,
+     3.957018930851068,
+     2.470887675650542,
+     3.0515414792573123,
+     3.19558729727122
+    ],
+    "replicas": 2
    },
    "crowders_250_in_2000": {
     "beads": 250,
@@ -2390,7 +2507,30 @@
      0.656157666812344,
      0.5553283940805757,
      0.5077836249964391
-    ]
+    ],
+    "r2_sem": [
+     0.0004156858737556002,
+     0.008520653328874228,
+     0.02393102483247731,
+     0.045068763849012476,
+     0.07108572658470175,
+     0.09755516054900167,
+     0.1668464057843319,
+     0.2627496342764605,
+     0.37604821738175787,
+     0.6784720832754055,
+     1.0382398361446283,
+     1.453234460595816,
+     1.7648020614029805,
+     2.059969118696224,
+     5.440717625726948,
+     15.872430224960528,
+     22.973124621672724,
+     25.12872935249054,
+     30.530687513000775,
+     27.501696322243188
+    ],
+    "replicas": 2
    }
   },
   "onset_law": {
@@ -2403,6 +2543,9 @@
    ],
    "drop": 0.1,
    "free_chain_slope": 1.995002296875,
+   "constant_sem": null,
+   "spread_sem": null,
+   "resamples": 0,
    "reference_onset": 448.2144494038442,
    "reference_predicted": 397.8207679325659,
    "predicted_onset_kb": {
@@ -2417,7 +2560,161 @@
     "1000": 278972.74606783275
    }
   },
-  "crowder_swelling": 1.0274908596089307
+  "crowder_swelling": 1.0274908596089307,
+  "sampling": {
+   "standard_version": 1,
+   "label": "preliminary",
+   "kind": "steady_state",
+   "scale": null,
+   "tau": null,
+   "tau_source": null,
+   "equilibrated_to_kb": null,
+   "largest_separation_kb": null,
+   "unmet": [
+    "relaxation_time",
+    "burn_in",
+    "production",
+    "replicas",
+    "stationarity",
+    "starts",
+    "time_step",
+    "precision",
+    "provenance"
+   ],
+   "summary": "preliminary: relaxation_time not assessed; burn_in not assessed; production not assessed; replicas not met (2 found, 8 required); stationarity not assessed; starts not assessed; time_step not assessed; precision not assessed; provenance not assessed",
+   "criteria": [
+    {
+     "id": "relaxation_time",
+     "status": "not_assessed",
+     "found": null,
+     "required": "measured",
+     "note": "no relaxation time given"
+    },
+    {
+     "id": "burn_in",
+     "status": "not_assessed",
+     "found": null,
+     "required": ">= 5 tau",
+     "note": "burn-in in relaxation times"
+    },
+    {
+     "id": "production",
+     "status": "not_assessed",
+     "found": null,
+     "required": ">= 10 tau",
+     "note": "production per replica in relaxation times"
+    },
+    {
+     "id": "replicas",
+     "status": "not_met",
+     "found": 2,
+     "required": 8,
+     "note": "too few independent replicas"
+    },
+    {
+     "id": "stationarity",
+     "status": "not_assessed",
+     "found": null,
+     "required": "|z| <= 2",
+     "note": "second half against first half: not run"
+    },
+    {
+     "id": "starts",
+     "status": "not_assessed",
+     "found": null,
+     "required": "|z| <= 2",
+     "note": "two families of starting states: not run"
+    },
+    {
+     "id": "time_step",
+     "status": "not_assessed",
+     "found": null,
+     "required": "|z| <= 2",
+     "note": "half the time step and reaction interval: not run"
+    },
+    {
+     "id": "system_size",
+     "status": "not_applicable",
+     "found": null,
+     "required": null,
+     "note": "the study measures the dependence on system size itself; every size is reported"
+    },
+    {
+     "id": "precision",
+     "status": "not_assessed",
+     "found": null,
+     "required": "<= 0.5",
+     "note": null
+    },
+    {
+     "id": "control",
+     "status": "not_applicable",
+     "found": null,
+     "required": null,
+     "note": "no paired control arm in this design"
+    },
+    {
+     "id": "provenance",
+     "status": "not_assessed",
+     "found": null,
+     "required": "frozen merged source, seeds, backend",
+     "note": null
+    }
+   ],
+   "limiting_case": null
+  },
+  "sampling_cases": {
+   "chain_250": {
+    "claim_separation_kb": 7.296989578011968,
+    "tau": null,
+    "tau_resolved": false,
+    "tau_separation_kb": null,
+    "relaxation": [],
+    "replicas": 2,
+    "burn_in": null,
+    "production": null
+   },
+   "chain_500": {
+    "claim_separation_kb": 18.129168902213124,
+    "tau": null,
+    "tau_resolved": false,
+    "tau_separation_kb": null,
+    "relaxation": [],
+    "replicas": 2,
+    "burn_in": null,
+    "production": null
+   },
+   "chain_1000": {
+    "claim_separation_kb": 29.8072558817828,
+    "tau": null,
+    "tau_resolved": false,
+    "tau_separation_kb": null,
+    "relaxation": [],
+    "replicas": 2,
+    "burn_in": null,
+    "production": null
+   },
+   "chain_2000": {
+    "claim_separation_kb": 33.641474069167636,
+    "tau": null,
+    "tau_resolved": false,
+    "tau_separation_kb": null,
+    "relaxation": [],
+    "replicas": 2,
+    "burn_in": null,
+    "production": null
+   },
+   "crowders_250_in_2000": {
+    "claim_separation_kb": 48.45764480046279,
+    "tau": null,
+    "tau_resolved": false,
+    "tau_separation_kb": null,
+    "relaxation": [],
+    "replicas": 2,
+    "burn_in": null,
+    "production": null
+   }
+  }
  },
  "parameters": {
   "sizes": [

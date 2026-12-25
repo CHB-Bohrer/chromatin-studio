@@ -3,11 +3,14 @@
  "title": "Influence between regions: paired perturbation scans",
  "question": "Does the paired-run influence readout recover effects that are known in advance with a clean control, and how far do a deleted CTCF site and an erased sticky domain reach?",
  "scale": "standard",
- "analyzed_utc": "2026-12-25T14:56:54+00:00",
+ "analyzed_utc": "2026-12-25T16:00:38+00:00",
  "application_version": "0.10.0",
  "source_matches_current": false,
  "changed_since_run": [
-  "region_influence.py"
+  "engine.py",
+  "region_influence.py",
+  "schema.py",
+  "transcription.py"
  ],
  "complete_jobs": 16,
  "expected_jobs": 16,
@@ -88,6 +91,8 @@
   }
  ],
  "findings": [
+  "Sampling quality, ctcf scan: preliminary (not met or not assessed: burn in, time step).",
+  "Sampling quality, domain coupling: preliminary (not met or not assessed: relaxation time, burn in, production, stationarity, starts, time step, system size, precision, control, provenance).",
   "CTCF scan: deleting a site removes 0.23 cohesin legs from its 20 kb bin on average (range 0.01 to 0.44); 12 of 14 deletions pass FDR 0.1 there, and 0 of 300 control entries pass.",
   "Loop coverage (fraction of beads inside a cohesin loop) changed significantly in 56 bin entries; 42 of them lie within 100 kb of the deleted site and the farthest at 746 kb. At FDR 0.1 about one in ten of these is expected to be false, so single distant entries are not evidence of long reach.",
   "Third-party effect, erase the mark of domain A: contacts between the two untouched domains (B-C) change by -0.53 \u00b1 4.43 bead pairs from a baseline of 154.63 (p = 0.91; does not pass FDR 0.1 over the pair entries).",
@@ -20292,6 +20297,298 @@
     "null_arm": "twin",
     "note": "delta = perturbed - baseline, averaged over the effect windows and replicates; sem = standard error over the samples; null_sd = sample SD of (null - baseline)."
    }
+  },
+  "sampling_results": {
+   "ctcf_scan": {
+    "standard_version": 1,
+    "label": "preliminary",
+    "kind": "paired",
+    "scale": null,
+    "tau": 7500.0,
+    "tau_source": "analytical",
+    "equilibrated_to_kb": null,
+    "largest_separation_kb": null,
+    "unmet": [
+     "burn_in",
+     "time_step"
+    ],
+    "summary": "preliminary: burn_in not met (4.267 found, >= 5 tau required); time_step not assessed",
+    "criteria": [
+     {
+      "id": "relaxation_time",
+      "status": "met",
+      "found": 7500.0,
+      "required": "analytical",
+      "note": null
+     },
+     {
+      "id": "burn_in",
+      "status": "not_met",
+      "found": 4.267,
+      "required": ">= 5 tau",
+      "note": "burn-in in relaxation times"
+     },
+     {
+      "id": "production",
+      "status": "met",
+      "found": 170.667,
+      "required": ">= 10 tau",
+      "note": "production per replica in relaxation times"
+     },
+     {
+      "id": "replicas",
+      "status": "met",
+      "found": 8,
+      "required": 8,
+      "note": "own seed and own starting state each"
+     },
+     {
+      "id": "stationarity",
+      "status": "met",
+      "found": 1.626,
+      "required": "|z| <= 2.94",
+      "note": "second half against first half; worst of 14 observable(s)"
+     },
+     {
+      "id": "starts",
+      "status": "not_applicable",
+      "found": null,
+      "required": null,
+      "note": "frozen coordinates: the only state is the cohesin lattice, which starts empty and is renewed within one residence time"
+     },
+     {
+      "id": "time_step",
+      "status": "not_assessed",
+      "found": null,
+      "required": "|z| <= 2",
+      "note": "half the time step and reaction interval: not run"
+     },
+     {
+      "id": "system_size",
+      "status": "not_applicable",
+      "found": null,
+      "required": null,
+      "note": "a 1D process on the lattice with frozen coordinates; no confining wall acts on it"
+     },
+     {
+      "id": "precision",
+      "status": "not_applicable",
+      "found": null,
+      "required": null,
+      "note": "the checks are counts of detected sites, without an allowed deviation of a mean"
+     },
+     {
+      "id": "control",
+      "status": "met",
+      "found": true,
+      "required": "clean",
+      "note": "unperturbed arm passes no more entries than the false-discovery rate allows"
+     },
+     {
+      "id": "provenance",
+      "status": "met",
+      "found": true,
+      "required": "frozen merged source, seeds, backend",
+      "note": null
+     }
+    ]
+   },
+   "domain_coupling": {
+    "standard_version": 1,
+    "label": "preliminary",
+    "kind": "paired",
+    "scale": null,
+    "tau": null,
+    "tau_source": null,
+    "equilibrated_to_kb": null,
+    "largest_separation_kb": null,
+    "unmet": [
+     "relaxation_time",
+     "burn_in",
+     "production",
+     "stationarity",
+     "starts",
+     "time_step",
+     "system_size",
+     "precision",
+     "control",
+     "provenance"
+    ],
+    "summary": "preliminary: relaxation_time not assessed; burn_in not assessed; production not assessed; stationarity not assessed; starts not assessed; time_step not assessed; system_size not assessed; precision not assessed; control not assessed; provenance not assessed",
+    "criteria": [
+     {
+      "id": "relaxation_time",
+      "status": "not_assessed",
+      "found": null,
+      "required": "measured",
+      "note": "no relaxation time given"
+     },
+     {
+      "id": "burn_in",
+      "status": "not_assessed",
+      "found": null,
+      "required": ">= 5 tau",
+      "note": "burn-in in relaxation times"
+     },
+     {
+      "id": "production",
+      "status": "not_assessed",
+      "found": null,
+      "required": ">= 10 tau",
+      "note": "production per replica in relaxation times"
+     },
+     {
+      "id": "replicas",
+      "status": "met",
+      "found": 8,
+      "required": 8,
+      "note": "own seed and own starting state each"
+     },
+     {
+      "id": "stationarity",
+      "status": "not_assessed",
+      "found": null,
+      "required": "|z| <= 2",
+      "note": "second half against first half: not run"
+     },
+     {
+      "id": "starts",
+      "status": "not_assessed",
+      "found": null,
+      "required": "|z| <= 2",
+      "note": "two families of starting states: not run"
+     },
+     {
+      "id": "time_step",
+      "status": "not_assessed",
+      "found": null,
+      "required": "|z| <= 2",
+      "note": "half the time step and reaction interval: not run"
+     },
+     {
+      "id": "system_size",
+      "status": "not_assessed",
+      "found": null,
+      "required": "doubled size within 2 SE, or claim below the wall onset",
+      "note": null
+     },
+     {
+      "id": "precision",
+      "status": "not_assessed",
+      "found": null,
+      "required": "<= 0.5",
+      "note": null
+     },
+     {
+      "id": "control",
+      "status": "not_assessed",
+      "found": null,
+      "required": "clean",
+      "note": null
+     },
+     {
+      "id": "provenance",
+      "status": "not_assessed",
+      "found": null,
+      "required": "frozen merged source, seeds, backend",
+      "note": null
+     }
+    ]
+   }
+  },
+  "sampling": {
+   "standard_version": 1,
+   "label": "preliminary",
+   "kind": "paired",
+   "scale": null,
+   "tau": 7500.0,
+   "tau_source": "analytical",
+   "equilibrated_to_kb": null,
+   "largest_separation_kb": null,
+   "unmet": [
+    "burn_in",
+    "time_step"
+   ],
+   "summary": "preliminary: burn_in not met (4.267 found, >= 5 tau required); time_step not assessed",
+   "criteria": [
+    {
+     "id": "relaxation_time",
+     "status": "met",
+     "found": 7500.0,
+     "required": "analytical",
+     "note": null
+    },
+    {
+     "id": "burn_in",
+     "status": "not_met",
+     "found": 4.267,
+     "required": ">= 5 tau",
+     "note": "burn-in in relaxation times"
+    },
+    {
+     "id": "production",
+     "status": "met",
+     "found": 170.667,
+     "required": ">= 10 tau",
+     "note": "production per replica in relaxation times"
+    },
+    {
+     "id": "replicas",
+     "status": "met",
+     "found": 8,
+     "required": 8,
+     "note": "own seed and own starting state each"
+    },
+    {
+     "id": "stationarity",
+     "status": "met",
+     "found": 1.626,
+     "required": "|z| <= 2.94",
+     "note": "second half against first half; worst of 14 observable(s)"
+    },
+    {
+     "id": "starts",
+     "status": "not_applicable",
+     "found": null,
+     "required": null,
+     "note": "frozen coordinates: the only state is the cohesin lattice, which starts empty and is renewed within one residence time"
+    },
+    {
+     "id": "time_step",
+     "status": "not_assessed",
+     "found": null,
+     "required": "|z| <= 2",
+     "note": "half the time step and reaction interval: not run"
+    },
+    {
+     "id": "system_size",
+     "status": "not_applicable",
+     "found": null,
+     "required": null,
+     "note": "a 1D process on the lattice with frozen coordinates; no confining wall acts on it"
+    },
+    {
+     "id": "precision",
+     "status": "not_applicable",
+     "found": null,
+     "required": null,
+     "note": "the checks are counts of detected sites, without an allowed deviation of a mean"
+    },
+    {
+     "id": "control",
+     "status": "met",
+     "found": true,
+     "required": "clean",
+     "note": "unperturbed arm passes no more entries than the false-discovery rate allows"
+    },
+    {
+     "id": "provenance",
+     "status": "met",
+     "found": true,
+     "required": "frozen merged source, seeds, backend",
+     "note": null
+    }
+   ]
   },
   "influence_sha256": [
    "9e25728bb4472abca5eec0be1d6488de7979d7e386b1402cbd2e65dfb4241a92"

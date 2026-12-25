@@ -3,11 +3,15 @@
  "title": "Sox2 locus in mouse ES cells at 1 kb: contacts and distances",
  "question": "Without fitting anything to this locus, how close does the 1 kb baseline come to the measured contact map and to the measured Sox2 - enhancer distance?",
  "scale": "pilot",
- "analyzed_utc": "2026-12-25T14:46:26+00:00",
+ "analyzed_utc": "2026-12-25T15:41:54+00:00",
  "application_version": "0.10.0",
  "source_matches_current": false,
  "changed_since_run": [
-  "sox2_locus.py"
+  "core.py",
+  "engine.py",
+  "schema.py",
+  "sox2_locus.py",
+  "transcription.py"
  ],
  "complete_jobs": 8,
  "expected_jobs": 8,
@@ -158,6 +162,7 @@
   }
  ],
  "findings": [
+  "PRELIMINARY. This run does not meet 7 of 7 criteria for a converged comparison, so the checks below are not results: Extrusion at its physical speed relative to chain motion (time_compression 16); Time step no larger than the baseline's (dt 0.01, baseline 0.004; a larger step needs its own convergence check); Surroundings large enough for the compared separations (bare chain against the 70,000-bead chain) (<R^2> at 125 kb is 0.65 and at 500 kb 0.18 of the large-chain value; within 10% required); Replicas (cohesin and CTCF) (4 finished or partial, 6 required); Run length against measured relaxation (cohesin and CTCF) (not measurable: these runs carry no time series (made before 2026-12-25) or fewer than 8 rows); Replicas (bare chain) (4 finished or partial, 6 required); Run length against measured relaxation (bare chain) (not measurable: these runs carry no time series (made before 2026-12-25) or fewer than 8 rows).",
   "Model against itself (half of the replicas against the other half): r = 0.04 for the distance-normalized map and 0.24 for the insulation profile. That is below the pass mark of the map and insulation profile checks, so at this run length a failure there says the run is too short, not that the model is wrong.",
   "Averaged over every pair of the window, 111 kb adds 58 +/- 1 thousand nm^2 of mean square distance (cohesin and CTCF); the three measured pairs add 57, 106 and 79 thousand.",
   "In the bare chain every pair at one separation is equivalent, yet the same ratio of the control pair to the Sox2 - SCR pair comes out at 2.00 there: that is the scatter between single pairs at this run length, and the ratio with cohesin (2.26) has to be read against it.",
@@ -169,7 +174,7 @@
   "Alexander's labels are 253 nm apart on average with 14 kb between them and 339 nm with 125 kb. Taking the difference of mean squares, 111 kb adds 57 thousand nm^2; Platania's median 2D distance corresponds to 58 thousand nm^2 for 114 kb. The raw distances of the two studies disagree; these two numbers agree.",
   "Extrusion and unloading ran 16 times faster than the 1 kb clock allows (processivity unchanged), with dt 0.01. Loops then turn over faster relative to chain motion than they should.",
   "Confinement: two random points in the model's sphere are 74 thousand nm^2 apart (mean square); beads 125 kb apart are 69 thousand nm^2 apart on average over the window (cohesin and CTCF). At this separation the sphere that stands in for the rest of the nucleus, not the chain, sets the distance.",
-  "Each replica sampled 7500 reduced time units after burn-in, about 1.1 relaxation times of a 125 kb segment."
+  "Each replica sampled 7500 reduced time units (26 s) after burn-in, about 0.6 Rouse times of a free 125 kb segment (an estimate; measured relaxation times are listed where the runs recorded them)."
  ],
  "figures": [
   {
@@ -2029,6 +2034,7 @@
    "note": "Model time uses 3.40 ms per unit (needs review). Both curves: two-point MSD above the 14 kb pair, over twice the added mean square distance. Error bars +/- 1 standard error."
   }
  ],
+ "grade": "preliminary",
  "summary": {
   "microc": {
    "slopes": {
@@ -2531,9 +2537,66 @@
   },
   "notes": [
    "Micro-C is compared by shape and ratio only; it does not give absolute contact probabilities.",
-   "One 2 Mb chain in a density-0.3 sphere; the 2 Mb chain alone is confined beyond about 100 kb (docs/JUSUF2026.md).",
+   "One 2 Mb chain in a density-0.3 sphere; a 2 Mb chain alone is confined beyond about 100 kb (docs/JUSUF2026.md).",
    "CTCF capture probability = max x s / (s + half), s = peak signal over the genome-wide median (an assumption; parameters ctcf_max_capture and ctcf_half_signal)."
-  ]
+  ],
+  "convergence": {
+   "grade": "preliminary",
+   "limits": {
+    "replicas": 6,
+    "burn_in_tau": 5.0,
+    "replica_length_tau": 10.0,
+    "effective_samples": 100.0,
+    "drift_z": 3.5,
+    "surroundings": 0.1,
+    "baseline_dt": 0.004
+   },
+   "criteria": [
+    {
+     "id": "extrusion_speed",
+     "label": "Extrusion at its physical speed relative to chain motion",
+     "passed": false,
+     "detail": "time_compression 16"
+    },
+    {
+     "id": "time_step",
+     "label": "Time step no larger than the baseline's",
+     "passed": false,
+     "detail": "dt 0.01, baseline 0.004; a larger step needs its own convergence check"
+    },
+    {
+     "id": "surroundings",
+     "label": "Surroundings large enough for the compared separations (bare chain against the 70,000-bead chain)",
+     "passed": false,
+     "detail": "<R^2> at 125 kb is 0.65 and at 500 kb 0.18 of the large-chain value; within 10% required"
+    },
+    {
+     "id": "replicas_extrusion",
+     "label": "Replicas (cohesin and CTCF)",
+     "passed": false,
+     "detail": "4 finished or partial, 6 required"
+    },
+    {
+     "id": "sampling_extrusion",
+     "label": "Run length against measured relaxation (cohesin and CTCF)",
+     "passed": false,
+     "detail": "not measurable: these runs carry no time series (made before 2026-12-25) or fewer than 8 rows"
+    },
+    {
+     "id": "replicas_bare",
+     "label": "Replicas (bare chain)",
+     "passed": false,
+     "detail": "4 finished or partial, 6 required"
+    },
+    {
+     "id": "sampling_bare",
+     "label": "Run length against measured relaxation (bare chain)",
+     "passed": false,
+     "detail": "not measurable: these runs carry no time series (made before 2026-12-25) or fewer than 8 rows"
+    }
+   ],
+   "series": {}
+  }
  },
  "parameters": {
   "dt": 0.01,
