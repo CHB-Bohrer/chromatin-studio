@@ -341,10 +341,10 @@
   },
   {
    "id": "clock_1kb",
-   "result": "1 kb polymer clock, 70,000 beads (21.3 nm, 3.40 ms per unit; working values)",
+   "result": "1 kb polymer clock, 70,000 beads (21.3 nm, 3.40 ms per unit; working values, range 1.9 to 4.7 ms)",
    "section": "11",
    "run": "2 runs of 70,000 beads (66 chain segments of 2,000 start beads), burn-in 100,000 and 101,000, production 250,000 time units",
-   "basis": "PROJECT_STATUS 2026-12-06 for the run; sampling check of the saved frames on 2026-12-25 (tools/calibration/jusuf2026-clock/sampling_70k.py, run on the owner's PC at commit 701caf9, 2,501 frames per trajectory, no repeated frames at the joins). The vector of the 515 kb pair still holds 0.934, 0.896, 0.854 and 0.795 of its correlation at lags of 12,400, 31,200, 62,400 and 124,900 time units, so its relaxation time is above 125,000; the loss grows as the square root of the lag, which reaches 1/e near 1.2 million (an extrapolation). The mean-square distance at 515 beads fell through the run: 919.5, 905.8, 887.5 and 874.0 by quarter; second half against first -3.5% (z -2.24 over 66 chain segments); first tenth against last -4.7% at 300 beads (z -2.4) and -6.3% at 515 (z -2.8), within 2% and not significant at 1 to 200 and at 1,000 and 2,000 beads. Split R-hat over segments 3.34. The pair lies beyond the 448 kb at which this chain's own sphere shortens distances. Time step: 0.004 against 0.002 agreed within 0.8% on the 2,000-bead chain. The clock's factor-of-two range comes from the data (two acquisition sets differ 1.5-fold).",
+   "basis": "PROJECT_STATUS 2026-12-06 for the run; sampling check of the saved frames on 2026-12-25 (tools/calibration/jusuf2026-clock/sampling_70k.py, run on the owner's PC at commit 701caf9, 2,501 frames per trajectory, no repeated frames at the joins). The vector of the 515 kb pair still holds 0.934, 0.896, 0.854 and 0.795 of its correlation at lags of 12,400, 31,200, 62,400 and 124,900 time units, so its relaxation time is above 125,000; the loss grows as the square root of the lag, which reaches 1/e near 1.2 million (an extrapolation). The mean-square distance at 515 beads fell through the run: 919.5, 905.8, 887.5 and 874.0 by quarter; second half against first -3.5% (z -2.24 over 66 chain segments); first tenth against last -4.7% at 300 beads (z -2.4) and -6.3% at 515 (z -2.8), within 2% and not significant at 1 to 200 and at 1,000 and 2,000 beads. Split R-hat over segments 3.34. The pair lies beyond the 448 kb at which this chain's own sphere shortens distances. Time step: 0.004 against 0.002 agreed within 0.8% on the 2,000-bead chain. The clock's factor-of-two range comes from the data (two acquisition sets differ 1.5-fold). Per-quarter fits of the saved frames (analyze_70k.py --frames, owner's PC, code 422aba6, fit half, window 20 to 80 s): length 20.89, 21.12, 21.34, 21.48 nm and time 4.11, 4.32, 4.54, 4.70 ms per unit (all frames 21.20 nm, 4.41 ms; 4.01 ms with the 20 to 200 s window), so the fitted time rises 14% through the run and has not levelled off.",
    "facts": {
     "kind": "steady_state",
     "scale": "production",
@@ -368,7 +368,7 @@
     "drift_z": -2.239,
     "rhat": 3.34
    },
-   "missing": "The 515 kb pair had not relaxed: its vector still holds 0.79 of its correlation at the longest lag, so the run sampled at most 2 relaxation times and about 0.2 by extrapolation (10 needed); the mean-square distance was still falling (5% from first to last quarter, z -2.2); one kind of starting state; the pair lies beyond the 448 kb at which the sphere acts",
+   "missing": "The 515 kb pair had not relaxed: its vector still holds 0.79 of its correlation at the longest lag, so the run sampled at most 2 relaxation times and about 0.2 by extrapolation (10 needed); the mean-square distance was still falling, and the fitted time rises 14% from the first to the last quarter of the frames; one kind of starting state; the pair lies beyond the 448 kb at which the sphere acts",
    "rerun": "clock"
   },
   {
@@ -773,9 +773,9 @@
    "id": "clock",
    "name": "Polymer clocks",
    "settles": "1 kb clock (70,000 beads); 200 bp clock",
-   "size": "1 kb: the check of the saved frames is done (2026-12-25): the 515 kb pair needs about 1.2 million time units to relax and the run sampled 250,000, with the distance still falling. No trajectory of that length can settle it; 10 relaxation times would be about 12 million time units. Next, processor only: the existing fit on each quarter of the frames (`analyze_70k.py --frames`), to measure how far the drift moves the clock. Whether to add a fit to a pair 150 kb apart (Mach et al. 2022; about 2.1 million time units per replica on a 4,000-bead chain) is with the owner. 200 bp: 4 more replicas and all 8 at half the time step",
+   "size": "1 kb: both analyses of the saved frames are done (2026-12-25). The 515 kb pair needs about 1.2 million time units to relax and the run sampled 250,000; the fit on each quarter of the frames gives a time rising 14% through the run, not levelled off. No trajectory of that length can settle it; 10 relaxation times would be about 12 million time units. Whether to add a fit to a pair 150 kb apart (Mach et al. 2022; about 2.1 million time units per replica on a 4,000-bead chain) is with the owner. 200 bp: 4 more replicas and all 8 at half the time step",
    "machine": "Home PC processor",
-   "cost": "Per-quarter fits: analysis of saved frames only, estimated at under an hour each. A 150 kb fit: roughly 500 to 1,000 core-hours, no GPU. A full 70,000-bead rerun: about 18 days of the RTX 3090 per trajectory at full speed, not recommended",
+   "cost": "A 150 kb fit: roughly 500 to 1,000 core-hours, no GPU. A full 70,000-bead rerun: about 18 days of the RTX 3090 per trajectory at full speed, not recommended",
    "core_hours": null
   }
  ]

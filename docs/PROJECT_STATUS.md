@@ -6,6 +6,32 @@ The application is a functioning local research prototype with a visual model bu
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
 
+## Per-quarter clock fits: the fitted time rises 14% through the run; stated range widened (2026-12-25, late evening)
+
+**What ran.** `analyze_70k.py` five times on the owner's PC (processor only, code 422aba6, same source snapshot, model and trajectories as the original analysis): all frames and each quarter (`--frames 0:625`, `625:1250`, `1250:1875`, `1875:2501`), each with `--window 20,80`. Outputs `drift-all` and `drift-frames-*` in the 1 kb clock folder of `runs_dir`. No simulation. In the cloud session: edits, the audit script, two test modules, the paper build.
+
+**Result (preliminary; both trajectories together, fit half of the acquisitions, 95% segment bootstrap in brackets).**
+
+| Frames | R2(515) | Length nm | Time ms per unit | Fit log error |
+|---|---|---|---|---|
+| all | 893.1 | 21.20 [20.64–21.77] | 4.406 [3.928–4.902] | 0.057 |
+| 0:625 | 920.2 | 20.89 [20.27–21.49] | 4.107 [3.631–4.659] | 0.061 |
+| 625:1250 | 900.5 | 21.12 [20.49–21.79] | 4.322 [3.815–4.921] | 0.056 |
+| 1250:1875 | 881.6 | 21.34 [20.67–21.96] | 4.540 [4.006–5.091] | 0.056 |
+| 1875:2501 | 870.1 | 21.48 [20.85–22.10] | 4.699 [4.157–5.265] | 0.054 |
+
+Single trajectories agree with the combined value within 4% in every row (seed 1: 4.453, 4.073, 4.418, 4.679, 4.701; seed 2: 4.359, 4.142, 4.222, 4.412, 4.697). Every status is fitted; holdout log error 0.430 to 0.432 in all 15.
+
+**Reading.** Length +2.8% and time +14% from the first to the last quarter, in one direction, not levelled off. The scaling written down before the run (length as the 515-bead distance to the power -1/2, time as its power -2) predicts +2.8% and +12% for the 5.4% fall of that distance. The bootstrap ranges do not include drift.
+
+**Why these sit above 3.40 ms, and the correction.** Three different things were being compared. The table is the fit half of the acquisitions; its reference is the 4.01 ms of the original report (all frames, window 20 to 200 s). The working 3.40 ms is the fit to all acquisitions, and 1.92 ms is the holdout half alone; "1.9 to 4.0 ms" was only the spread between the two halves. On the same frames the window 20 to 80 s gives 4.41 against 4.01 ms (+10%), because the model's curve and the measured one differ in slope. My sentence of earlier today that the drift-shifted values lie "inside the 1.9 to 4.0 ms that the two acquisition sets already allow" was wrong at the upper end: the fit-half value reaches 4.7 ms in the last quarter, and since the drift has not stopped 4.7 is not a bound. Documents now state the range as 1.9 to 4.0 ms between acquisition sets and up to 4.7 ms with drift and window counted. Applied to the all-acquisition value the same relative shift gives about 3.6 ms in the last quarter (estimate, not a refit).
+
+**Not changed.** `KB1_CLOCK` in `components/core.py` (21.3 nm, 3.40 ms, range 1.92 to 4.01 ms, "needs_review"): the file is in every study's source hash while runs are in progress, and replacing the working value is the owner's choice between scientific alternatives. No threshold, tolerance or label was changed; the clock was and is preliminary.
+
+**Checks.** `tests.test_sampling`, `tests.test_research_grade_audit` (32 tests, cloud, Python 3.13, no GPU); `research_grade.py --check`; paper rebuilt.
+
+**Next.** The owner's card stands (150 kb data set, GPU rerun, or leave it). If the clock is refitted, fit all acquisitions on the late frames and report the window dependence with it.
+
 ## The clock's sampling check ran: the 515 kb scale had not relaxed (2026-12-25, evening)
 
 **What ran.** `tools/calibration/jusuf2026-clock/sampling_70k.py` on the saved frames of both 70,000-bead trajectories, on the owner's PC (processor only, 393 s, commit 701caf9): 2,501 frames per trajectory every 100 time units, 66 chain segments, no repeated frames where the parts join. No new simulation. In the cloud session only edits, the audit script, two test modules and the paper build ran.
@@ -15,7 +41,7 @@ The production presets remain in **reduced units**. No accepted empirical length
 - The distance was still falling: mean-square distance at 515 beads 919.5, 905.8, 887.5, 874.0 by quarter; second half against first -3.49% (z -2.24 over chain segments); first tenth against last -4.68% at 300 beads (z -2.38) and -6.30% at 515 (z -2.77); under 2% and not significant at 1 to 200 beads and at 1,000 and 2,000. Split R-hat over segments 3.34.
 - Not met: relaxation time, burn-in, production, stationarity, system size (515 kb is beyond the 448 kb at which the sphere acts). Met: replicas, time step, provenance. Two kinds of start: not assessed.
 
-**What it means for the clock.** `KB1_CLOCK` (21.3 nm, 3.40 ms per unit) stays the working value and is preliminary. The fit takes its time from local motion (relaxed) and its length from the 515-bead distance (not relaxed): length goes as that distance to the power -1/2 and time per unit as its power -2. By that scaling the last quarter alone gives +1.3% length and +5% time; another 10% fall gives 22.7 nm and 4.4 ms; an unconfined ideal chain gives 19.9 nm and 2.6 ms. These are estimates, not refits. No rerun of this length could settle the scale: 10 relaxation times is about 12 million time units, 18 days of the RTX 3090 per trajectory. No GPU run was started or recommended.
+**What it means for the clock.** `KB1_CLOCK` (21.3 nm, 3.40 ms per unit) stays the working value and is preliminary. The fit takes its time from local motion (relaxed) and its length from the 515-bead distance (not relaxed): length goes as that distance to the power -1/2 and time per unit as its power -2. By that scaling the last quarter alone gives +1.3% length and +5% time; another 10% fall gives 22.7 nm and 4.4 ms; an unconfined ideal chain gives 19.9 nm and 2.6 ms. These are estimates, not refits (the refits ran later the same day: entry above). No rerun of this length could settle the scale: 10 relaxation times is about 12 million time units, 18 days of the RTX 3090 per trajectory. No GPU run was started or recommended.
 
 **Changed.** `analyze_70k.py --frames START:STOP` runs the existing fit on part of the frames (smoke-tested on synthetic frames only; not yet run on the real ones). The audit facts of the clock now hold the measured values (the earlier entry recorded "burn-in ended on a levelled distance" as its stationarity evidence; the check shows that rule was too weak, and the entry was corrected, not the standard). Rerun table: clock row rewritten; Sox2 and contact rows carry their threads' own cost estimates (2,400 to 7,300 and about 1,100 to 3,000 core-hours). The clock values are marked preliminary in STATUS.md, RESEARCH_GRADE.md, FAST_ENGINES.md, SOX2_LOCUS.md and paper Sections 0, 10, 11 and 12. Not changed: the `status` text of `KB1_CLOCK` in `components/core.py` (that file is in every study's source hash and runs are in progress on the PC) and two code comments in `tools/calibration/contacts/` (same reason); both still say "needs review" only.
 
