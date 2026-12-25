@@ -28,7 +28,7 @@ and simulation alike.
 per bead, against the working 21.3 nm. `tests/test_mach2022_reference.py` repeats this
 arithmetic. No time has been fitted.
 
-**The fit (added 2026-12-25, not yet run on real frames).**
+**The fit (added 2026-12-25).**
 `tools/calibration/mach2022/analyze_150k.py --traj PARTS --traj PARTS --out FOLDER` fits a
 length and a time per reduced unit to this summary from saved frames of the 70,000-bead
 chain: the length from the mean-square distance with the control's error subtracted, the
@@ -39,3 +39,16 @@ authors' ensemble curve as well, and repeats the fit with the error scaled by 0.
 synthetic frames. Whatever it returns from the present frames is preliminary: they cover
 about 1.8 relaxation times of the 150-bead vector (an extrapolated figure;
 `jusuf2026-clock/sampling_70k.py --sep 150` measures it).
+
+**Result on the saved 70,000-bead frames (owner's PC, 2026-12-25, code 7348fd1). Preliminary.**
+The 150-bead vector keeps 0.44 of its correlation at the longest lag (124,900 time units):
+relaxation time above 125,000, unresolved. Length 23.90 nm (23.61 to 24.23) without CTCF
+sites and 22.69 nm (22.36 to 23.00) with them; halves of the frames 23.82 and 23.99 nm.
+**No usable time.** Fits ran to the smallest testable time (2.4 ms with the 30 to 300 s
+window); the one interior optimum, 1.59 ms (ensemble curve, 30 to 150 s), is not a clock:
+the curve rises as lag^0.2, so time goes as amplitude^5; 45% of the value at 30 s is
+localization error; and the measured distance spreads more than a Gaussian chain with
+Gaussian error can (2 Var(d) = 0.077 and 0.083 µm² measured, 0.058 and 0.053 µm² for the
+model, estimated from this summary), so the measured curve ends above any level the model
+reaches. The script now prints that comparison (`plateau` in its report). Next step that
+can separate the causes: the deposited trajectories with one estimator for data and model.
