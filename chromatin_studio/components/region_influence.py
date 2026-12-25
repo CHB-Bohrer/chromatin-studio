@@ -229,10 +229,11 @@ def _ctcf(params, report, out):
         y_scale="log",
         series=[series("Perturbed arm, mean over the deleted sites", centers, _distance_profile(report, "loop_coverage", edges),
                        style="connected", group="perturbed"),
-                series("Control arm (nothing changed): noise floor", centers,
+                series("Control arm (nothing changed, independent random streams)", centers,
                        _distance_profile(report, "loop_coverage", edges, "null_delta"), role="reference", style="line")],
-        note="Absolute difference from the baseline arm per 20 kb bin, averaged over all deletions. Where the two "
-             "curves meet, the effect is below the noise of this run."))
+        note="Absolute difference from the baseline arm per 20 kb bin. The perturbed curve averages all deletions; the "
+             "control is one arm, so it is noisier and shows the size of differences that arise with no perturbation. "
+             "Significance is judged per entry, not from this plot."))
     strongest = sorted(perturbations, key=lambda p: min(legs["rows"][p["id"]]["delta"]))[:3]
     kb = report["bins"]["centers_kb"]
     figures.append(figure(
