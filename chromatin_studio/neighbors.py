@@ -12,19 +12,30 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 
-def neighbor_pairs(positions, cutoff, tree=None):
-    """Return lexicographically sorted i<j pairs strictly inside ``cutoff``."""
+def neighbor_pairs(positions, cutoff, tree=None, *, ordered=True, distances=False):
+    """Return lexicographically sorted i<j pairs strictly inside ``cutoff``.
+
+    ``ordered=False`` skips the sort, for callers whose result does not depend
+    on the order of the pairs. ``distances=True`` also returns the squared
+    distance of every pair, as (pairs, distance2).
+    """
+    empty = np.empty((0, 2), dtype=np.intp)
     if len(positions) < 2 or cutoff <= 0:
-        return np.empty((0, 2), dtype=np.intp)
+        return (empty, np.empty(0)) if distances else empty
     tree = cKDTree(positions) if tree is None else tree
     pairs = tree.query_pairs(float(cutoff), output_type="ndarray")
     if not pairs.size:
-        return np.empty((0, 2), dtype=np.intp)
+        return (empty, np.empty(0)) if distances else empty
     delta = positions[pairs[:, 0]] - positions[pairs[:, 1]]
-    pairs = pairs[np.einsum("ij,ij->i", delta, delta) < cutoff * cutoff]
+    distance2 = np.einsum("ij,ij->i", delta, delta)
+    inside = distance2 < cutoff * cutoff
+    pairs, distance2 = pairs[inside], distance2[inside]
     if not pairs.size:
-        return np.empty((0, 2), dtype=np.intp)
-    return pairs[np.lexsort((pairs[:, 1], pairs[:, 0]))]
+        return (empty, np.empty(0)) if distances else empty
+    if ordered:
+        order = np.lexsort((pairs[:, 1], pairs[:, 0]))
+        pairs, distance2 = pairs[order], distance2[order]
+    return (pairs, distance2) if distances else pairs
 
 
 class GrowingNeighbors:

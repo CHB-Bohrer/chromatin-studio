@@ -1419,9 +1419,10 @@ class Simulation:
                 if protein.get("eraser_mark") in erase:
                     erase[protein["eraser_mark"]][self._site_slice(bead, bead)] += rate / k
         contact_radius = max([0] + [float(m["contact_radius"]) for m in self.mark_config.values() if float(m.get("spread_rate", 0)) > 0])
-        contact_pairs = neighbor_pairs(self.positions[:self.n_chromatin], contact_radius, tree=chromatin_tree)
-        delta = self.positions[contact_pairs[:, 0]] - self.positions[contact_pairs[:, 1]]
-        contact_distance2 = np.einsum("ij,ij->i", delta, delta)
+        # The pairs feed sums of whole numbers (marked sites, or flags), which are exact
+        # in any order, so the pairs need not be sorted here.
+        contact_pairs, contact_distance2 = neighbor_pairs(self.positions[:self.n_chromatin], contact_radius,
+                                                          tree=chromatin_tree, ordered=False, distances=True)
         for key, state in self.marks.items():
             spec = self.mark_config[key]
             spread = float(spec.get("spread_rate", 0))

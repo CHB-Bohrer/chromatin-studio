@@ -26,6 +26,15 @@ HAS_OPENMM = importlib.util.find_spec("openmm") is not None
 SMALL = ("nuclear", "epigenetic", "extrusion", "nucleosome_access", "manuscript_locus", "phase_separation")
 
 
+def load_tool(name):
+    """Import tools/fast_engine/<name>.py (a script, not a package)."""
+    path = Path(__file__).resolve().parents[1] / "tools" / "fast_engine" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"fast_engine_{name}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def preset(name, **changes):
     config = preset_config(name)
     config.update(changes)
@@ -178,6 +187,61 @@ class CompiledEngine(unittest.TestCase):
         self.assertEqual(engine.step_count, 300)
         self.assertEqual(engine.reaction_steps, 300)
         self.assertEqual(engine.snapshot()["engine"], "compiled")
+
+    def test_same_random_numbers_reproduce_the_reference_engine_step_for_step(self):
+        # The strongest equivalence test: given the model's own generator, the compiled engine at a
+        # reaction interval of 1 must follow the NumPy engine in every discrete quantity, and in
+        # every real number to rounding.
+        shadow = load_tool("shadow")
+        models = [(name, preset_config(name)) for name in ("nuclear", "nucleosome_transcription", "coarse_1kb")]
+        models += [("pool", pooled_model("hybrid")), ("reservoir", pooled_model("reservoir")), ("tethers", tethered_model())]
+        for name, config in models:
+            report = shadow.shadow_run((name, config, 12 if name == "coarse_1kb" else 60, 1e-9, 1, False))
+            self.assertTrue(report["identical"], (name, report["differences"]))
+            self.assertTrue(report["comparable_for_all_steps"], name)
+            self.assertLess(report["largest_position_difference_compared"], 1e-11, name)
+
+    def test_state_comparison_sees_a_single_changed_value(self):
+        from chromatin_studio.compiled import CompiledSimulation
+
+        shadow = load_tool("shadow")
+        config = preset("nucleosome_transcription")
+        reference = Simulation(config)
+        other = CompiledSimulation(config, reaction_interval=1, reference_stream=True).reference
+        self.assertEqual(shadow.compare(reference, other, 1e-9), [])
+        key = next(iter(other.marks))
+        other.marks[key][3] = ~other.marks[key][3]
+        self.assertTrue(any(f"marks.{key}" in item for item in shadow.compare(reference, other, 1e-9)))
+        other.marks[key][3] = ~other.marks[key][3]
+        other.genes[0]["mature"] = int(other.genes[0].get("mature", 0)) + 1
+        self.assertTrue(any("genes[0].mature" in item for item in shadow.compare(reference, other, 1e-9)))
+        other.genes[0]["mature"] -= 1
+        other.positions[5, 1] += 1e-6
+        self.assertTrue(any("positions" in item for item in shadow.compare(reference, other, 1e-9)))
+        other.positions[5, 1] -= 1e-6
+        other.rng.random()
+        self.assertTrue(any("generators" in item for item in shadow.compare(reference, other, 1e-9)))
+
+    def test_comparison_tool_reports_rates_dynamics_and_resolution(self):
+        equivalence = load_tool("equivalence")
+        config = pooled_model("hybrid")
+        results = {}
+        for engine in ("numpy", "compiled:2"):
+            results[engine] = []
+            for replica in range(3):
+                _, result, backend = equivalence._replica(({**config, "seed": 5 + replica}, engine, 400, 80, 20, 2,
+                                                           None, "mixed", 2))
+                results[engine].append(result)
+        row = results["compiled:2"][0]
+        for key in ("rate.chromatin_bind.tf", "rate.chromatin_unbind.tf", "rate.protein_link_formed",
+                    "pooled_particles.sd", "pooled_particles.lag1", "pooled_particles@1/2", "pooled_particles@2/2"):
+            self.assertIn(key, row)
+        self.assertEqual(row["_events_not_seen"], 0.0)
+        table = equivalence.compare(results, "numpy")
+        self.assertIn("detectable_relative", table["compiled:2"]["pooled_particles"])
+        sd, lag1 = equivalence._dynamics([0.0, 1.0, 0.0, 1.0, 0.0, 1.0])
+        self.assertAlmostEqual(sd, 0.5)
+        self.assertLess(lag1, -0.8)
 
     def test_diverging_model_is_reported(self):
         from chromatin_studio.compiled import CompiledSimulation

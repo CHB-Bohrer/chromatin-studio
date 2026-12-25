@@ -14,9 +14,9 @@ Start with [AGENTS.md](../AGENTS.md) and [PROJECT_STATUS.md](PROJECT_STATUS.md).
 | `chromatin_studio/openmm_native.py` | Bare-polymer models only: the engine's mechanics as native OpenMM forces, with forces and integration on the device. Refuses models with chemistry. |
 | `chromatin_studio/coupled.py` | Block stepping shared by the fast engines: K mechanics steps, then one reference reaction step; link tables, the cheap substep rule, the suggested interval. |
 | `chromatin_studio/compiled.py` | Compiled CPU engine (numba): every force and the integrator in one loop, pair lists with per-particle margins. Optional (`requirements-fast.txt`). |
-| `chromatin_studio/openmm_coupled.py` | OpenMM coupled engine: every force as a native OpenMM force, reactions on the host once per interval. Statistics compared with NumPy on CPU platforms; one force, restart and speed check on a GPU (see FAST_ENGINES.md). |
+| `chromatin_studio/openmm_coupled.py` | OpenMM coupled engine: every force as a native OpenMM force, reactions on the host once per interval. Checked on CPU platforms and on one GPU: forces, restart, replica statistics (see FAST_ENGINES.md). |
 | `chromatin_studio/checkpoint.py`, `longrun.py` | Exact restart files and the resumable long-run driver (`python -m chromatin_studio.longrun`). |
-| `tools/fast_engine/` | `equivalence.py` (same statistics on two engines or two reaction intervals) and `gpu_check.py` (forces, restart and speed on a GPU). See [FAST_ENGINES.md](FAST_ENGINES.md). |
+| `tools/fast_engine/` | `shadow.py` (compiled engine against the NumPy engine step for step on the same random numbers), `equivalence.py` (replica statistics on two engines or two reaction intervals: averages, event rates, fluctuations, detectable difference), `gpu_check.py` (forces, restart and speed on a GPU), `models/` (validation models). See [FAST_ENGINES.md](FAST_ENGINES.md). |
 | `chromatin_studio/server.py`, `run.py` | Local HTTP API, applied workspace, static/tutorial serving and launch entry point. |
 | `chromatin_studio/calibration.py`, `kinetics.py` | Physical mapping/MSD tools and separate idealized binding estimates. |
 | `chromatin_studio/studies.py`, `benchmarks.py`, `validation.py` | Independent ablations, analytical reference fixtures and numerical backend checks. |

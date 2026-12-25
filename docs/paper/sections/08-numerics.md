@@ -51,7 +51,7 @@ The three backends above either evaluate the forces in Python or refuse models w
 | Engine | What runs where | Status |
 |---|---|---|
 | Compiled | All forces and the integrator in one compiled CPU loop (one thread). Reactions in Python. | Forces equal the reference forces to 2×10⁻¹⁵ on all 15 presets. Statistically consistent with NumPy on seven models. |
-| OpenMM coupled | All forces and the integrator on the OpenMM device. Reactions on the host. | Forces equal the reference forces to 3×10⁻¹⁵ on OpenMM's Reference platform, and two models are statistically consistent with NumPy on its CPU platform. On a GPU (one check, RTX 2060, mixed precision) the forces agree to 8×10⁻⁶ on all presets; **no statistical comparison on a GPU yet.** |
+| OpenMM coupled | All forces and the integrator on the OpenMM device. Reactions on the host. | Forces equal the reference forces to 3×10⁻¹⁵ on OpenMM's Reference platform, and two models are statistically consistent with NumPy on its CPU platform. On one GPU (RTX 2060, mixed precision) the forces agree to 8×10⁻⁶ on all presets and two models are statistically consistent with NumPy (8 replicas each). |
 
 Both keep the reaction code of the reference engine unchanged. What changes is the rhythm (the step diagram above still applies, with its first box repeated): the particles move $K$ steps without returning to Python, then all reaction families run once for the interval $K\,\Delta t$, with their rates frozen over it. $K$ is called the **reaction interval**.
 

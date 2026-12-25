@@ -2,17 +2,40 @@
 """Do two engines, or two reaction intervals, give the same physics?
 
 Runs the same model on several engines with independent replicas and compares
-time-averaged observables after a burn-in: chain size, bond length, mobility
-of chromatin and of proteins, bound proteins per species, protein links,
-protein-protein contacts, largest cluster, pooled particles, mark fractions, nucleosome occupancy and
-loop size. Each replica r uses model seed base + r on every engine, so all
-engines start replica r from the same initial state; their noise differs.
+observables after a burn-in. Each replica r uses model seed base + r on every
+engine, so all engines start replica r from the same initial state; their
+noise differs.
 
-The engines are statistically equivalent by construction, not trajectory-
-identical, so the comparison is between replica means: for every observable
-the difference to the reference engine is reported in units of its standard
-error (Welch). With many observables an occasional value near 2 is expected;
-the verdict flags |z| > 3.5.
+Three kinds of observable are compared, because a time average alone can hide
+a difference in how fast things happen:
+
+- time averages: chain size, bond length, mobility of chromatin and of
+  proteins, bound proteins per species, protein links, protein-protein
+  contacts, largest cluster, pooled particles, mark fractions, nucleosome
+  occupancy, loop size, genes on, RNA counts;
+- rates, counted over the whole measured window (``rate.*``, per unit of
+  simulated time): binding and unbinding events per species, nucleosome and
+  tether events, protein links formed, gene switches (seen at the sampling
+  interval), transcripts started and completed, and the mean residence time
+  per species (bound number divided by unbinding rate);
+- dynamics of quantities that fluctuate (``*.sd`` and ``*.lag1``): the size of
+  the fluctuations in time and how long they persist (correlation between
+  successive samples) for the largest cluster, protein contacts, pooled
+  particles, protein links and genes on. A condensate that forms and dissolves
+  at a different rate changes these even when its average size is the same.
+
+``--windows N`` also compares every time average in N consecutive parts of the
+measured window, which shows a difference in how a state develops (use it with
+``--burn 0`` for the approach from the initial state).
+
+The comparison is between replica means: for every observable the difference
+to the reference engine is reported in units of its standard error (Welch).
+With many observables an occasional value near 2 is expected; the verdict
+flags |z| > 3.5 and the report says how many comparisons were made. "Consistent"
+only means that no difference was found, so the report also gives, for every
+observable, the smallest difference the run could have detected (half-width of
+the 95% interval of the difference, relative to the reference mean) and lists
+the observables it could not resolve to within ``--resolution``.
 
 Engine names: ``numpy`` (reference engine), ``compiled:K`` and
 ``openmm-coupled:K`` or ``openmm-coupled:K:PLATFORM`` with K mechanics steps
@@ -21,6 +44,10 @@ reaction interval, list ``compiled:1`` first and larger values after it.
 
     python tools/fast_engine/equivalence.py --preset coarse_1kb --steps 4000 --burn 1000 \
         --replicas 8 --engines numpy compiled:1 compiled:4 --out <folder>/equivalence.json
+
+``--model NAME`` runs a validation model from ``tools/fast_engine/models/``
+(``condensate_pool``: a protein that condenses through a hybrid pool, so
+clusters nucleate and dissolve; ``tethered_envelope``: lamina tethers).
 
 This is a numerical check of one implementation against another. It says
 nothing about agreement with experiments. Reports are run data: write them
@@ -45,6 +72,20 @@ from chromatin_studio.longrun import make_simulation, summary        # noqa: E40
 from chromatin_studio.schema import checked_config, preset_config    # noqa: E402
 
 THRESHOLD = 3.5
+MODELS = Path(__file__).resolve().parent / "models"
+# Quantities whose fluctuations in time are compared as well as their means.
+SERIES = ("largest_cluster", "protein_contacts", "pooled_particles", "protein_links", "genes_on")
+
+
+def _dynamics(values):
+    """Standard deviation in time and correlation between successive samples."""
+    values = np.asarray(values, dtype=float)
+    if len(values) < 4:
+        return None
+    centred = values - values.mean()
+    variance = float(np.mean(centred ** 2))
+    lag1 = float(np.mean(centred[1:] * centred[:-1]) / variance) if variance > 0 else 0.0
+    return math.sqrt(variance), lag1
 
 
 def _flat(line):
@@ -61,7 +102,7 @@ def _flat(line):
 
 
 def _replica(task):
-    config, engine, steps, burn, every, lag, device_index, precision = task
+    config, engine, steps, burn, every, lag, device_index, precision, windows = task
     name, _, rest = engine.partition(":")
     interval, _, platform = rest.partition(":")
     started = time.time()
@@ -69,14 +110,51 @@ def _replica(task):
                                  platform=platform or "CPU", device_index=device_index, precision=precision)
     sim = getattr(simulation, "reference", simulation)
     n = sim.n_chromatin
-    totals, count = {}, 0
+    lines = []
     history = []
     msd = {"chromatin_msd": [], "protein_msd": []}
+    counts = {}                      # events in the measured window
+    last_event, dropped = 0, 0
+    links = genes = None
+    transcripts = nucleosomes = None
+
+    def count(key, amount=1):
+        counts[key] = counts.get(key, 0) + amount
+
+    def gene_totals():
+        return (sum(int(gene.get("initiated", 0)) for gene in sim.genes),
+                sum(int(gene.get("completed", 0)) for gene in sim.genes))
+
     done = 0
     while done < steps:
         simulation.step(every)
         done += every
-        if done <= burn:
+        measured = done > burn
+        # Event records are a bounded buffer: read the new ones at every sample.
+        if sim.genomic_events:
+            if sim.genomic_events[0]["id"] > last_event + 1:
+                dropped += sim.genomic_events[0]["id"] - last_event - 1
+            for event in sim.genomic_events:
+                if event["id"] > last_event and measured:
+                    count(f"rate.{event['type']}")
+                    if event.get("species") is not None:
+                        count(f"rate.{event['type']}.{event['species']}")
+            last_event = sim.genomic_events[-1]["id"]
+        now = {tuple(sorted((bond["a"], bond["b"]))) for bond in sim.bindings if bond["kind"] != "chromatin"}
+        if links is not None and measured:
+            count("rate.protein_link_formed", len(now - links))
+        links = now
+        if sim.genes:
+            state = tuple(bool(gene.get("on")) for gene in sim.genes)
+            if genes is not None and measured:
+                count("rate.gene_switch", sum(a != b for a, b in zip(genes, state)))
+            genes = state
+        if not measured:
+            if sim.genes:
+                transcripts = gene_totals()
+            if sim.nucleosomes_enabled:
+                nucleosomes = {key: int(value) for key, value in sim.nucleosome_counters.items()
+                               if isinstance(value, (int, np.integer))}
             continue
         line = _flat(summary(simulation))
         live = np.flatnonzero(~sim.pooled[n:]) + n
@@ -84,9 +162,11 @@ def _replica(task):
         close = cKDTree(sim.positions[live]).query_pairs(1.0, output_type="ndarray") if live.size > 1 else np.empty((0, 2), int)
         molecule = np.array([sim._particle_info[int(i)]["molecule"] for i in live])
         line["protein_contacts"] = float(np.count_nonzero(molecule[close[:, 0]] != molecule[close[:, 1]])) if len(close) else 0.0
-        for key, value in line.items():
-            totals[key] = totals.get(key, 0.0) + value
-        count += 1
+        if sim.genes:
+            line["rna.mature"] = float(sum(int(gene.get("mature", 0)) for gene in sim.genes))
+            line["rna.unprocessed"] = float(sum(int(gene.get("unprocessed", 0)) for gene in sim.genes))
+            line["polymerases"] = float(sum(len(gene.get("polymerases", [])) for gene in sim.genes))
+        lines.append(line)
         history.append((sim.positions.copy(), sim.pooled.copy()))
         if len(history) > lag:
             then, parked = history.pop(0)
@@ -95,11 +175,46 @@ def _replica(task):
             free = ~(parked[n:] | sim.pooled[n:])
             if free.any():
                 msd["protein_msd"].append(float(moved[n:][free].mean()))
-    result = {key: value / count for key, value in totals.items()}
+    keys = sorted({key for line in lines for key in line})
+    result = {key: float(np.mean([line.get(key, 0.0) for line in lines])) for key in keys}
     for key, values in msd.items():
         if values:
             result[key] = float(np.mean(values))
+    # Rates per unit of simulated time over the measured window.
+    span = (steps - (burn // every) * every) * float(sim.dt)
+    if sim.genes and transcripts is not None:
+        started_now, completed_now = gene_totals()
+        counts["rate.transcript_started"] = started_now - transcripts[0]
+        counts["rate.transcript_completed"] = completed_now - transcripts[1]
+        counts.setdefault("rate.gene_switch", 0)
+    if sim.nucleosomes_enabled and nucleosomes is not None:
+        for key, value in sim.nucleosome_counters.items():
+            if key in nucleosomes:
+                counts[f"rate.nucleosome.{key}"] = int(value) - nucleosomes[key]
+    if sim.molecules and sim.interactions:
+        counts.setdefault("rate.protein_link_formed", 0)
+    for key in sim.species:
+        if f"chromatin_bonds.{key}" in result:
+            counts.setdefault(f"rate.chromatin_bind.{key}", 0)
+            counts.setdefault(f"rate.chromatin_unbind.{key}", 0)
+    for key, value in counts.items():
+        result[key] = value / span
+    for key in sim.species:
+        unbinding = result.get(f"rate.chromatin_unbind.{key}", 0.0)
+        if unbinding > 0:
+            result[f"residence.{key}"] = result[f"chromatin_bonds.{key}"] / unbinding
+    # How much the fluctuating quantities move in time, and how long a fluctuation lasts.
+    for key in SERIES:
+        if key in result:
+            found = _dynamics([line.get(key, 0.0) for line in lines])
+            if found is not None and found[0] > 0:
+                result[f"{key}.sd"], result[f"{key}.lag1"] = found
+    if windows > 1 and len(lines) >= windows:
+        for index, part in enumerate(np.array_split(np.arange(len(lines)), windows)):
+            for key in keys:
+                result[f"{key}@{index + 1}/{windows}"] = float(np.mean([lines[i].get(key, 0.0) for i in part]))
     result["_ms_per_step"] = 1e3 * (time.time() - started) / steps
+    result["_events_not_seen"] = float(dropped)
     backend = getattr(simulation, "backend_metadata", None)
     backend = {key: value for key, value in backend.items()
                if isinstance(value, (str, int, float, bool, type(None)))} if isinstance(backend, dict) else {"engine": name}
@@ -125,6 +240,10 @@ def compare(results, reference):
             difference = row["mean"] - base["mean"]
             row["difference"] = difference
             row["z"] = 0.0 if difference == 0 else (difference / spread if spread > 0 else float("inf"))
+            # The smallest difference this run could have detected: half-width of the 95% interval.
+            row["detectable"] = 1.96 * spread
+            if base["mean"] != 0:
+                row["detectable_relative"] = 1.96 * spread / abs(base["mean"])
     return table
 
 
@@ -133,6 +252,8 @@ def main(argv=None):
     model = parser.add_mutually_exclusive_group()
     model.add_argument("--preset", default="coarse_1kb")
     model.add_argument("--config", default=None, help="model configuration JSON file")
+    model.add_argument("--model", default=None, choices=sorted(path.stem for path in MODELS.glob("*.json")),
+                       help="a validation model from tools/fast_engine/models")
     parser.add_argument("--engines", nargs="+", default=["numpy", "compiled:1"])
     parser.add_argument("--steps", type=int, default=4000)
     parser.add_argument("--burn", type=int, default=1000)
@@ -140,11 +261,17 @@ def main(argv=None):
     parser.add_argument("--lag", type=int, default=5, help="mobility is measured over this many samples")
     parser.add_argument("--replicas", type=int, default=8)
     parser.add_argument("--seed", type=int, default=None, help="base model seed (default: the model's)")
+    parser.add_argument("--windows", type=int, default=1,
+                        help="also compare the time averages in this many consecutive parts of the measured window")
+    parser.add_argument("--resolution", type=float, default=0.10,
+                        help="list observables whose detectable difference is larger than this fraction of the reference mean")
     parser.add_argument("--workers", type=int, default=None)
     parser.add_argument("--device-index", type=int, default=None, help="GPU for openmm-coupled engines (default: OpenMM's choice)")
     parser.add_argument("--precision", default="mixed", choices=["single", "mixed", "double"])
     parser.add_argument("--out", default=None, help="write the report here (outside the repository)")
     arguments = parser.parse_args(argv)
+    if arguments.model:
+        arguments.config = str(MODELS / f"{arguments.model}.json")
     config = json.loads(Path(arguments.config).read_text()) if arguments.config else preset_config(arguments.preset)
     config = checked_config(config)
     base = int(config.get("seed", 0)) if arguments.seed is None else arguments.seed
@@ -156,7 +283,8 @@ def main(argv=None):
     for engine in arguments.engines:
         for replica in range(arguments.replicas):
             tasks.append(({**config, "seed": base + replica}, engine, arguments.steps, arguments.burn,
-                          arguments.sample_every, arguments.lag, arguments.device_index, arguments.precision))
+                          arguments.sample_every, arguments.lag, arguments.device_index, arguments.precision,
+                          arguments.windows))
     results = {engine: [] for engine in arguments.engines}
     backends = {}
     with multiprocessing.get_context("spawn").Pool(arguments.workers) as pool:
@@ -166,6 +294,7 @@ def main(argv=None):
     reference = arguments.engines[0]
     table = compare(results, reference)
     flagged = []
+    resolution = {}
     print(f"model {config.get('name')}: {arguments.replicas} replicas x {arguments.steps} steps "
           f"(first {arguments.burn} discarded); reference engine {reference}")
     keys = [key for key in table[reference] if not key.startswith("_")]
@@ -185,6 +314,31 @@ def main(argv=None):
                     flagged.append((engine, key, row["z"]))
             line += f"{cell:>26s}"
         print(line)
+    tests = 0
+    for engine in arguments.engines[1:]:
+        rows = {key: row for key, row in table[engine].items() if "z" in row}
+        tests += len(rows)
+        if not rows:
+            continue
+        worst = max(rows, key=lambda key: abs(rows[key]["z"]))
+        relative = {key: row["detectable_relative"] for key, row in rows.items() if "detectable_relative" in row}
+        resolved = sorted(key for key, value in relative.items() if value <= arguments.resolution)
+        coarse = sorted((key for key, value in relative.items() if value > arguments.resolution),
+                        key=lambda key: -relative[key])
+        print(f"{engine}: largest |z| {abs(rows[worst]['z']):.1f} ({worst}); a difference of "
+              f"{100 * arguments.resolution:.0f}% of the reference mean would have been detected in "
+              f"{len(resolved)} of {len(relative)} observables")
+        if coarse:
+            print("  not resolved to that level (smallest detectable difference): "
+                  + ", ".join(f"{key} {100 * relative[key]:.0f}%" for key in coarse))
+        resolution[engine] = {"resolved": resolved, "not_resolved": {key: relative[key] for key in coarse}}
+    unseen = max(table[engine].get("_events_not_seen", {}).get("mean", 0.0) for engine in arguments.engines)
+    if unseen:
+        print(f"event records overflowed between samples (up to {unseen:.0f} per replica not counted): "
+              "use a smaller --sample-every for the event rates")
+    chance = 1.0 - (1.0 - 2 * 0.5 * math.erfc(THRESHOLD / math.sqrt(2))) ** max(tests, 1)
+    print(f"{tests} comparisons; if the engines were identical, the chance that at least one exceeds "
+          f"{THRESHOLD} is about {100 * chance:.1f}% (normal approximation; more with few replicas)")
     print(f"{'ms per step':28s}" + "".join(f"{table[engine]['_ms_per_step']['mean']:>26.3f}" for engine in arguments.engines))
     for engine in arguments.engines:
         backend = backends.get(engine, {})
@@ -198,7 +352,9 @@ def main(argv=None):
         report = {"model": config.get("name"), "engines": arguments.engines, "reference": reference,
                   "replicas": arguments.replicas, "steps": arguments.steps, "burn": arguments.burn,
                   "sample_every": arguments.sample_every, "lag_samples": arguments.lag, "base_seed": base,
-                  "threshold": THRESHOLD, "backends": backends, "table": table, "flagged": flagged, "consistent": not flagged,
+                  "threshold": THRESHOLD, "backends": backends, "windows": arguments.windows,
+                  "resolution_level": arguments.resolution, "resolution": resolution, "comparisons": tests,
+                  "table": table, "flagged": flagged, "consistent": not flagged,
                   "evidence_level": "numerical check of one implementation against another"}
         Path(arguments.out).parent.mkdir(parents=True, exist_ok=True)
         Path(arguments.out).write_text(json.dumps(report, indent=1, sort_keys=True))

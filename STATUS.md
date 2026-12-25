@@ -8,18 +8,18 @@ This is the short front page. The detailed record is [docs/PROJECT_STATUS.md](do
 ## Where things stand
 - One scale for new work: **1 kb per bead**, Jusuf et al. 2026 polymer and loop extrusion as the baseline. Default model `coarse_1kb`: every bead holds 5 nucleosome sites; forces on beads, reactions on sites. 200 bp models are the calibration reference only (owner, 2026-12-05).
 - Reduced units. 1 kb clock: 21.3 nm per bead and 3.40 ms per unit (range 1.9–4.0 ms), `KB1_CLOCK`, needs review. Protein rates not yet in seconds.
-- **Long runs (new 2026-12-25).** Compiled CPU engine and an OpenMM engine for the complete model, exact restart checkpoints and a resumable driver: `python -m chromatin_studio.longrun --preset coarse_1kb --steps N --reaction-interval 4 --out <folder>` ([docs/FAST_ENGINES.md](docs/FAST_ENGINES.md)). `coarse_1kb` on one cloud core: NumPy 26–34 ms per step, compiled 3 ms (reactions every 4 steps) or 1.2 ms (every 16). One hour of polymer time: 80–100 days before, now about 9 or 4 days. Same statistics as the NumPy engine on seven models; a continued run is bit-identical to an uninterrupted one. GPU (RTX 2060, one check): forces and restart agree, 1.2 ms per step at 16, **no faster than the CPU engine**; the Python reaction step limits both.
+- **Long runs (new 2026-12-25).** Compiled CPU engine and an OpenMM engine for the complete model, exact restart checkpoints and a resumable driver: `python -m chromatin_studio.longrun --preset coarse_1kb --steps N --reaction-interval 4 --out <folder>` ([docs/FAST_ENGINES.md](docs/FAST_ENGINES.md)). `coarse_1kb` on one cloud core: NumPy 26–34 ms per step, compiled 3 ms (reactions every 4 steps) or 1.2 ms (every 16). One hour of polymer time: 80–100 days before, now about 9 or 4 days. Same statistics as the NumPy engine on seven models; a continued run is bit-identical to an uninterrupted one. GPU (RTX 2060): forces, restart and replica statistics agree, 1.2 ms per step at 16, **no faster than the CPU engine**; the Python reaction step limits both.
 - Bead interior: calibrated capture and release tables for the three `coarse_1kb` factors, held-out residence error 3–6%; spreading factor 1.72 (paper Section 11.6.1).
 - Component studies (run at 200 bp): `nucleosome_tf_kinetics` 26/28 checks, `tf_binding` (Sox2) 13/15, HP1α density yes / competition no; `fbn2_cohesin` not run.
 - Software paper in `docs/paper/`, Evidence view, narrated tutorial (21 chapters, still at 200 bp).
 
 ## Last session
-- 2026-12-25 (cloud; GPU check run on the PC by another session): fast engines, checkpoints, long-run driver, equivalence and GPU-check tools; 21 new tests; Python suite 346 passed, 8 skipped; 85 interface tests pass. Reaction interval checked with placeholder rates: 4 and 16 indistinguishable from 1, 64 shifts protein binding by 3–8%.
+- 2026-12-25 (cloud; GPU checks run on the PC by another session; second pass on the reaction step and a step-size check were (auto)): fast engines, checkpoints, long-run driver, equivalence and GPU-check tools; 21 new tests; Python suite 346 passed, 8 skipped; 85 interface tests pass. Reaction interval checked with placeholder rates: 4 and 16 indistinguishable from 1, 64 shifts protein binding by 3–8%.
 - 2026-12-22 (auto): tutorial chapter 21 watched at 1×; notes readable, captures need retaking. 2026-12-18: machine paths moved into `local_paths.yaml`.
 
 ## Next
-- [auto] On the GPU PC: compare statistics on CUDA (`tools/fast_engine/equivalence.py --engines numpy openmm-coupled:1:CUDA openmm-coupled:4:CUDA --device-index N`), install numba (`requirements-fast.txt`) and time `longrun`; record both in PROJECT_STATUS and FAST_ENGINES.
-- [auto] Speed up the Python reaction step (6–8 ms per call: marks 3.4, binding 2.1, substep rule 1.3) without changing the NumPy engine's draws.
+- [auto] On the PC: install numba (`requirements-fast.txt`) and time `longrun`. Compare condensate formation and dissolution over time across engines (time averages are done).
+- [auto] After the binding-table refit lands: binding and mark steps in compiled code (reaction step now 4.8 ms per call; the easy 0.9 ms is taken).
 - [ask] Start a long `coarse_1kb` production run (which model, how long, which reaction interval).
 - [ask] Move coarse_1kb proteins to real units; then repeat the reaction-interval check (`tools/fast_engine/equivalence.py`).
 - [ask] Calibrate first in mouse ES cells with Sox2 (owner, 2026-12-06); pick the Sox2 data sets. Rerun the HP1α study at 1 kb; sweep cohesin residence 4.5–22 min and run `fbn2_cohesin`.
