@@ -19,6 +19,11 @@ layouts, next to the engine's current rule (eps1 0.5, gamma 1).
 
     python scan_contacts.py --ref <reference dir> --out <dir> --phase scan
     python scan_contacts.py --ref <reference dir> --out <dir> --phase validate
+
+The 1 kb chain runs in the same volume (in nm^3) as the reference, read from the
+reference's nucleosome concentration; ``--density 0.3`` reproduces the runs before
+2026-12-25, which used the 1 kb model's own packing whatever the reference's.
+With CHAIN_BACKEND=cpu the chains run on CPU cores (chain_cpu.py).
 """
 import argparse
 import json
@@ -28,11 +33,8 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fit_contacts import CUTOFFS_NM, K, coarse_run, free_energies, pair_index  # noqa: E402
-
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from gpu_guard import GpuGuard  # noqa: E402
-from chain_gpu import Chain  # noqa: E402
+from chain_params import matched_coarse_density  # noqa: E402
+from fit_contacts import BACKEND, CUTOFFS_NM, K, Chain, GpuGuard, coarse_run, free_energies, pair_index  # noqa: E402
 
 EPS1 = (0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0)
 GAMMA = (0.5, 1.0, 2.0)
@@ -73,9 +75,14 @@ def main():
     ap.add_argument("--cross", type=float, nargs="+", default=[0.0], help="marked-unmarked repulsion grid")
     ap.add_argument("--eps1", type=float, nargs="+", default=list(EPS1))
     ap.add_argument("--gamma", type=float, nargs="+", default=list(GAMMA))
+    ap.add_argument("--density", type=float, default=None,
+                    help="1 kb beads per unit^3 (default: the reference's concentration, same volume)")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     ref = np.load(os.path.join(a.ref, "reference.npz"))
+    ref_mM = float(json.load(open(os.path.join(a.ref, "reference.json"))).get("mM", 0.34))
+    density = a.density or matched_coarse_density(ref_mM)
+    print(f"1 kb chain at {density:.3f} beads per unit^3 (reference {ref_mM:.3f} mM)", flush=True)
     counts, eps_of, kinds = ref["bead_counts"], ref["eps"], ref["kinds"]
     Pref = ref["counts"].sum(0)[0] / ref["samples"].sum()
     levels = sorted(set(eps_of.tolist()))
@@ -84,15 +91,16 @@ def main():
     held = {e: np.flatnonzero((eps_of == e) & (kinds == "domains")) for e in levels}
     targets = {e: {"fit": free_energies(Pref, counts, i, j, train[e]),
                    "heldout": free_energies(Pref, counts, i, j, held[e])} for e in levels}
-    with GpuGuard.from_env() as guard:
-        Chain.guard = guard
+    with (GpuGuard() if BACKEND == "cpu" else GpuGuard.from_env()) as guard:
+        if Chain is not None:
+            Chain.guard = guard
         if a.phase == "scan":
             pool = np.concatenate([train[e] for e in levels])[:a.replicas]
             grid = [(e1, g, x) for x in a.cross for g in a.gamma for e1 in a.eps1]
             order = np.tile(pool, len(grid))
             groups = np.repeat(np.arange(len(grid)), len(pool))
             P, _, _ = coarse_run(counts[order], [table(*p) for p in grid], groups, seed=7, steps=a.steps,
-                                 warmup=a.warmup, sample_every=a.sample_every, label="scan")
+                                 warmup=a.warmup, sample_every=a.sample_every, label="scan", density=density)
             np.save(os.path.join(a.out, "scan-P.npy"), P[0].astype(np.float32))
             rows = []
             for k, (e1, g, x) in enumerate(grid):
@@ -129,7 +137,7 @@ def main():
                 print(f"best for eps_nuc {e}: eps1 {e1:.3f}, gamma {g}, cross {x}", flush=True)
             with open(os.path.join(a.out, "scan.json"), "w") as fh:
                 json.dump(dict(grid=rows, best=best, levels=levels, replicas=pool.tolist(), steps=a.steps,
-                               cutoff_nm=CUTOFFS_NM[0]), fh)
+                               cutoff_nm=CUTOFFS_NM[0], coarse_density=density, reference_mM=ref_mM), fh)
         else:
             best = json.load(open(os.path.join(a.out, "scan.json")))["best"]
             cases = [("best", e, (best[str(e)]["eps1"], best[str(e)]["gamma"], best[str(e)].get("cross", 0.0))) for e in levels]
@@ -143,7 +151,8 @@ def main():
                 meta.append(dict(name=name, eps_nuc=e, eps1=p[0], gamma=p[1], cross=p[2], replicas=use.tolist()))
             order, groups = np.concatenate(parts), np.array(groups)
             P, _, _ = coarse_run(counts[order], [table(c["eps1"], c["gamma"], c["cross"]) for c in meta], groups,
-                                 seed=11, steps=a.steps, warmup=a.warmup, sample_every=a.sample_every, label="validate")
+                                 seed=11, steps=a.steps, warmup=a.warmup, sample_every=a.sample_every, label="validate",
+                                 density=density)
             np.save(os.path.join(a.out, "validate-P.npy"), P[0].astype(np.float32))
             np.save(os.path.join(a.out, "validate-order.npy"), order)
             for k, c in enumerate(meta):

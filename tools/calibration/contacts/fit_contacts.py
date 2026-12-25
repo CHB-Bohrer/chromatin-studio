@@ -29,15 +29,20 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from chain_gpu import COARSE, Chain, run  # noqa: E402
+from chain_params import COARSE, COARSE_DENSITY  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from gpu_guard import GpuGuard  # noqa: E402
+BACKEND = os.environ.get("CHAIN_BACKEND", "gpu")          # "cpu": chain_cpu.py (numba), no torch needed
+if BACKEND == "cpu":
+    from chain_cpu import NoGuard as GpuGuard  # noqa: E402
+    Chain = None
+else:
+    from chain_gpu import Chain, run  # noqa: E402
+    from gpu_guard import GpuGuard  # noqa: E402
 
 K = 5
 S_MIN, S_MAX = 3, 60
 CUTOFFS_NM = (32.0, 42.6, 64.0)
-COARSE_DENSITY = 0.3          # beads per unit^3, the 1 kb model's own packing (Jusuf 2026)
 
 
 def pair_index(M):
@@ -99,15 +104,25 @@ def coarse_run(bead_counts, tables, groups, seed, steps, warmup, sample_every, x
     classes = bead_counts + (K + 1) * np.asarray(groups)[:, None]
     M = bead_counts.shape[1]
     radius = (3 * M / (4 * math.pi * (density or COARSE_DENSITY))) ** (1 / 3)
-    chain = Chain(classes, big, COARSE, radius, dt=0.008, seed=seed, device=os.environ.get("CHAIN_DEVICE", "cuda"))
-    if x0 is not None:
-        import torch
-        chain.x = torch.as_tensor(x0, device=chain.dev)
-    res = run(chain, warmup_steps=warmup, production_steps=steps, sample_every=sample_every,
-              cutoffs_nm=CUTOFFS_NM, log=print, label=label)
+    if BACKEND == "cpu":
+        import chain_cpu
+        chain = chain_cpu.Chain(classes, big, COARSE, radius, dt=0.008, seed=seed)
+        if x0 is not None:
+            chain.x = np.array(x0, dtype=float)
+        res = chain_cpu.run(chain, warmup_steps=warmup, production_steps=steps, sample_every=sample_every,
+                            cutoffs_nm=CUTOFFS_NM, log=print, label=label)
+        final_x = chain.x
+    else:
+        chain = Chain(classes, big, COARSE, radius, dt=0.008, seed=seed, device=os.environ.get("CHAIN_DEVICE", "cuda"))
+        if x0 is not None:
+            import torch
+            chain.x = torch.as_tensor(x0, device=chain.dev)
+        res = run(chain, warmup_steps=warmup, production_steps=steps, sample_every=sample_every,
+                  cutoffs_nm=CUTOFFS_NM, log=print, label=label)
+        final_x = chain.x.cpu().numpy()
     P = res["counts"].sum(0) / res["samples"].sum()
     Ph = res["counts"] / res["samples"][:, None, None, None, None]
-    return P, Ph, chain.x.cpu().numpy()
+    return P, Ph, final_x
 
 
 def main():
@@ -197,7 +212,7 @@ def main():
 
 
 if __name__ == "__main__":
-    if os.environ.get("CHAIN_DEVICE", "cuda") == "cuda":
+    if BACKEND != "cpu" and os.environ.get("CHAIN_DEVICE", "cuda") == "cuda":
         with GpuGuard.from_env() as _guard:      # one GPU job at a time, thermal pause, duty cycle
             Chain.guard = _guard
             main()
