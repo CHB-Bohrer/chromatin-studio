@@ -61,7 +61,7 @@ Measured on 2026-12-25 on the bare 1 kb chain (Jusuf et al. 2026 mechanics, no c
 | 80 kb | about 24,000 | 2,700 | 2.5 | not resolved |
 | 125 kb | about 33,000 | 6,590 | 2 | not resolved: three of the four runs did not reach 1/e within 60,000 time units |
 
-With the provisional clock (3.40 ms per unit, needs review) these are 0.8 s at 5 kb, 11 s at 20 kb and about 110 s at 125 kb.
+With the provisional clock (3.40 ms per unit, preliminary and needs review) these are 0.8 s at 5 kb, 11 s at 20 kb and about 110 s at 125 kb.
 
 What follows from it:
 
@@ -117,8 +117,8 @@ Thirteen reruns would settle the 23 preliminary results. Sizes follow from the m
 
 - **Cheap, cloud, about 450 core-hours in all** (5 days on one 4-core session, less when spread over the threads that own the studies): the three closed-form checks, strand crossing, environment size, the 3D influence test, the engine comparison and the comparisons with experiments.
 - **Sox2 locus, the expensive one:** 1,300 to 3,900 core-hours on the home PC's processor for 8 replicas with and 8 without cohesin inside surroundings, because one replica needs 500,000 to 1.5 million time units. The time-step and reaction-interval checks on the 2 Mb locus alone add about 440 core-hours.
-- **Clocks:** first an analysis of the saved frames of the two 70,000-bead runs, under an hour and no new simulation (`tools/calibration/jusuf2026-clock/sampling_70k.py`). A full-length rerun would take about a month of the RTX 3090 per trajectory and is not recommended while the data limit the clock to a factor of two.
-- **Waiting on other work:** the 1 kb against 200 bp comparison and the contact rule wait for the corrected 200 bp reference chain; the bead-interior tables and the protein pool need small additions on the home PC.
+- **Clocks:** the check of the saved frames of the two 70,000-bead runs is done (`tools/calibration/jusuf2026-clock/sampling_70k.py`, 2026-12-25, on the owner's PC). The 515 kb pair had not relaxed: its vector keeps 0.79 of its correlation at the longest lag (about 1.2 million time units to 1/e by extrapolation, against 250,000 sampled), and its mean-square distance fell 5% from the first to the last quarter. By scaling, that could move the clock's time by 5 to 30%, which is mostly inside the factor of two the data already allow, so 21.3 nm and 3.40 ms stay as preliminary working values. No trajectory of that length can settle the 515 kb scale (10 relaxation times is about 12 million time units, 18 days of the RTX 3090 per trajectory), so no GPU rerun is recommended. Next, at no GPU cost: the fit on each quarter of the frames (`analyze_70k.py --frames`), and, if the owner chooses, a second fit to a pair 150 kb apart (Mach et al. 2022), roughly 500 to 1,000 core-hours.
+- **Waiting on other work:** the contact rule and its 200 bp reference have their own staged plan on the home PC's processor (90 to 230, then 200 to 600, then 800 to 2,200 core-hours), and the 1 kb against 200 bp comparison waits for that reference; the bead-interior tables and the protein pool need small additions on the home PC.
 
 No long run was started by this audit. Long runs need the owner's go-ahead (`AGENTS.md`).
 
