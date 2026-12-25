@@ -1,0 +1,108 @@
+# Research-grade simulations: the standard
+
+Every simulation result in this project carries one of three sampling labels. The label says how far the number can be trusted as a statement about the model. It says nothing about whether the model is right.
+
+| Label | Meaning |
+| --- | --- |
+| **Research grade** | Every criterion below is met, or does not apply for a stated reason. |
+| **Preliminary** | At least one criterion is not met or was not assessed. The number may be reported, with this word next to it, and may not be used as a conclusion, a calibration target or the input of a fit. |
+| **Pipeline test** (`smoke`) | Shows that the code runs. Its numbers are not evidence. |
+
+The label is separate from the evidence level (numerical, analytical, experimental; [COMPONENT_STUDIES.md](COMPONENT_STUDIES.md)) and from pass or fail. A preliminary run can pass and a research-grade run can fail. Standard version 1, adopted 2026-12-25 at the owner's request ("make these simulations research grade"). Shared code: `chromatin_studio/sampling.py`.
+
+## Why a run can finish fast and still be wrong
+
+A simulation only knows about the states it has visited. A polymer keeps a memory of how it was started, and that memory fades on the **relaxation time** of the length scale in question, which grows with the square of the genomic separation. A run shorter than that time returns its starting state with noise on top, however many frames it writes. Frames taken close together are also not independent samples, so an error bar computed over frames is too small.
+
+The live-cell clock fit took days because it followed 70,000 beads for 351,000 time units. Most runs of 2026-12-25 followed 240 to 2,000 beads for 240 to 10,000 time units. Measured on the 1 kb chain itself (below), that settles a 2 Mb model only up to a few kb.
+
+## The criteria
+
+All apply to a result, not to a study: one study can hold a research-grade number and a preliminary one.
+
+| # | Criterion | Threshold | Why this value |
+| --- | --- | --- | --- |
+| 1 | **Relaxation time measured.** τ is the longest relaxation time of what the conclusion rests on. For a polymer result it is the time at which the autocorrelation of the separation vector of two loci at the largest separation used falls to 1/e. For a kinetic result it is the slowest configured or measured turnover (residence time, cohesin lifetime, mark lifetime). | Measured in a run at least 10 τ long, or fixed exactly by the model's constant rates. A scaling estimate does not count. | A relaxation time read off a run that is not at least an order of magnitude longer is itself unreliable (Chodera 2016; Grossfield et al. 2018). |
+| 2 | **Burn-in and independence of the start.** | Discard at least 5 τ. Two different families of starting states (for example compact and extended) agree within 2 combined standard errors. The second half of the production agrees with the first. | A single slow mode has decayed to under 1% after 5 τ, but a chain segment inside a longer chain relaxes with a power-law tail, so no fixed multiple is safe alone: equilibrium results must not depend on the start (Grossfield et al. 2018), and distances must be checked on every length scale, not only the largest (Auhl et al. 2003). Janke (2008) suggests waiting about 20 exponential autocorrelation times when τ is not well known. |
+| 3 | **Production length.** | At least 10 τ per replica (per arm after the fork, in paired designs). | Each replica must see its slowest motion turn over several times (Chodera 2016; Grossfield et al. 2018). |
+| 4 | **Independent replicas and honest error bars.** | At least 8 replicas, each with its own seed and its own starting state; at least 16 when another calibration is fitted to the number. Errors are standard errors over replicas (or over blocks at least 2 τ long), never over frames, with n stated and a 95% interval from Student's t. Well separated chains or segments of one large system count as replicas if there are at least 2 separate runs. | 5 to 10 replicas is the published minimum (Knapp et al. 2018); below 10 all points should be shown (Grossfield et al. 2018); repeats that share a start are not independent (Gapsys and de Groot 2020). The standard error from n replicas is itself known only to 1/√(2(n−1)): 71% for 2, 27% for 8, 18% for 16. Blocking: Flyvbjerg and Petersen (1989). |
+| 5 | **Time step.** | Halving Δt, and halving the reaction interval K (or K = 1), changes the headline observables by less than 2 combined standard errors. | The scheme is operator split and its averages carry a time-step error (Leimkuhler and Matthews 2013); it is a numerical parameter, not a model parameter. |
+| 6 | **System size.** | Doubling the chain or its environment changes the headline observables by less than 2 combined standard errors, or the claim uses only separations below the measured onset of the wall effect (`environment_size`). | A chain alone in its sphere is distorted beyond a separation set by the sphere (Section 10 of the paper). Apparent size effects must be told from noise with replicas (Gapsys and de Groot 2020). |
+| 7 | **The check could have failed.** | The standard error of the run is at most half the deviation the check allows. A pass obtained through the "3 × SEM" allowance is **inconclusive**, not a pass. Tolerances are fixed before the run and never changed to pass. | Otherwise noise decides the outcome. |
+| 8 | **Provenance.** | Run from a frozen copy of merged code; seeds, engine, backend, precision and Δt recorded; raw output kept; no "code changed since the run" flag on files that affect the simulation. | So that a number can be reproduced and attributed. |
+
+**Three kinds of result.**
+
+- *Steady state*: an average over a stationary run. All criteria apply.
+- *Relaxation*: a transient followed from a prepared start, such as territories mixing. Burn-in, drift and the two-start check do not apply. The run must cover at least 1 τ of the mode it follows, with 8 independent replicas, and nothing is claimed beyond the run length.
+- *Paired perturbation*: baseline, control and perturbed arms forked from one equilibrated state. Burn-in applies to the shared start and production to each arm; errors are over replicas of the paired difference; the control arm must pass no more entries than the false-discovery rate allows.
+
+**Where a criterion does not apply.** Each case needs its reason written into the report.
+
+- A check against an exact closed-form answer that passes with adequate precision (criterion 7) needs no separate time-step or size run: the exact answer is the limit they would approach.
+- Constant-rate kinetics with a known spectrum (two-state turnover, the telegraph promoter, extrusion on a lattice) need no second starting state and no drift test once the burn-in exceeds 5 τ.
+- A 1D lattice has no confining wall.
+- A fitted estimate reported with its own interval has no acceptance window (criterion 7).
+
+**What the standard does not cover.** It does not say that a parameter is right, that a clock is accepted or that a comparison with an experiment is fair. Those remain the evidence labels and the scientific distinctions in `AGENTS.md`.
+
+## How slowly the 1 kb chain relaxes (measured)
+
+@@MEASURED@@
+
+## How to apply it
+
+**In a study or script.** Store the production series of each headline observable per replica, and the separation vectors of about 16 to 32 locus pairs at the largest separation used. Then:
+
+```python
+from chromatin_studio import sampling
+
+relaxation = sampling.vector_relaxation(vectors, sample_interval)   # (replicas, samples, pairs, 3)
+series = sampling.series_diagnostics(values, sample_interval)       # (replicas, samples)
+half_dt = sampling.compare(mean, sem, mean_half_dt, sem_half_dt)    # also for doubled size, second start
+block = sampling.grade(kind="steady_state", scale=scale, tau=relaxation["tau"], tau_source="measured",
+                       tau_resolved=relaxation["resolved"], burn_in=..., production=..., replicas=...,
+                       independent_starts=True, drift_z=series["drift_z"], start_z=..., timestep_z=half_dt["z"],
+                       size_z=..., precision_ratio=..., provenance_clean=...)
+```
+
+Put `block` into the report as `summary["sampling"]`. Whatever is not passed counts as not assessed, and the label is then preliminary. `sampling.check_power(check)` says whether one check record could have failed. `sampling.equilibrated_separation(...)` gives the largest separation a run is equilibrated to; a polymer result states it.
+
+**Scales.** `smoke` stays a pipeline test. A scale that is meant to produce results is sized from the measured τ: burn-in 5 τ, production 10 τ, 8 replicas with two families of starts, plus one case at half the time step and one at double size. Shorter scales (`pilot`, and any `standard` that falls short) stay useful for finding errors and are labelled preliminary.
+
+**In the paper and the status pages.** A preliminary result carries **[Preliminary]** where it is stated, with what is missing. The table in Section 10 of the paper lists every result with its label. It is generated, not typed: the facts of each run are in [`paper/data/research-grade-audit.json`](paper/data/research-grade-audit.json), and `python docs/paper/analysis/research_grade.py` computes the labels with `sampling.grade` and writes the tables. After a rerun, change the facts there, never the label.
+
+## Where the existing results stand (2026-12-25)
+
+The full table is [`paper/data/research-grade-table.md`](paper/data/research-grade-table.md) (Section 10 of the paper). In short:
+
+**7 of the 30 results are research grade.** They are the closed-form checks of displacement over time (free particles and a Rouse chain), protein diffusion, two-state protein binding, nucleosome turnover, mark decay, cohesin extrusion on its lattice and the telegraph promoter. Each is either constant-rate kinetics with an exactly known relaxation time, run for many of those times with 8 or more replicas, or an ensemble drawn from the exact equilibrium.
+
+**23 are preliminary**, for four different reasons:
+
+- **Passed on noise (3).** The ideal chain, the worm-like chain and the envelope tethers pass their checks only because their own error bar is as large as the allowed deviation. The worm-like chain run gives a persistence length of 47.9 ± 3.6 nm and cannot tell 45.6 from 50 nm.
+- **Too few replicas and nothing else checked (6).** The three comparisons with experiments (Donovan 3 replicas, Kilic 3, Sox2 search 2), the 1 kb against 200 bp comparison (3), the protein pool (2 to 4) and the droplets (1). None measured a relaxation time or repeated a case at half the time step.
+- **The 1 kb studies of 2026-12-25 (7).** Six are shorter than the chain's own relaxation time, which is every 3D result of that day: the Sox2 locus pilot, the 3D influence test, both strand-crossing results, the environment-size test, and the engine comparison for slow observables. The seventh, the 1D CTCF scan, is long enough (171 cohesin lifetimes, clean control) and lacks only a halved reaction interval and a run from merged code.
+- **Long and careful, but never measured against its relaxation time (7).** The three polymer clocks, the bead-interior tables and spreading factor, the contact rule and the isolated-segment free energies. These took days and include their own stationarity or time-step checks; what is missing is the measured relaxation time that says whether days were enough.
+
+None of the 23 is known to be wrong. The label means the run cannot yet show that it is right.
+
+## Reruns needed and what they cost
+
+Generated table: [`paper/data/research-grade-reruns.md`](paper/data/research-grade-reruns.md).
+
+@@RERUN_SUMMARY@@
+
+## Sources
+
+- Auhl R, Everaers R, Grest GS, Kremer K, Plimpton SJ. Equilibration of long chain polymer melts in computer simulations. J Chem Phys 119:12718 (2003). arXiv:cond-mat/0306026.
+- Chodera JD. A simple method for automated equilibration detection in molecular simulations. J Chem Theory Comput 12:1799 (2016). doi:10.1021/acs.jctc.5b00784.
+- Flyvbjerg H, Petersen HG. Error estimates on averages of correlated data. J Chem Phys 91:461 (1989). doi:10.1063/1.457480.
+- Gapsys V, de Groot BL. On the importance of statistics in molecular simulations for thermodynamics, kinetics and simulation box size. eLife 9:e57589 (2020). doi:10.7554/eLife.57589.
+- Gelman A, Rubin DB. Inference from iterative simulation using multiple sequences. Stat Sci 7:457 (1992); split form and stricter thresholds for long chains in Vehtari A, Gelman A, Simpson D, Carpenter B, Bürkner PC, Bayesian Anal 16:667 (2021).
+- Grossfield A, Patrone PN, Roe DR, Schultz AJ, Siderius DW, Zuckerman DM. Best practices for quantification of uncertainty and sampling quality in molecular simulations. Living J Comput Mol Sci 1:5067 (2018). doi:10.33011/livecoms.1.1.5067.
+- Janke W. Monte Carlo methods in classical statistical physics. Lect Notes Phys 739:79 (2008). doi:10.1007/978-3-540-74686-7_4.
+- Knapp B, Ospina-Forero L, Deane CM. Avoiding false positive conclusions in molecular simulation: the importance of replicas. J Chem Theory Comput 14:6127 (2018). doi:10.1021/acs.jctc.8b00391.
+- Leimkuhler B, Matthews C. Rational construction of stochastic numerical methods for molecular sampling. Appl Math Res Express 2013:34 (2013). arXiv:1203.5428.
+
+The thresholds are this project's choices within what these sources recommend; none of the sources prescribes these exact numbers. Split R-hat is reported as a diagnostic with the classical limit of 1.1: replicas that hold about 10 relaxation times give values near 1.05 even when converged, so the 1.01 of Vehtari et al. would demand runs ten times longer than criterion 3.

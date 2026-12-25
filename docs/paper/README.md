@@ -11,6 +11,7 @@
 | `data/checks-table.md` | Generated summary table, included in Section 10 with `@include`. |
 | `analysis/extra_checks.py` | Short validation analyses no component study covers (ideal chain, binding, marks, tethers). |
 | `analysis/collect.py` | Copies the small, figure-relevant parts of run outputs into `data/` and regenerates the table. |
+| `analysis/research_grade.py`, `data/research-grade-audit.json` | The facts of the run behind every result, and the script that grades them with `chromatin_studio/sampling.py` and writes `data/research-grade-table.md` and `data/research-grade-reruns.md`. |
 | `figures/make_figures.py` | Draws every figure from `data/`. Redraws only figures whose data or drawing code changed (`figures/.figure-cache.json`). |
 | `figures/*.png` | Interface screenshots (real captures). |
 | `build.py`, `style.css` | Assemble the sections and print the PDF. |
@@ -57,5 +58,6 @@ Documentation-only or interface-only changes need no reruns. Never commit raw ru
 
 - Plain language, short sentences, a "Short version" box at the top of each section.
 - Mark modelling choices without a measurement as **[Assumption]** and statements not checked against code or a run as **[Unverified]**.
+- Mark a simulation result that does not meet the research-grade standard (`docs/RESEARCH_GRADE.md`) as **[Preliminary]** where it is stated, with what is missing. The table of labels in Section 10 is generated: edit the facts in `data/research-grade-audit.json` and run `python docs/paper/analysis/research_grade.py`, then rebuild.
 - Every figure caption says where its numbers come from.
 - Figures use at most three colours (blue, orange, aqua), dashed grey for closed-form references, hollow diamonds for measurements, and one y-axis per panel.

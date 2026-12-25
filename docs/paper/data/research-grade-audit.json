@@ -1,0 +1,735 @@
+{
+ "standard_version": 1,
+ "as_of": "2026-12-25",
+ "note": "Facts of the run behind every simulation result in the paper, taken from docs/PROJECT_STATUS.md and the collected reports. The label is computed from these facts by chromatin_studio.sampling.grade (python docs/paper/analysis/research_grade.py). After a rerun change the facts, never a label.",
+ "relaxation_law": {
+  "model": "bare 1 kb chain (Jusuf 2026 mechanics), 2,000 beads in its density-0.3 sphere",
+  "tau_time_units": "14.3 x (separation in kb)^2",
+  "measured_up_to_kb": 50.0
+ },
+ "results": [
+  {
+   "id": "benchmark_msd",
+   "result": "Free particles and Rouse chain: displacement over time",
+   "section": "2",
+   "run": "192 replicas drawn from the exact equilibrium, 3,200 steps",
+   "basis": "docs/paper/data/benchmark-reference.json (2026-11-25). The curve is compared with the exact solution at every lag up to 16 time units and nothing is claimed beyond; the benchmark includes its own time-step bias check (3% against 5% allowed).",
+   "facts": {
+    "kind": "relaxation",
+    "scale": "standard",
+    "tau": 16.0,
+    "tau_source": "analytical",
+    "production": 16.0,
+    "replicas": 192,
+    "independent_starts": true,
+    "provenance_clean": true,
+    "recorded": {
+     "time_step": "time-step bias check of the benchmark: 3.0% and 3.2% against 5% allowed"
+    },
+    "not_applicable": {
+     "system_size": "free chain, no confinement",
+     "precision": "checks are stated in standard errors of a 192-replica ensemble"
+    }
+   }
+  },
+  {
+   "id": "ideal_chain",
+   "result": "Ideal chain: distances and contact scaling",
+   "section": "2",
+   "run": "4 replicas, 64 beads, 2,000 time units",
+   "basis": "docs/paper/data/extra-checks.json (2026-11-25). Largest deviation 6.7% against 5% allowed, passed through the 3 x SEM allowance.",
+   "facts": {
+    "kind": "steady_state",
+    "scale": "standard",
+    "burn_in": 400.0,
+    "production": 1600.0,
+    "replicas": 4,
+    "independent_starts": true,
+    "precision_ratio": 1.11,
+    "provenance_clean": true,
+    "not_applicable": {
+     "time_step": "passes against an exact closed-form answer with adequate precision, which is the limit a smaller step or larger system would approach",
+     "system_size": "free chain, no confinement"
+    }
+   },
+   "rerun": "closed_form"
+  },
+  {
+   "id": "polymer_wlc",
+   "result": "Worm-like chain bending",
+   "section": "2",
+   "run": "8 replicas, 48 beads, 1.5 million steps each",
+   "basis": "docs/paper/data/component-polymer_wlc.json. 3 of its 4 checks are inconclusive: persistence length 47.9 +/- 3.6 nm cannot tell 45.6 from 50 nm (sampling.check_power).",
+   "facts": {
+    "kind": "steady_state",
+    "scale": "standard",
+    "replicas": 8,
+    "independent_starts": true,
+    "precision_ratio": 2.61,
+    "provenance_clean": true,
+    "not_applicable": {
+     "system_size": "free chain, no confinement"
+    }
+   },
+   "rerun": "closed_form"
+  },
+  {
+   "id": "protein_diffusion",
+   "result": "Free protein diffusion (bead and IDR)",
+   "section": "3",
+   "run": "4 runs of 40 dilute probes, 800 time units",
+   "basis": "docs/paper/data/component-protein_diffusion.json. Displacement compared with 6Dt at lags up to 1.6; 160 non-interacting probes are the independent samples.",
+   "facts": {
+    "kind": "relaxation",
+    "scale": "standard",
+    "tau": 1.6,
+    "tau_source": "analytical",
+    "production": 800.0,
+    "replicas": 160,
+    "independent_starts": true,
+    "precision_ratio": 0.05,
+    "provenance_clean": true,
+    "not_applicable": {
+     "time_step": "passes against an exact closed-form answer with adequate precision, which is the limit a smaller step or larger system would approach",
+     "system_size": "passes against an exact closed-form answer with adequate precision, which is the limit a smaller step or larger system would approach"
+    }
+   }
+  },
+  {
+   "id": "binding_two_state",
+   "result": "Protein binding and release, two-state",
+   "section": "3",
+   "run": "32 replicas of 500 molecules, to 14 relaxation times",
+   "basis": "docs/paper/data/extra-checks.json. Relaxation time 2.85 from the configured rates.",
+   "facts": {
+    "kind": "relaxation",
+    "scale": "standard",
+    "tau": 2.85,
+    "tau_source": "analytical",
+    "production": 40.0,
+    "replicas": 32,
+    "independent_starts": true,
+    "precision_ratio": 0.48,
+    "provenance_clean": true,
+    "not_applicable": {
+     "time_step": "passes against an exact closed-form answer with adequate precision, which is the limit a smaller step or larger system would approach",
+     "system_size": "passes against an exact closed-form answer with adequate precision, which is the limit a smaller step or larger system would approach"
+    }
+   }
+  },
+  {
+   "id": "nucleosome_turnover",
+   "result": "Nucleosome turnover, two-state",
+   "section": "4",
+   "run": "8 replicas of 4,000 sites, to 16 relaxation times",
+   "basis": "docs/paper/data/component-nucleosome_turnover.json. Relaxation time 12.5 from the configured rates.",
+   "facts": {
+    "kind": "relaxation",
+    "scale": "standard",
+    "tau": 12.5,
+    "tau_source": "analytical",
+    "production": 200.0,
+    "replicas": 8,
+    "independent_starts": true,
+    "precision_ratio": 0.3,
+    "provenance_clean": true,
+    "not_applicable": {
+     "time_step": "passes against an exact closed-form answer with adequate precision, which is the limit a smaller step or larger system would approach",
+     "system_size": "independent sites, no space"
+    }
+   }
+  },
+  {
+   "id": "mark_decay",
+   "result": "Mark decay",
+   "section": "4",
+   "run": "8 replicas of 2,000 beads, to 3 relaxation times",
+   "basis": "docs/paper/data/extra-checks.json. Relaxation time 20 from the configured rate.",
+   "facts": {
+    "kind": "relaxation",
+    "scale": "standard",
+    "tau": 20.0,
+    "tau_source": "analytical",
+    "production": 60.0,
+    "replicas": 8,
+    "independent_starts": true,
+    "precision_ratio": 0.31,
+    "provenance_clean": true,
+    "not_applicable": {
+     "time_step": "passes against an exact closed-form answer with adequate precision, which is the limit a smaller step or larger system would approach",
+     "system_size": "independent sites, no space"
+    }
+   }
+  },
+  {
+   "id": "cohesin_extrusion",
+   "result": "Cohesin extrusion speed, residence, barriers (1D)",
+   "section": "5",
+   "run": "8 replicas of 1,000 residences",
+   "basis": "docs/paper/data/component-cohesin_extrusion.json. Each residence is a fresh loading event with a configured lifetime.",
+   "facts": {
+    "kind": "steady_state",
+    "scale": "standard",
+    "tau": 1.0,
+    "tau_source": "analytical",
+    "production": 1000.0,
+    "replicas": 8,
+    "independent_starts": true,
+    "precision_ratio": 0.17,
+    "provenance_clean": true,
+    "not_applicable": {
+     "burn_in": "every residence starts from a fresh loading event",
+     "stationarity": "constant-rate kinetics with a known spectrum; memory of the start is below 1% after the burn-in",
+     "starts": "constant-rate kinetics with a known spectrum; memory of the start is below 1% after the burn-in",
+     "time_step": "passes against an exact closed-form answer with adequate precision, which is the limit a smaller step or larger system would approach",
+     "system_size": "1D lattice, no confining wall"
+    }
+   }
+  },
+  {
+   "id": "tethers",
+   "result": "Envelope tethers, two-state and mark gate",
+   "section": "6",
+   "run": "8 replicas of 1,600 beads",
+   "basis": "docs/paper/data/extra-checks.json. Largest deviation 0.012 against 0.010 allowed with a standard error of 0.011: passed only through the 3 x SEM allowance.",
+   "facts": {
+    "kind": "relaxation",
+    "scale": "standard",
+    "tau": 2.5,
+    "tau_source": "analytical",
+    "production": 40.0,
+    "replicas": 8,
+    "independent_starts": true,
+    "precision_ratio": 1.14,
+    "provenance_clean": true,
+    "not_applicable": {
+     "time_step": "passes against an exact closed-form answer with adequate precision, which is the limit a smaller step or larger system would approach",
+     "system_size": "passes against an exact closed-form answer with adequate precision, which is the limit a smaller step or larger system would approach"
+    }
+   },
+   "rerun": "closed_form"
+  },
+  {
+   "id": "telegraph",
+   "result": "Promoter bursting (telegraph model)",
+   "section": "7",
+   "run": "8 replicas, burn-in 20 and production 12,000 relaxation times",
+   "basis": "docs/paper/data/component-telegraph_transcription.json. Slowest rate is RNA decay (0.02), relaxation time 50.",
+   "facts": {
+    "kind": "steady_state",
+    "scale": "standard",
+    "tau": 50.0,
+    "tau_source": "analytical",
+    "burn_in": 1000.0,
+    "production": 600000.0,
+    "replicas": 8,
+    "independent_starts": true,
+    "precision_ratio": 0.12,
+    "provenance_clean": true,
+    "not_applicable": {
+     "stationarity": "constant-rate kinetics with a known spectrum; memory of the start is below 1% after the burn-in",
+     "starts": "constant-rate kinetics with a known spectrum; memory of the start is below 1% after the burn-in",
+     "time_step": "passes against an exact closed-form answer with adequate precision, which is the limit a smaller step or larger system would approach",
+     "system_size": "one gene, no space"
+    }
+   }
+  },
+  {
+   "id": "donovan",
+   "result": "Nucleosome and transcription-factor kinetics (Donovan et al.)",
+   "section": "10",
+   "run": "3 replicas per case (24 runs), 32-bead chain, 10,000 time units",
+   "basis": "PROJECT_STATUS 2026-11-21/22, scale standard of nucleosome_tf_kinetics. The slowest process was taken to be the configured release; chain and search relaxation were not measured. Occupancy depends on the confinement radius, which was not varied.",
+   "facts": {
+    "kind": "steady_state",
+    "scale": "standard",
+    "replicas": 3,
+    "independent_starts": true,
+    "provenance_clean": true
+   },
+   "rerun": "experiments"
+  },
+  {
+   "id": "kilic",
+   "result": "HP1 residence against H3K9me3 density (Kilic et al. 2015)",
+   "section": "10",
+   "run": "3 replicas per case (108 runs), 12-nucleosome arrays, 5,000 to 20,000 time units",
+   "basis": "PROJECT_STATUS 2026-11-22, hp1_mark_density. The tuned point fails by 0.01 with a standard error of 0.11, so that check cannot decide. Model error bars were not recorded for the figure.",
+   "facts": {
+    "kind": "steady_state",
+    "scale": "standard",
+    "replicas": 3,
+    "independent_starts": true,
+    "precision_ratio": 1.0,
+    "provenance_clean": true
+   },
+   "rerun": "experiments"
+  },
+  {
+   "id": "sox2_search",
+   "result": "Sox2 search on bare chromatin (free interval, bound fraction)",
+   "section": "10",
+   "run": "2 replicas per case (12 runs), 450 beads of 10 kb, 6,000 time units",
+   "basis": "PROJECT_STATUS 2026-11-15/22, tf_binding. Burn-in 400 and production 5,600 time units against a configured specific dwell of 65; the chain's own relaxation was not measured.",
+   "facts": {
+    "kind": "steady_state",
+    "scale": "standard",
+    "replicas": 2,
+    "independent_starts": true,
+    "provenance_clean": true
+   },
+   "rerun": "experiments"
+  },
+  {
+   "id": "resolution",
+   "result": "1 kb against 200 bp on one 200 kb window (Jusuf et al. 2026 forces)",
+   "section": "10",
+   "run": "3 replicas per case (18 runs), 4 cohesin lifetimes each",
+   "basis": "PROJECT_STATUS 2026-12-01, resolution_jusuf2026 standard. About 9 independent samples per case; the contact-slope check failed through unequal volumes (a design artifact); the equal-volume scale is defined and not run.",
+   "facts": {
+    "kind": "steady_state",
+    "scale": "standard",
+    "tau": 7500.0,
+    "tau_source": "assumed",
+    "burn_in": 7500.0,
+    "production": 22500.0,
+    "replicas": 3,
+    "independent_starts": true,
+    "provenance_clean": true
+   },
+   "rerun": "resolution"
+  },
+  {
+   "id": "clock_10kb",
+   "result": "10 kb polymer clock (47 nm, 0.2 s per unit)",
+   "section": "11",
+   "run": "8 replicas, 2,000 beads of 10 kb, 96,000 time units, first half discarded",
+   "basis": "PROJECT_STATUS 2026-11-08. Result unchanged for burn-ins of 24,000 to 64,000 units; halving and quartering the time step changed displacements by under 0.5%. Superseded by the 1 kb clock.",
+   "facts": {
+    "kind": "steady_state",
+    "scale": "production",
+    "burn_in": 48000.0,
+    "production": 48000.0,
+    "replicas": 8,
+    "independent_starts": true,
+    "reference": true,
+    "provenance_clean": true,
+    "recorded": {
+     "stationarity": "fit unchanged for burn-ins of 24,000 to 64,000 time units",
+     "time_step": "bead and pair displacement within 0.5% at half and quarter time step"
+    },
+    "not_applicable": {
+     "precision": "a fitted estimate reported with its own interval"
+    }
+   }
+  },
+  {
+   "id": "clock_1kb",
+   "result": "1 kb polymer clock, 70,000 beads (21.3 nm, 3.40 ms per unit)",
+   "section": "11",
+   "run": "2 runs of 70,000 beads (68 separate 2 Mb segments), burn-in 101,000 and production 250,000 time units",
+   "basis": "PROJECT_STATUS 2026-12-06. The probe pair is 515 kb apart. Its relaxation time was not measured; the textbook (Rouse) lower bound is 112,000 time units, and the 2 Mb chain measured here relaxes several times more slowly than that estimate. Burn-in ended when the pair's mean-square distance levelled. The 515 kb pair lies beyond the 448 kb at which this chain's own sphere shortens distances. Time step: 0.008 against 0.004 failed by 0.05% in bond length, so 0.004 was used; 0.004 against 0.002 agreed within 0.8% on the 2,000-bead chain. The clock's factor-of-two range comes from the data (two acquisition sets differ 1.5-fold), not from sampling.",
+   "facts": {
+    "kind": "steady_state",
+    "scale": "production",
+    "tau": 112000.0,
+    "tau_source": "assumed",
+    "burn_in": 101000.0,
+    "production": 250000.0,
+    "replicas": 68,
+    "independent_starts": true,
+    "reference": true,
+    "provenance_clean": true,
+    "largest_separation_kb": 515.0,
+    "wall_onset_kb": 448.0,
+    "recorded": {
+     "stationarity": "burn-in ended on a levelled mean-square distance of the 515 kb pair; two trajectories agree within 4%",
+     "time_step": "0.004 against 0.002 within 0.8% on the 2,000-bead chain with the same forces"
+    },
+    "not_applicable": {
+     "precision": "a fitted estimate reported with its own interval"
+    }
+   },
+   "rerun": "clock"
+  },
+  {
+   "id": "clock_200bp",
+   "result": "200 bp clock (13 nm, 13 microseconds per unit)",
+   "section": "11",
+   "run": "4 replicas (stiff chain), 2,000 beads, burn-in 20,000 and production 80,000 time units",
+   "basis": "PROJECT_STATUS 2026-11-25/26. Distances fall 10% in the first quarter and are flat afterwards. Only one replica finished at half the time step.",
+   "facts": {
+    "kind": "steady_state",
+    "scale": "production",
+    "burn_in": 20000.0,
+    "production": 80000.0,
+    "replicas": 4,
+    "independent_starts": true,
+    "reference": true,
+    "provenance_clean": true,
+    "recorded": {
+     "stationarity": "50 ms displacement differs by 0.05 to 3% between halves of the record"
+    },
+    "not_applicable": {
+     "precision": "a fitted estimate reported with its own interval"
+    }
+   },
+   "rerun": "clock"
+  },
+  {
+   "id": "bead_tables",
+   "result": "Bead-interior capture and release tables (three factors)",
+   "section": "11",
+   "run": "16 replicas per pattern (HP1, 243 patterns) or 8 arrangements x 8 replicas per class, 4,000 to 5,000 time units",
+   "basis": "PROJECT_STATUS 2026-12-06. Held-out arrangements are predicted at the level of the statistical noise and two independent HP1 runs agree to 0.050 (log RMSE). The time step (0.01) and the confinement radius, on which arrival from bulk depends, were not varied; the 15-nucleosome chain's own relaxation was not measured.",
+   "facts": {
+    "kind": "steady_state",
+    "scale": "production",
+    "replicas": 16,
+    "independent_starts": true,
+    "reference": true,
+    "provenance_clean": true,
+    "recorded": {
+     "starts": "a second run with other seeds, flanks and design agrees to 0.050 over 20 classes"
+    }
+   },
+   "rerun": "bead_tables"
+  },
+  {
+   "id": "spreading_factor",
+   "result": "Mark spreading factor inside a bead (1.72)",
+   "section": "11",
+   "run": "domain growth from one nucleation bead; replicas and length not recorded",
+   "basis": "PROJECT_STATUS 2026-12-06 gives the result without the size of the run behind it.",
+   "facts": {
+    "kind": "relaxation",
+    "scale": "production",
+    "provenance_clean": true
+   },
+   "rerun": "bead_tables"
+  },
+  {
+   "id": "protein_pool",
+   "result": "Protein pool against explicit diffusion (depletion factor 0.39, release distance)",
+   "section": "11",
+   "run": "2 to 4 seeds per combination, 200 to 400 time units, 300 kb chain",
+   "basis": "PROJECT_STATUS 2026-12-07 to 12-12. The lowest capture rate was still drifting after 200 time units and was repeated at 400.",
+   "facts": {
+    "kind": "steady_state",
+    "scale": "production",
+    "replicas": 3,
+    "independent_starts": true,
+    "provenance_clean": true
+   },
+   "rerun": "pool"
+  },
+  {
+   "id": "contact_rule",
+   "result": "Mark-dependent contact rule (1 kb against the 200 bp reference)",
+   "section": "11",
+   "run": "48 reference chains of 2,000 nucleosomes, one per layout and depth; 1 kb chains on the same layouts",
+   "basis": "PROJECT_STATUS 2026-12-07 to 12-13. The 1.2 kT reference was still rising 8% between halves and 3% after continuation. The reference chain has since been found too stiff (2026-12-25, thread on the contact mismatch) and is being replaced, so these fits will be redone.",
+   "facts": {
+    "kind": "steady_state",
+    "scale": "production",
+    "replicas": 2,
+    "independent_starts": true,
+    "reference": true,
+    "provenance_clean": true
+   },
+   "missing": "Relaxation time not measured; the strongest attraction was not stationary; few replicas per layout; no half-time-step or size run; the reference chain is being replaced",
+   "rerun": "contacts"
+  },
+  {
+   "id": "pairwise_segments",
+   "result": "Isolated 1 kb segments: pair and three-body free energies",
+   "section": "11",
+   "run": "about 97,000 pair systems and 120,000 triplet systems",
+   "basis": "PROJECT_STATUS 2026-12-12. Very many small independent systems; their relaxation time and time step were not checked.",
+   "facts": {
+    "kind": "steady_state",
+    "scale": "production",
+    "replicas": 97000,
+    "independent_starts": true,
+    "provenance_clean": true,
+    "not_applicable": {
+     "system_size": "isolated segments by design"
+    }
+   },
+   "rerun": "contacts"
+  },
+  {
+   "id": "droplets",
+   "result": "Attraction-mode droplets (threshold and dilute phase)",
+   "section": "3",
+   "run": "one seed per condition, 300,000 to 500,000 steps",
+   "basis": "PROJECT_STATUS 2026-11-25. Single seeds; droplets had not merged at the highest concentration.",
+   "facts": {
+    "kind": "steady_state",
+    "scale": "exploratory",
+    "replicas": 1,
+    "independent_starts": true,
+    "provenance_clean": true
+   }
+  },
+  {
+   "id": "sox2_pilot",
+   "result": "Sox2 locus against Micro-C and imaging (pilot)",
+   "section": "11",
+   "run": "4 replicas per case, 2,000 beads, burn-in 2,500 and production 7,500 time units",
+   "basis": "docs/paper/data/component-sox2_locus.json and the raw pilot runs. The tracked pairs are 125 kb apart. Measured on the pilot itself, their separation vector keeps 0.66 to 0.86 of its correlation after 3,200 time units and never falls to 1/e; even the 14 kb pair still holds 0.25 to 0.38. The value used here is the fitted law of the bare chain.",
+   "facts": {
+    "kind": "steady_state",
+    "scale": "pilot",
+    "tau": 223438.0,
+    "tau_source": "measured",
+    "tau_resolved": false,
+    "burn_in": 2500.0,
+    "production": 7500.0,
+    "replicas": 4,
+    "independent_starts": true,
+    "precision_ratio": 1.41,
+    "provenance_clean": false,
+    "largest_separation_kb": 125.0,
+    "wall_onset_kb": 34.0
+   },
+   "rerun": "sox2"
+  },
+  {
+   "id": "influence_ctcf",
+   "result": "Influence readout: deleting each CTCF site (1D extrusion)",
+   "section": "10",
+   "run": "8 replicates, burn-in 4.3 and production 171 cohesin lifetimes",
+   "basis": "docs/paper/data/component-region_influence.json. Cohesin lifetime 7,500 time units from the configured unloading rate. The reaction interval (4.0) was not halved. The run started before its branch was merged.",
+   "facts": {
+    "kind": "paired",
+    "scale": "standard",
+    "tau": 7500.0,
+    "tau_source": "analytical",
+    "burn_in": 32000.0,
+    "production": 1280000.0,
+    "replicas": 8,
+    "independent_starts": true,
+    "control_clean": true,
+    "provenance_clean": false,
+    "not_applicable": {
+     "system_size": "1D lattice, no confining wall",
+     "stationarity": "constant-rate kinetics with a known spectrum; memory of the start is below 1% after the burn-in",
+     "starts": "constant-rate kinetics with a known spectrum; memory of the start is below 1% after the burn-in"
+    }
+   },
+   "rerun": "influence"
+  },
+  {
+   "id": "influence_domains",
+   "result": "Influence readout: erasing one of three sticky domains (3D)",
+   "section": "10",
+   "run": "8 replicates, 240 beads, burn-in 240 and production 240 time units",
+   "basis": "docs/paper/data/component-region_influence.json. The domains span 130 kb; the bare chain alone needs about 241,670 time units at that separation by the fitted law, and sticky domains rearrange more slowly. A and B shared a cluster in 7 of 8 starts.",
+   "facts": {
+    "kind": "paired",
+    "scale": "standard",
+    "tau": 241670.0,
+    "tau_source": "assumed",
+    "burn_in": 240.0,
+    "production": 240.0,
+    "replicas": 8,
+    "independent_starts": true,
+    "control_clean": true,
+    "provenance_clean": false
+   },
+   "rerun": "influence"
+  },
+  {
+   "id": "crossing_rate",
+   "result": "Strand-crossing rate against soft-core height",
+   "section": "10",
+   "run": "2 replicas per height, 600 beads, 1,280 time units",
+   "basis": "docs/paper/data/component-strand_crossing.json. A local rate counted from 3,756 events at the default core; taken here against the measured relaxation of a 10 kb separation.",
+   "facts": {
+    "kind": "steady_state",
+    "scale": "standard",
+    "tau": 1430.0,
+    "tau_source": "measured",
+    "tau_resolved": true,
+    "burn_in": 8.0,
+    "production": 1280.0,
+    "replicas": 2,
+    "independent_starts": true,
+    "precision_ratio": 0.12,
+    "provenance_clean": false
+   },
+   "rerun": "crossing"
+  },
+  {
+   "id": "crossing_mixing",
+   "result": "Do territories mix faster when strands cross?",
+   "section": "10",
+   "run": "2 replicas per height, four 150-bead blocks, 1,280 time units",
+   "basis": "docs/paper/data/component-strand_crossing.json. A relaxation followed from separate territories. A 150-bead block needs about 321,750 time units by the fitted law (10,000 by the textbook estimate used in the study).",
+   "facts": {
+    "kind": "relaxation",
+    "scale": "standard",
+    "tau": 321750.0,
+    "tau_source": "assumed",
+    "production": 1280.0,
+    "replicas": 2,
+    "independent_starts": true,
+    "provenance_clean": false
+   },
+   "rerun": "crossing"
+  },
+  {
+   "id": "environment_size",
+   "result": "Environment size: where the sphere distorts a chain alone",
+   "section": "10",
+   "run": "2 replicas per size, 250 to 2,000 beads, burn-in 600 and production 600 time units",
+   "basis": "docs/paper/data/component-environment_size.json. The onset for 2,000 beads is put at 34 kb, where the measured relaxation time is 16,531 time units. None of its 10 checks carries a standard error.",
+   "facts": {
+    "kind": "steady_state",
+    "scale": "standard",
+    "tau": 16531.0,
+    "tau_source": "measured",
+    "tau_resolved": true,
+    "burn_in": 600.0,
+    "production": 600.0,
+    "replicas": 2,
+    "independent_starts": true,
+    "provenance_clean": false
+   },
+   "rerun": "environment"
+  },
+  {
+   "id": "engine_equivalence",
+   "result": "Fast engines give the same statistics as the reference engine",
+   "section": "8",
+   "run": "8 to 48 replicas per model, 2,000 to 8,000 steps",
+   "basis": "docs/FAST_ENGINES.md (2026-12-25). Every engine starts replica r from the same state. Runs of tens of time units test fast observables (bound proteins, mobility); chain size and loop size cannot change in that time, so their agreement is not a test.",
+   "facts": {
+    "kind": "steady_state",
+    "scale": "standard",
+    "tau": 7500.0,
+    "tau_source": "analytical",
+    "burn_in": 4.0,
+    "production": 40.0,
+    "replicas": 8,
+    "independent_starts": true,
+    "provenance_clean": true,
+    "not_applicable": {
+     "system_size": "one implementation against another on the same model"
+    }
+   },
+   "rerun": "engines"
+  }
+ ],
+ "reruns": [
+  {
+   "id": "closed_form",
+   "name": "Closed-form checks that passed on noise",
+   "settles": "Ideal chain, worm-like chain, envelope tethers",
+   "size": "Ideal chain 16 replicas at 5 times the length; worm-like chain 32 replicas of 10 million steps (27 times the data); tethers 40 replicas",
+   "machine": "Cloud",
+   "cost": "About 10 core-hours (3 h on 4 cores)",
+   "core_hours": 10
+  },
+  {
+   "id": "crossing",
+   "name": "Strand crossing",
+   "settles": "Crossing rate against core height; whether territories mix faster",
+   "size": "Rate: 8 replicas per height, 21,000 time units each (15 relaxation times at 10 kb), one height also at half the time step. Mixing: 8 replicas per height followed for 644,000 time units (2 relaxation times of a 150 kb block)",
+   "machine": "Cloud, compiled engine",
+   "cost": "About 73 core-hours (18 h on 4 cores)",
+   "core_hours": 73.3
+  },
+  {
+   "id": "environment",
+   "name": "Environment size",
+   "settles": "Where a chain alone in its sphere stops matching the large chain, with error bars",
+   "size": "8 replicas per size (250 to 4,000 beads), each 15 relaxation times of 1.5 times its onset separation (for 2,000 beads: 558,000 time units); the 2,000-bead case also at half the time step",
+   "machine": "Cloud, compiled engine",
+   "cost": "About 400 core-hours (4.1 days on 4 cores)",
+   "core_hours": 396.0
+  },
+  {
+   "id": "sox2",
+   "name": "Sox2 locus against Micro-C and imaging",
+   "settles": "Contact map, insulation, Sox2 to SCR contact and distance, with and without cohesin",
+   "size": "8 replicas per case, 3,352,000 time units each (15 relaxation times at 125 kb; the law is measured to 50 kb and extrapolated beyond, so the first replica must confirm it), for the 2 Mb locus and for the locus inside 4 Mb, plus the cohesin case at half the time step. The current `standard` scale is 60,000 time units",
+   "machine": "Home PC processor (compiled engine), or cloud in several sittings",
+   "cost": "About 4,500 core-hours (23 days with 8 runs side by side)",
+   "core_hours": 4468.8
+  },
+  {
+   "id": "influence",
+   "name": "Influence readout",
+   "settles": "CTCF deletion scan (1D) from merged code with the reaction interval halved; three sticky domains (3D)",
+   "size": "CTCF scan: as before plus one run at half the interval (minutes). Domains: 8 replicates, 1,208,000 time units before the fork and 2,417,000 per arm (relaxation at 130 kb; sticky domains may need more, to be measured), plus a doubled chain",
+   "machine": "Cloud, compiled engine",
+   "cost": "About 300 core-hours (76 h on 4 cores)",
+   "core_hours": 303.9
+  },
+  {
+   "id": "resolution",
+   "name": "1 kb against 200 bp on one window",
+   "settles": "Whether the two resolutions agree on loops and contacts at equal volume",
+   "size": "The `matched_volume` scale with 8 replicas of 15 cohesin lifetimes per case (defined at 3 replicas of 16), one case at half the time step. Waits for the corrected 200 bp reference chain",
+   "machine": "Home PC processor",
+   "cost": "About 70 h of the PC's processor (the 3-replica scale was estimated at 20 h)",
+   "core_hours": null
+  },
+  {
+   "id": "experiments",
+   "name": "Comparisons with experiments at 200 bp and 10 kb",
+   "settles": "Donovan (nucleosome and factor kinetics), Kilic (HP1 residence), Sox2 search",
+   "size": "8 replicas per case instead of 2 or 3, relaxation time measured in the first replica, one case each at half the time step and in a doubled confinement",
+   "machine": "Cloud or home PC processor",
+   "cost": "About 3 to 4 times the original runs: an estimated 50 to 100 core-hours, firm once the relaxation times are measured",
+   "core_hours": 75
+  },
+  {
+   "id": "bead_tables",
+   "name": "Bead-interior tables and spreading factor",
+   "settles": "Capture and release tables of the three factors; the 1.72 spreading factor",
+   "size": "Existing replicas are enough. Add: measured relaxation time of the 15-nucleosome chain, 20 patterns at half the time step, 20 in a doubled confinement; record replicas and length of the spreading run",
+   "machine": "Home PC (as the original)",
+   "cost": "About a quarter of the original table runs",
+   "core_hours": null
+  },
+  {
+   "id": "pool",
+   "name": "Protein pool against explicit diffusion",
+   "settles": "Depletion factor 0.39 and release distance",
+   "size": "8 seeds per combination instead of 2 to 4, run to 10 times the slowest capture time",
+   "machine": "Home PC GPU (as the original)",
+   "cost": "About 4 times the original runs",
+   "core_hours": null
+  },
+  {
+   "id": "contacts",
+   "name": "Mark-dependent contact rule and its 200 bp reference",
+   "settles": "The new reference chain, the 1 kb fit to it, pair and three-body free energies",
+   "size": "Sized by the thread on the 1 kb contact mismatch from its own measured relaxation times: at least 16 seeds, two starting states, doubled chain",
+   "machine": "Home PC, RTX 3090",
+   "cost": "Set by that thread's production spec",
+   "core_hours": null
+  },
+  {
+   "id": "clock",
+   "name": "Polymer clocks",
+   "settles": "1 kb clock (70,000 beads); 200 bp clock",
+   "size": "1 kb: no new simulation first. Measure the relaxation of the 515 kb pair and the drift between halves on the saved frames of the two finished runs. A rerun to 15 relaxation times would need about 56,891,000 time units per trajectory if the law holds to 515 kb. 200 bp: 4 more replicas and all 8 at half the time step",
+   "machine": "Home PC (frames are there)",
+   "cost": "Analysis: under an hour. Full 1 kb rerun: about 160 days of the RTX 3090, not recommended while the data limit the clock to a factor of two",
+   "core_hours": null
+  },
+  {
+   "id": "engines",
+   "name": "Fast engines against the reference engine, slow observables",
+   "settles": "Whether chain size and loop size agree between engines, not only fast observables",
+   "size": "8 replicas per engine of 15 cohesin lifetimes (112,500 time units) on a 300-bead model with cohesin, where the reference engine is affordable",
+   "machine": "Cloud",
+   "cost": "About 40 core-hours (10 h on 4 cores)",
+   "core_hours": 40
+  }
+ ]
+}
