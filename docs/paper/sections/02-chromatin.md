@@ -2,7 +2,7 @@
 Section: Chromatin as a polymer, and how particles move
 Update when: any force term, the integrator, or the confinement changes.
 Code: chromatin_studio/engine.py (_mechanics, _brownian_move, integration_substeps, local_persistence, _self_attraction_force),
-      chromatin_studio/chromatin_contacts.py, chromatin_studio/neighbors.py.
+      chromatin_studio/chromatin_contacts.py, chromatin_studio/neighbors.py, chromatin_studio/stability.py.
 Sources: README.md "Dynamics and reaction semantics", "Protein preferences and chromatin attraction".
 -->
 
@@ -46,11 +46,20 @@ Pairs closer than a minimum distance along the chain (default 3 beads) are skipp
 
 Because marks change during a run, the energy landscape changes too. This is a deliberate, non-equilibrium coupling and not a claim that a mark is itself a force.
 
+**How deep a well may be.** The soft core is bounded and the well is wider than the core. If the well is too deep, a group of mutually attracting beads has no limiting density: every extra bead in the group lowers the energy more than the cores can push back, so a large group packs ever more densely as it grows, with its beads overlapping, and its contacts then reflect the soft core, not chromatin. For one well the limit is where the volume integral of core plus well changes sign,
+$$\epsilon^{*} = \frac{\varepsilon}{2}\left(\frac{\sigma}{R}\right)^{3},$$
+which is 0.89 $k_BT$ for the 1 kb model at $R = 1.5$ and 0.38 $k_BT$ at $R = 2$ (0.73 $k_BT$ at $R = 1.5$ for the 200 bp presets). Wells that act on the same pair add their integrals. The limit was seen directly in the calibration chains of Section 11: stable just below it, collapsed above it. A few beads above the limit form a tight cluster, not a collapsing phase, so the number of beads that carry the state matters. The engine and the model check now report every state whose wells are above the limit, with that number (`chromatin_studio/stability.py`; `python -m chromatin_studio.stability` lists every preset). The check is static: it changes no force and no default, and it does not include attraction mediated by bound proteins.
+
+What it finds in the supplied models (2026-12-25):
+
+- Every mark attraction in a preset is below the limit: H3K9me3 0.5 $k_BT$ in `coarse_1kb` is 56% of it, in the 200 bp presets 69%; H3K27me3 0.3 $k_BT$ is 41%.
+- The enhancer–promoter stickiness of the Jusuf et al. (2026) model, as it is written here (4.8 $k_BT$ at $R = 2$, about 3 $k_BT$ at contact), is 12.8 times the limit. It sits on 11 beads in `jusuf2026_1kb` and `coarse_1kb`. For two beads this is a bond of 3 $k_BT$ at 0.8 bead diameters, as intended. For many it is not bounded by the cores: the lowest-energy arrangement of all 11 is one cluster inside the volume of a single bead (154 $k_BT$ below separated beads). Whether such a hub forms in a run has not been tested. The value is kept, because it is the published model's. **[Unverified]** whether the source model has the same property.
+
 ## Uniform nucleosome attraction (optional)
 
 Real chromatin compacts partly because nucleosomes stick to each other. The optional setting `self_attraction` adds the same weak well between every pair of non-neighbouring chromatin beads, regardless of marks:
 $$U_\text{self}(r) = -\epsilon \,\big(1-u^2\big)^2, \qquad u = \min\!\Big(\max\!\Big(\tfrac{r-b}{r_c-b},0\Big),1\Big),$$
-with depth $\epsilon$ (`strength`) and cutoff $r_c$ (`range` times the bond length $b$). The well is flat at $-\epsilon$ when beads touch and fades smoothly to zero at $r_c$. It is off by default, runs on the GPU backend too (forces agree with the CPU engine to $10^{-12}$), and has **not yet been fitted**. Fitting it needs measured distances versus genomic separation (Section 11).
+with depth $\epsilon$ (`strength`) and cutoff $r_c$ (`range` times the bond length $b$). The well is flat at $-\epsilon$ when beads touch and fades smoothly to zero at $r_c$. It is off by default, runs on the GPU backend too (forces agree with the CPU engine to $10^{-12}$), and has **not yet been fitted**. Fitting it needs measured distances versus genomic separation (Section 11). Because this well is flat inside contact, its limit is low: 0.33 $k_BT$ for the 1 kb model and 0.44 $k_BT$ for the 200 bp presets at the default range of 1.5 (same criterion as above). No result in this paper uses it.
 
 ## Confinement
 
