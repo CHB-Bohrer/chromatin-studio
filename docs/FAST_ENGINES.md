@@ -15,7 +15,7 @@ Both engines keep the reaction rules of the reference engine: the same `advance_
 
 **Block stepping.** The reference engine moves every particle one step and then runs all reactions for one step. The fast engines move the particles `reaction_interval` steps (K) without returning to Python, then run all reactions once for the interval K·dt with the hazards frozen over that interval. The move-then-react order is the reference engine's.
 
-- **K = 1** is the reference scheme with the motion computed by a different kernel. It is statistically equivalent to the NumPy engine and not trajectory-identical: the two draw their Gaussian noise from different streams.
+- **K = 1** is the reference scheme with the motion computed by a different kernel. In normal use the fast engines draw their Gaussian noise from their own stream, so a run is statistically equivalent to the NumPy engine and not the same trajectory. For verification the compiled engine can use the model's generator instead (`reference_stream=True`); it then reproduces the NumPy engine step for step (see Evidence).
 - **K > 1** is a longer operator-splitting interval for the reactions only. It is a numerical parameter like dt, with the same caveat as dt in the reference engine: the result must be checked against a smaller value. A reaction can then fire at most once per site per K·dt in the families that draw one event per interval, and a free protein moves K steps between binding attempts.
 - `coupled.suggest_reaction_interval(config)` returns the largest K for which the fastest configured rate fires with probability at most 0.02 per interval (4 for the `coarse_1kb` placeholder rates). It reads the configured constants only; it is a starting point, not a guarantee.
 - The mechanics step dt, the substep rule and every force law are unchanged. The compiled engine works in double precision. The OpenMM engine uses the precision of its platform (mixed precision on CUDA: single-precision forces, double-precision positions).
@@ -67,7 +67,28 @@ Save-run exports and cluster bundles remain what they were: fresh starts with re
 
 ## Evidence (numerical checks of one implementation against another)
 
-All of this was run on 2026-12-25 on a 4-core cloud CPU (one core per run); none of it is a comparison with experiments.
+All of this was run on 2026-12-25 on a 4-core cloud CPU (one core per run) unless a row names the GPU; none of it is a comparison with experiments.
+
+**How much simulated time these checks cover.** They are short. One step of `coarse_1kb` is 0.004 time units, about 14 µs on the provisional clock, so a 4,000-step check covers about 50 ms and a 40,000-step check about half a second of a 2 Mb region. That is why they finish in minutes while a production run of one simulated hour needs days. A short statistical check cannot say anything about a process that rarely happens within it. The checks below are therefore of two kinds: a step-for-step comparison, whose strength does not depend on how often something happens, and statistical comparisons that state which processes they exercised and how small a difference they could have seen.
+
+### Step for step on the same random numbers (compiled engine, K = 1)
+
+`tools/fast_engine/shadow.py` runs the NumPy engine and the compiled engine side by side. The compiled engine is given the model's own random generator (`reference_stream=True`), so both consume the same random numbers in the same order. After every step the complete state is compared: every bond, mark, nucleosome, cohesin, tether, gene state, polymerase, RNA count, pool, event record, counter and the generator itself must be equal, and every real number must agree within 10⁻⁹. Any difference in the forces, the pair lists, the substep rule, the order of operations or the number of random draws would show as a difference here within a few steps.
+
+| Models | Steps | Result | What happened in the runs |
+| --- | --- | --- | --- |
+| 14 of the 15 presets | 4,000 each | identical; positions within 9×10⁻¹⁴ to 5×10⁻¹¹ | up to 2,666 recorded binding, nucleosome and tether events per run; gene switches in 10 presets (up to 21) and transcripts started in 9 (up to 67) |
+| `nucleosome_transcription`, `nucleosome_locus`, `nucleosome_access` | 20,000 each | identical; positions within 2×10⁻¹⁰ | 29, 22 and 8 gene switches; 82, 45 and 43 transcripts started; 1,060 to 2,010 recorded events |
+| `manuscript_locus` | 16,039 of 20,000 | identical while compared; then rounding passed 10⁻⁹ | 30 gene switches, 68 transcripts started, 877 recorded events |
+| `condensate_pool` (hybrid protein pool: clusters nucleate from the pool and dissolve into it) | 20,000 | identical; positions within 6×10⁻¹³ | 513 recorded events, molecules entering and leaving the pool throughout |
+| `tethered_envelope` (`nuclear` with an ellipsoidal envelope and lamina tethers) | 20,000 | identical; positions within 4×10⁻¹¹ | 2,405 recorded events, 13 gene switches, 30 transcripts started |
+| `phase_separation` (dense droplet of IDR chains, 50 substeps per step) | 662 of 1,200 | identical while compared; then rounding passed 10⁻⁹ | no reactions in this model |
+
+Two runs of a chaotic system that differ in the last digit drift apart exponentially, and the two engines differ in the last digit of every force. The comparison therefore ends when a position differs by more than the tolerance. The control (`--control`) shows that this is the model and not the engine: the NumPy engine compared with itself, started with every coordinate moved by one unit in the last place, stays within 10⁻⁹ for 988 steps of `phase_separation`, and the difference grows at the same rate in both cases (tenfold in 100 to 130 steps; the compiled engine's difference is 6 to 8 times the control's from step 10 on).
+
+This is the strongest statement available for the compiled engine at a reaction interval of 1: on these runs it is the same simulation as the NumPy engine, including transcription switching, pool exchange and every binding event that occurred. It is in the test suite on six models (12 to 60 steps). It does not cover a reaction interval above 1, which has no reference to follow, and it does not cover the OpenMM engine, which has its own integrator and noise. Those two rest on the statistical comparisons below.
+
+### Replica statistics (reaction intervals above 1, and the OpenMM engine)
 
 - **Forces.** Compiled kernel against the reference engine's own force routine at the same state: largest relative difference 2e-15 over all 15 presets, and with reservoir pools, hybrid pools and lamina tethers. OpenMM coupled engine on the Reference platform: at most 3e-15 over all 15 presets. Both are in the test suite.
 - **Pair lists never miss a pair.** The same noise with list margins and with a rebuild at every substep gives the same trajectory to 2e-15 after 60 steps (three presets in the tests, six measured).
@@ -101,6 +122,22 @@ Reaction interval against K = 1 on the compiled engine, which is cheap enough fo
 | hybrid pool | 48 × 8,000 | 1.4 | 1.0 | 2.8: protein mobility +9%, pooled molecules −4% |
 
 With the placeholder rates of these models, K = 4 and K = 16 cannot be told apart from K = 1 at a precision of a few percent. At K = 64 the shifts in protein binding and mobility point the same way in two models; use at most 16 until this is repeated with calibrated rates. `suggest_reaction_interval` gives 4 for `coarse_1kb`, which is the conservative choice.
+
+### Long comparisons aimed at slow and rare processes
+
+The tables above compare time averages over a few thousand steps. They could not have seen a difference in how often a condensate forms, a gene switches or a rare bond appears. These runs are longer, use more replicas, and also compare event rates, residence times and the size and persistence of fluctuations (`rate.*`, `residence.*`, `*.sd`, `*.lag1`). "Resolved" is the number of observables in which a difference of 10% of the reference mean would have been detected (95% interval); the range in brackets is the smallest detectable difference of the named observables.
+
+**Condensate through a protein pool** (`--model condensate_pool`: 40 molecules, clusters nucleate from a well-mixed pool, bind chromatin, and dissolve back into the pool). 64 replicas × 40,000 steps (first 4,000 discarded), against the NumPy engine. About 30,000 chromatin binding events and 3,100 protein-link formations per engine.
+
+| Engine | Largest \|z\| | Resolved to 10% | Binding and unbinding rates | Residence time | Link formation rate | Cluster size: fluctuation, persistence | Pool size: mean, fluctuation |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| compiled K = 1 | 2.0 | 23 of 23 | −1.2% (z −2.0), −1.1% (±1%) | +0.9% (±2%) | +1.5% (±5%) | +1.8% (±5%), +0.9% (±2%) | +0.1% (±1%), −1.3% (±3%) |
+| compiled K = 4 | 1.6 | 23 of 23 | 0.0%, −0.3% (±1%) | +0.2% (±2%) | +0.1% (±5%) | +1.8% (±5%), +1.5% (±2%) | −0.1% (±1%), +0.5% (±3%) |
+| compiled K = 16 | 2.4 | 23 of 23 | +0.3%, +0.2% (±1%) | +0.9% (±2%) | +1.0% (±5%) | +0.8% (±5%), +0.1% (±2%) | −1.5% (z −2.4, ±1%), +1.8% (±3%) |
+
+No observable is flagged. The one value worth watching is the pool size at K = 16 (1.5% fewer pooled molecules, z = −2.4): the earlier run at K = 64 showed the same sign at −4%. `suggest_reaction_interval` gives 5 for this model; 16 is beyond it.
+
+The approach from the initial state (all molecules start explicit; `--burn 0 --windows 4`, 64 × 4,000 steps) is consistent in every quarter of the run for K = 1, 4 and 16 (largest \|z\| 1.8, 1.8, 1.7 over 51 observables each; 37 resolved to 10%, the rest to 11–23%).
 
 ## Speed
 
