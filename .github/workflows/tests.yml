@@ -20,8 +20,9 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install dependencies
-        run: python -m pip install -r requirements-dev.txt
+        run: python -m pip install -r requirements-dev.txt -r requirements-fast.txt
       # CPU-only runner: OpenMM/polychrom and GPU device checks skip themselves.
+      # requirements-fast.txt (numba) lets the compiled-engine tests run instead of skipping.
       - name: Python test suite
         run: python -m unittest discover -s tests -v
       - name: NumPy acceptance validation
