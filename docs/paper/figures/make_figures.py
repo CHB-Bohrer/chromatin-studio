@@ -609,7 +609,243 @@ def cal_200bp():
     save(fig, "cal-200bp")
 
 
+@figure("cal-sox2", ["component-sox2_locus.json"])
+def cal_sox2():
+    """Sox2 locus: the study's own figure descriptions, four panels."""
+    d = data("component-sox2_locus.json")
+    specs = {f["id"]: f for f in d.get("figures") or []}
+    fig, axes = plt.subplots(2, 2, figsize=(7.4, 6.0))
+    draw_report_figure(axes[0, 0], dict(specs["contact_decay"], title="(a) Contact decay"))
+    axes[0, 0].legend(loc="upper right", fontsize=7)
+    draw_report_figure(axes[0, 1], dict(specs["insulation"], title="(b) Insulation around Sox2"))
+    axes[0, 1].axvspan(105, 112, color=BAND, zorder=0)
+    axes[0, 1].legend(loc="lower left", fontsize=7)
+    draw_report_figure(axes[1, 0], dict(specs["promoter_view"], title="(c) Contacts of the Sox2 promoter"))
+    axes[1, 0].axvspan(105, 112, color=BAND, zorder=0)
+    axes[1, 0].legend(loc="upper left", fontsize=7)
+    ax = axes[1, 1]
+    spec = specs["distances"]
+    names = ["Sox2–SCR\n(Alexander)", "control pair\n(Alexander)", "SCR–control\n(Alexander)", "Sox2–SCR\n(Platania)"]
+    positions = list(range(len(spec["categories"])))
+    models = [s for s in spec["series"] if s["role"] == "model"]
+    for index, s in enumerate(models):
+        offset = (index - (len(models) - 1) / 2) * 0.22
+        ax.bar([x + offset for x in positions], s["y"], width=0.2, color=HUES[index % 3], label=s["label"], zorder=2)
+        if s.get("low"):
+            ax.errorbar([x + offset for x in positions], s["y"],
+                        yerr=[[v - lo for v, lo in zip(s["y"], s["low"])], [hi - v for v, hi in zip(s["y"], s["high"])]],
+                        fmt="none", ecolor="#333333", elinewidth=0.8, capsize=2, zorder=3)
+    for s in spec["series"]:
+        if s["role"] == "experiment":
+            err = [[(v - lo) if lo is not None else 0 for v, lo in zip(s["y"], s["low"])],
+                   [(hi - v) if hi is not None else 0 for v, hi in zip(s["y"], s["high"])]]
+            measured(ax, positions, s["y"], err, label=s["label"])
+    ax.set_xticks(positions)
+    ax.set_xticklabels(names, fontsize=7)
+    ax.set_ylabel("mean square 3D distance (1,000 nm²)")
+    wall = (d.get("summary") or {}).get("confinement")
+    if wall:
+        floor = d["summary"]["cases"][models[0]["group"]]["floor_mean_square_nm2"]
+        # The most any pair can average in the model's sphere; the first three categories are above the 14 kb pair.
+        limit, last = wall["sphere_mean_square_nm2"] / 1000, len(positions) - 1
+        ax.plot([-0.45, last - 0.55], [limit - floor / 1000] * 2, color="#666666", lw=0.8, ls=":", zorder=1)
+        ax.plot([last - 0.45, last + 0.45], [limit] * 2, color="#666666", lw=0.8, ls=":", zorder=1)
+        ax.text(last + 0.45, limit, "sphere limit", fontsize=6.5, ha="right", va="bottom", color="#444444")
+    ax.set_title("(d) Labelled pairs", loc="left")
+    ax.legend(loc="upper right", fontsize=7)
+    fig.tight_layout()
+    save(fig, "cal-sox2")
+
+
+@figure("cal-zuin-response", ["zuin-response.json"])
+def cal_zuin_response():
+    d = data("zuin-response.json")
+    grid = d["contact_probability_grid"]
+    fits = {f["model"]: f for f in d["fits"]}
+    fig, axes = plt.subplots(1, 2, figsize=(7.4, 3.2), sharey=True)
+    for ax, scale in zip(axes, ("linear", "log")):
+        ax.plot(d["contact_probability"], d["mean_mrna"], "o", color="#b5b5b5", ms=3.5, mew=0, alpha=0.85,
+                label=f"{len(d['mean_mrna'])} cell lines (Zuin 2022)", zorder=1)
+        ax.plot(grid, fits["steps"]["curve"], "-", color=BLUE, lw=2,
+                label=f"regulatory steps (n = {fits['steps']['steps']})")
+        ax.plot(grid, fits["linear"]["curve"], "-", color=ORANGE, lw=2, label="engine's rule, fast contacts")
+        ax.plot(grid, fits["slow_contact"]["curve"], "--", color=ORANGE, lw=1.6, label="engine's rule, slow contacts")
+        ax.set_xlabel("promoter–enhancer contact probability")
+        if scale == "log":
+            ax.set_xscale("symlog", linthresh=0.02)
+            ax.set_xlim(-0.005, 1.1)
+            ax.set_xticks([0, 0.05, 0.1, 0.2, 0.5, 1])
+            ax.set_xticklabels(["0", "0.05", "0.1", "0.2", "0.5", "1"])
+            ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+            ax.set_title("(b) Same, low contact stretched", loc="left")
+        else:
+            ax.set_title("(a) Expression against contact", loc="left")
+    axes[0].set_ylabel("mean mRNA per cell")
+    axes[0].legend(loc="lower right", fontsize=7)
+    fig.tight_layout()
+    save(fig, "cal-zuin-response")
+
+
 # ---------------------------------------------------------------- driver
+
+# ---------------------------------------------------------------- Section 10: influence and trust tests
+
+def _nan(values):
+    return [float("nan") if v is None else v for v in values]
+
+
+def _numeric(spec):
+    """A report figure with missing values as NaN, so matplotlib leaves gaps."""
+    out = dict(spec)
+    out["series"] = []
+    for s in spec["series"]:
+        s = dict(s)
+        for key in ("x", "y", "low", "high"):
+            if s.get(key) is not None and not any(isinstance(v, str) for v in s[key]):
+                s[key] = _nan(s[key])
+        out["series"].append(s)
+    return out
+
+
+MORE_HUES = ["#8e5bd0", "#3d4b5c"]
+
+
+def study_panels(name, study, figure_ids, size, titles=None, thin=None):
+    """Report figures side by side, legends under each panel. ``thin`` maps a figure id to a
+    stride that keeps every n-th point of its series (for dense time courses). An entry of
+    ``figure_ids`` may be a tuple of ids: their series are drawn in one panel, each label once."""
+    d = data(f"component-{study}.json")
+    specs = {f["id"]: f for f in d.get("figures") or []}
+    fig, axes = plt.subplots(1, len(figure_ids), figsize=size)
+    axes = [axes] if len(figure_ids) == 1 else list(axes)
+    for k, (ax, fid) in enumerate(zip(axes, figure_ids)):
+        if isinstance(fid, tuple):
+            spec = _numeric(specs[fid[0]])
+            seen = {s.get("label") for s in spec["series"]}
+            for other in fid[1:]:
+                for s in _numeric(specs[other])["series"] if other in specs else []:
+                    if s.get("label") not in seen:
+                        seen.add(s.get("label"))
+                        spec["series"].append(s)
+            fid = fid[0]
+        else:
+            spec = _numeric(specs[fid])
+        stride = (thin or {}).get(fid)
+        if stride:
+            for s in spec["series"]:
+                for key in ("x", "y", "low", "high"):
+                    if s.get(key) is not None:
+                        s[key] = s[key][::stride]
+        categories = spec.get("categories")
+        if categories:
+            # Category axis: positions with a small offset per series, so points do not hide each other.
+            count = len(spec["series"])
+            for k_series, s in enumerate(spec["series"]):
+                offset = (k_series - (count - 1) / 2) * 0.14
+                s["x"] = [categories.index(str(v)) + offset for v in s["x"]]
+        # The shared routine has three hues and draws every reference as a dashed line. Model series
+        # past the third group and single reference points are drawn here instead.
+        groups, extra, points, kept = [], [], [], []
+        for s in spec["series"]:
+            if s["role"] == "reference" and s["style"] == "points":
+                points.append(s)
+                continue
+            if s["role"] == "model":
+                key = s.get("group") or s["label"]
+                if key not in groups:
+                    groups.append(key)
+                if groups.index(key) >= len(HUES):
+                    extra.append((groups.index(key) - len(HUES), s))
+                    continue
+            kept.append(s)
+        spec["series"] = kept
+        draw_report_figure(ax, spec, legend=False)
+        for k_extra, s in extra:
+            color = MORE_HUES[k_extra % len(MORE_HUES)]
+            err = None
+            if s.get("low") and s.get("high"):
+                err = [[max(v - lo, 0) for v, lo in zip(s["y"], s["low"])], [max(hi - v, 0) for v, hi in zip(s["y"], s["high"])]]
+            if s["style"] in ("line", "step"):
+                ax.plot(s["x"], s["y"], "-", color=color, lw=2, label=s["label"])
+            else:
+                model(ax, s["x"], s["y"], err, color=color, label=s["label"])
+                if s["style"] == "connected":
+                    ax.plot(s["x"], s["y"], "-", color=color, lw=1.2, alpha=0.6)
+        for s in points:
+            ax.plot(s["x"], s["y"], "D", color=REF, ms=6, label=s["label"], zorder=2)
+        if categories:
+            ax.set_xticks(range(len(categories)), categories)
+            ax.set_xlim(-0.5, len(categories) - 0.5)
+            ax.axhline(0, color=GRID, lw=1, zorder=0)
+        if titles:
+            ax.set_title(titles[k], loc="left")
+        for axis, scale in ((ax.xaxis, spec.get("x_scale")), (ax.yaxis, spec.get("y_scale"))):
+            if scale == "log":
+                axis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), fontsize=7, ncol=1)
+    fig.tight_layout()
+    save(fig, name)
+
+
+@figure("trust-environment", ["component-environment_size.json"])
+def trust_environment():
+    study_panels("trust-environment", "environment_size", [("r2_over_s", "r2_over_s_more"), "contact_probability", "onset"], (11.0, 4.4),
+                 ["Distance between loci", "Contact probability", "Where the wall starts to matter"])
+
+
+@figure("trust-crossing", ["component-strand_crossing.json"])
+def trust_crossing():
+    study_panels("trust-crossing", "strand_crossing", ["rate", "intermixing", "msd"], (11.0, 4.2),
+                 ["Crossing rate against barrier", "Mixing of territories", "Bead displacement"],
+                 thin={"intermixing": 4, "msd": 2})
+
+
+@figure("influence-ctcf", ["component-region_influence.json"])
+def influence_ctcf():
+    """Influence matrix of the CTCF scan (rows: deleted site, columns: 20 kb bins) and its distance profile."""
+    from matplotlib.colors import LinearSegmentedColormap
+
+    d = data("component-region_influence.json")
+    block = d["summary"]["ctcf_scan"]
+    kb = block["bins_kb"]
+    perturbations = block["perturbations"]
+    specs = {f["id"]: f for f in d["figures"]}
+    cmap = LinearSegmentedColormap.from_list("influence", [BLUE, "#ffffff", ORANGE])
+    fig, axes = plt.subplots(1, 3, figsize=(11.0, 4.0), gridspec_kw={"width_ratios": [1.25, 1.25, 1.0]})
+    for ax, key, title in ((axes[0], "cohesin_legs", "Cohesin legs per 20 kb bin"),
+                           (axes[1], "loop_coverage", "Loop coverage")):
+        rows = block["matrix"][key]["rows"]
+        matrix = [_nan(rows[p["id"]]["delta"]) for p in perturbations]
+        limit = max(abs(v) for row in matrix for v in row if not math.isnan(v)) or 1.0
+        limit = limit if key == "cohesin_legs" else 0.6 * limit
+        image = ax.imshow(matrix, aspect="auto", cmap=cmap, vmin=-limit, vmax=limit, interpolation="nearest",
+                          extent=[kb[0] - 10, kb[-1] + 10, len(perturbations) - 0.5, -0.5])
+        for row, p in enumerate(perturbations):
+            ax.plot([p["source"][0]], [row - 0.18], marker="|", color=INK, markersize=5, markeredgewidth=1.2)
+            hits = rows[p["id"]]["significant"]
+            ax.plot([kb[b] for b in hits], [row + 0.3] * len(hits), ".", color=INK, markersize=2.5)
+        ax.set_yticks(range(len(perturbations)))
+        ax.set_yticklabels([str(p["source"][0]) for p in perturbations], fontsize=7)
+        ax.set_xlabel("genomic position (kb)")
+        ax.set_ylabel("deleted CTCF site (kb)" if key == "cohesin_legs" else "")
+        ax.set_title(title, loc="left")
+        ax.grid(False)
+        bar = fig.colorbar(image, ax=ax, fraction=0.046, pad=0.02)
+        bar.ax.tick_params(labelsize=7)
+        bar.set_label("perturbed - baseline", fontsize=7)
+    draw_report_figure(axes[2], _numeric(specs["ctcf_distance"]), legend=False)
+    axes[2].set_title("Change against distance", loc="left")
+    axes[2].yaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+    axes[2].legend(loc="upper center", bbox_to_anchor=(0.5, -0.22), fontsize=7, ncol=1)
+    fig.tight_layout()
+    save(fig, "influence-ctcf")
+
+
+@figure("influence-domains", ["component-region_influence.json"])
+def influence_domains():
+    study_panels("influence-domains", "region_influence", ["domain_profiles", "domain_pairs", "domain_time"], (11.0, 4.0),
+                 ["Contacts along the chain", "Contacts between domain pairs", "Untouched pair over time"])
+
 
 STYLE_SOURCE = "".join(inspect.getsource(f) for f in (draw_report_figure, report_panels, checks_panel, box, arrow,
                                                        model, reference, measured, relaxation, save))

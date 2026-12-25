@@ -17,7 +17,8 @@ Sources: AGENTS.md "Scientific distinctions to preserve", README.md "What this v
 
 **Physics and chemistry.**
 
-- Soft repulsion lets chains pass through each other; topology is not preserved.
+- Soft repulsion lets chains pass through each other; topology is not preserved. Measured (Section 10): 0.039 crossings per bond per time unit at the default 3 $k_BT$ core, about 12 per kb per second with the provisional clock, and none at 10 $k_BT$ in the same run. Kinetics that depend on entanglement are not represented.
+- One chain alone in a sphere, no periodic images (by decision). In a 2 Mb model, distances between loci fall short of the large chain's beyond about 34 kb, and distant loci touch with probability 2.0e-03, about 100 times the level at 1 Mb in the 70,000-bead chain (Section 10). The saturation and onset-scaling checks of that study did not pass at this run length.
 - Nucleosomes are on/off states on fixed sites inside 1 kb beads, with no wrapped DNA, histone identity, tails or histone pool. The sites have no positions of their own: a factor bound to one site is tethered to the centre of its bead.
 - The rules that turn site states into bead-level forces and hazards (attraction weight, spreading weight, per-site binding at a 1 kb bead, shared remodeler rate) are coarse-graining assumptions until they are calibrated against the 200 bp reference.
 - IDRs are coarse bead chains, not sequences. Speckles and nucleoli are imposed fields, not self-assembled condensates. Attraction-mode condensates form by themselves, but their well depths are illustrative and they do not yet bind chromatin. Large clusters alone are not evidence of phase separation.
@@ -29,7 +30,8 @@ Sources: AGENTS.md "Scientific distinctions to preserve", README.md "What this v
 **Numerics.**
 
 - Reaction families and mechanics are operator split; the full model is not an exact stochastic simulation. Check key results at smaller $\Delta t$.
-- Saved runs are not exact restart checkpoints; event logs and summaries are bounded.
+- Saved runs and cluster bundles are not exact restart checkpoints; event logs and summaries are bounded. Exact restart exists as a separate checkpoint file for long runs (Section 8), established for the NumPy and compiled engines; on a GPU it was identical in one test only.
+- The fast engines batch the reactions every $K$ steps. Results at $K > 1$ need the same convergence check as the time step. The engine that puts the forces on the GPU has had one force, restart and speed check on a GPU and no statistical comparison there; for the 2,000-bead default it is no faster than the compiled CPU engine, because the reaction step in Python takes most of the time. The app itself still uses the NumPy engine.
 
 **Scale and speed.**
 
@@ -40,3 +42,4 @@ Sources: AGENTS.md "Scientific distinctions to preserve", README.md "What this v
 
 - Each mechanism has been checked on its own. The combined model has been explored with ablations, but its biological predictions have not been validated, and no published figure has been fully reproduced.
 - The cohesin study against Fbn2 data has not been run.
+- Influence matrices are differences between simulated arms of the configured model, in reduced units. The 3D test lasts 240 time units, shorter than the relaxation time of its domains, and no enhancer-to-gene scan has been run.

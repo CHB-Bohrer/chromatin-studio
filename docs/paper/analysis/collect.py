@@ -19,7 +19,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 DATA = HERE.parent / "data"
 STUDIES = ["polymer_wlc", "protein_diffusion", "nucleosome_turnover", "telegraph_transcription",
-           "cohesin_extrusion"]
+           "cohesin_extrusion", "environment_size", "strand_crossing", "region_influence", "sox2_locus"]
 KEEP = ["study", "title", "question", "scale", "analyzed_utc", "application_version", "source_matches_current",
         "changed_since_run", "complete_jobs", "expected_jobs", "check_summary", "checks", "findings", "figures",
         "summary"]
@@ -36,6 +36,9 @@ TABLE = [
     ("cohesin_extrusion", "Cohesin extrusion speed, residence, barriers", "5"),
     ("extra:tethers", "Envelope tethers, two-state and mark gate", "6"),
     ("telegraph_transcription", "Promoter bursting (telegraph model)", "7"),
+    ("region_influence", "Influence readout: known effects found, control arm clean", "10"),
+    ("strand_crossing", "Strand crossing at several soft-core heights", "10"),
+    ("environment_size", "Environment size: wall effect on distances and contacts", "10"),
 ]
 
 

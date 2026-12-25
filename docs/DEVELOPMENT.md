@@ -12,16 +12,22 @@ Start with [AGENTS.md](../AGENTS.md) and [PROJECT_STATUS.md](PROJECT_STATUS.md).
 | `chromatin_studio/neighbors.py`, `chromatin_contacts.py` | Spatial candidates and chromatin contact/attraction calculations. |
 | `chromatin_studio/openmm_backend.py` | Optional polychrom/OpenMM integration and actual platform metadata. The CPU engine still evaluates the model. |
 | `chromatin_studio/openmm_native.py` | Bare-polymer models only: the engine's mechanics as native OpenMM forces, with forces and integration on the device. Refuses models with chemistry. |
+| `chromatin_studio/coupled.py` | Block stepping shared by the fast engines: K mechanics steps, then one reference reaction step; link tables, the cheap substep rule, the suggested interval. |
+| `chromatin_studio/compiled.py` | Compiled CPU engine (numba): every force and the integrator in one loop, pair lists with per-particle margins. Optional (`requirements-fast.txt`). |
+| `chromatin_studio/openmm_coupled.py` | OpenMM coupled engine: every force as a native OpenMM force, reactions on the host once per interval. Statistics compared with NumPy on CPU platforms; one force, restart and speed check on a GPU (see FAST_ENGINES.md). |
+| `chromatin_studio/checkpoint.py`, `longrun.py` | Exact restart files and the resumable long-run driver (`python -m chromatin_studio.longrun`). |
+| `tools/fast_engine/` | `equivalence.py` (same statistics on two engines or two reaction intervals) and `gpu_check.py` (forces, restart and speed on a GPU). See [FAST_ENGINES.md](FAST_ENGINES.md). |
 | `chromatin_studio/server.py`, `run.py` | Local HTTP API, applied workspace, static/tutorial serving and launch entry point. |
 | `chromatin_studio/calibration.py`, `kinetics.py` | Physical mapping/MSD tools and separate idealized binding estimates. |
 | `chromatin_studio/studies.py`, `benchmarks.py`, `validation.py` | Independent ablations, analytical reference fixtures and numerical backend checks. |
 | `chromatin_studio/cluster.py`, `batch.py` | Portable job plans/bundles and headless per-replica execution. |
 | `chromatin_studio/components/` | Single-mechanism studies against analytical and experimental references. One self-contained file per study; `core.py` holds shared helpers and `runner.py` the study-agnostic runner. See [COMPONENT_STUDIES.md](COMPONENT_STUDIES.md). |
+| `chromatin_studio/influence.py`, `topology.py` | Influence readout: paired runs forked from one equilibrated state (shared thermal noise), perturbation kinds, per-entry statistics with a control arm (`python -m chromatin_studio.influence`). Strand-crossing counter, intermixing index and crossing-barrier estimate. Both only read the engine; `PairedSimulation` subclasses it without changing `engine.py`. |
 | `static/app.js` | Draft model editing, API coordination and integration of the browser views. |
 | `static/genome-view.js`, `genome-live.css` | 1D genomic tracks, binding/occupancy detail and recorded-event display. |
 | `static/interaction-view.js`, `regulation-view.js`, `transcription-view.js` | Protein context, regulatory dependencies and individual RNA inspection. |
 | `static/calibration-view.js`, `cluster-view.js`, `study-view.js` | Calibration, cluster planning and isolated study interfaces. |
-| `static/evidence-view.js`, `evidence-view.css` | Evidence tab: read-only charts of saved component-study reports, drawn from each study's figure data (`chromatin_studio/components/evidence.py` serves the index). Pure helpers are tested in `tests/test_evidence_ui.cjs`. |
+| `static/evidence-view.js`, `evidence-view.css` | Evidence tab: read-only charts (line, category and heat-map figures) of saved component-study reports, drawn from each study's figure data (`chromatin_studio/components/evidence.py` serves the index). Pure helpers are tested in `tests/test_evidence_ui.cjs`. |
 | `static/learn-view.js`, `model-explain.js` | Explanatory illustrations and teaching controls, separate from measured run state. |
 | `examples/` | Complete editable model JSON specifications. |
 | `tests/`, `benchmarks/`, `references/` | Implementation tests and recorded scientific evidence; provenance and scope matter. |
@@ -45,6 +51,12 @@ The optional backend has a separate dependency file:
 
 ```sh
 .venv/bin/python -m pip install -r requirements-polychrom.txt
+```
+
+The compiled engine for long runs needs numba:
+
+```sh
+.venv/bin/python -m pip install -r requirements-fast.txt
 ```
 
 No account, browser framework build or voice model is needed to run the simulator. Narration regeneration has a separate environment. Preserve the source directory layout until installed-package assets are fixed.
