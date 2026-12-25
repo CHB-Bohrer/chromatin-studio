@@ -241,5 +241,32 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(watched.noise_rng.random(), plain.noise_rng.random())
 
 
+class CommandLineTests(unittest.TestCase):
+    def test_run_show_and_analyze_from_the_command_line(self):
+        import contextlib
+        import io
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as folder:
+            model = Path(folder) / "model.json"
+            model.write_text(json.dumps(extrusion_model()), encoding="utf-8")
+            output = str(Path(folder) / "scan")
+            options = ["mechanics=false", "reaction_interval=0.5", "burn_in_steps=100", "steps=400", "sample_every=10",
+                       "windows=2", "replicates=2", "bin_beads=20", 'null="independent"', 'sample_unit="window"']
+            arguments = ["run", "--config", str(model), "--scan", "ctcf", "--output", output]
+            for option in options:
+                arguments += ["--set", option]
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                self.assertEqual(influence.main(arguments), 0)
+                self.assertEqual(influence.main(["show", output]), 0)
+                self.assertEqual(influence.main(["analyze", output]), 0)
+            self.assertIn("1 perturbations, 2 replicates, 6 bins", printed.getvalue())
+            report = json.loads((Path(output) / "report.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["statistics"]["samples"], 4)
+            self.assertEqual(report["perturbations"][0]["id"], "ctcf_60")
+            self.assertEqual(report["changed_since_run"], [])
+
+
 if __name__ == "__main__":
     unittest.main()
