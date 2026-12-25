@@ -83,7 +83,7 @@ Against the NumPy engine. "Observables" counts those that vary; "largest \|z\|" 
 | `epigenetic` (reader-writer marks) | compiled K = 1 / 4 / 16 | 32 × 5,000 | 10 | 0.8 / 1.2 / 1.6 |
 | hybrid pool (condensate forms and dissolves through a well-mixed pool) | compiled K = 1 / 4 / 16 | 32 × 6,000 | 8 | 1.3 / 2.4 / 1.5 |
 | `nucleosome_transcription` (remodeler, polymerases, RNA) | compiled K = 1 / 4 | 24 × 4,000 | 19 | 2.2 / 1.7 |
-| `phase_separation` (IDR chains, attraction wells) | compiled K = 1 / 4 | 16 × 1,500 | 4 | 1.5 / 1.8 |
+| `phase_separation` (IDR chains, attraction wells; includes the number of protein contacts) | compiled K = 1 / 4 | 16 × 2,000 | 5 | 1.3 / 1.2 |
 | `nuclear` with an ellipsoidal envelope and lamina tethers | compiled K = 1 | 16 × 3,000 | 19 | 1.4 |
 | `nuclear` | OpenMM coupled, CPU platform, K = 1 / 4 | 16 × 3,000 | 19 | 2.1 / 1.8 |
 | `nuclear` with envelope and tethers | OpenMM coupled, CPU platform, K = 1 | 16 × 3,000 | 19 | 1.9 |
