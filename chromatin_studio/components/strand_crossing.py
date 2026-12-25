@@ -32,10 +32,12 @@ from pathlib import Path
 
 import numpy as np
 
-from ..engine import Simulation
+from .. import sampling
 from ..schema import jusuf2026_config
 from ..topology import CrossingCounter, crossing_barrier_estimate, intermixing_index
 from .core import KB1_CLOCK, NUMERICAL, check, error_bar, figure, mean_sem, series, source, validated
+from .run_sizing import (VectorTracker, backend, make_engine, precision_ratio, provenance, relaxation_table,
+                         replica_index, replica_mean_sem, set_chain, source_hash, tau_at, tau_steps, worst, z_between)
 
 SEPARATIONS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256]
 
@@ -55,7 +57,7 @@ STUDY = {
                used_as="context"),
     ],
     "scales": {
-        "smoke": {"heights_kT": [3.0, 30.0], "beads": 160, "blocks": 4, "density": 0.3, "relax_steps": 100,
+        "smoke": {"scale_name": "smoke", "heights_kT": [3.0, 30.0], "beads": 160, "blocks": 4, "density": 0.3, "relax_steps": 100,
                   "steps": 1200, "sample_every": 200, "crossing_windows": 2, "crossing_steps": 150, "distal": 10,
                   "contact_radius": 1.5, "replicas": 1, "seed": 2026},
         # Sized for a few CPU cores (about an hour of core time).
@@ -66,12 +68,48 @@ STUDY = {
         "long": {"heights_kT": [3.0, 6.0, 10.0, 30.0], "beads": 600, "blocks": 4, "density": 0.3,
                  "relax_steps": 2000, "steps": 6000000, "sample_every": 50000, "crossing_windows": 10,
                  "crossing_steps": 4000, "distal": 10, "contact_radius": 1.5, "replicas": 4, "seed": 2026},
+        # For the project's research-grade standard. Each run covers ``run_tau`` estimated relaxation
+        # times of the whole chain (territory mixing is a followed relaxation), 8 replicas each from
+        # its own territory start. Three short companion cases at the default core test the crossing
+        # rate against half the time step, a doubled chain and a start that is not a territory. The
+        # compiled CPU engine does one run in about two hours of one core.
+        "research": {"heights_kT": [3.0, 6.0, 10.0, 30.0], "beads": 600, "blocks": 4, "density": 0.3,
+                     "relax_steps": 2000, "run_tau": 2.0, "samples": 400, "crossing_windows": 20,
+                     "crossing_steps": 4000, "distal": 10, "contact_radius": 1.5, "engine": "compiled",
+                     "check_cases": [
+                         {"id": "core_3kT_half_dt", "height_kT": 3.0, "dt_factor": 0.5, "run_fraction": 0.1},
+                         {"id": "core_3kT_double", "height_kT": 3.0, "beads_factor": 2, "run_fraction": 0.1},
+                         {"id": "core_3kT_walk_start", "height_kT": 3.0, "start": "walk", "run_fraction": 0.1}],
+                     "scale_name": "research", "replicas": 8, "seed": 2026},
     },
 }
 
 
 def cases(params):
-    return [{"id": f"core_{height:g}kT", "height_kT": float(height)} for height in params["heights_kT"]]
+    listed = [{"id": f"core_{height:g}kT", "height_kT": float(height)} for height in params["heights_kT"]]
+    return listed + [dict(case) for case in params.get("check_cases", [])]
+
+
+def is_check_case(case):
+    return any(key in case for key in ("dt_factor", "beads_factor", "start"))
+
+
+def case_beads(params, case):
+    return int(params["beads"]) * int(case.get("beads_factor", 1))
+
+
+def run_plan(params, case, dt):
+    """Steps of one case at time step ``dt``: relaxation, run, sampling and crossing windows."""
+    factor = float(case.get("dt_factor", 1.0))
+    if params.get("run_tau"):
+        # Sized by the base chain, so that companion cases cover the same stretch of time.
+        steps = tau_steps(float(params["run_tau"]) * float(case.get("run_fraction", 1.0)), int(params["beads"]), dt)
+        every = max(1, steps // max(1, int(round(int(params["samples"]) * float(case.get("run_fraction", 1.0))))))
+    else:
+        steps, every = int(round(int(params["steps"]) / factor)), int(round(int(params["sample_every"]) / factor))
+    windows = max(1, int(round(int(params["crossing_windows"]) * float(case.get("window_fraction", 1.0)))))
+    return {"relax_steps": int(round(int(params["relax_steps"]) / factor)), "steps": steps, "sample_every": every,
+            "crossing_steps": int(round(int(params["crossing_steps"]) / factor)), "crossing_windows": windows}
 
 
 def territory_start(beads, blocks, density, seed, bond=1.0):
@@ -114,10 +152,12 @@ def model(params, case, seed):
     config["name"] = f"strand crossing: core {case['height_kT']:g} kT"
     config["seed"] = int(seed)
     config["marks"] = []
-    beads = int(params["beads"])
+    beads = case_beads(params, case)
     # The engine's soft core is U = repulsion/2 at full overlap.
     config["chromatin"].update(beads=beads, initial_marks=[], barriers=[], repulsion=2.0 * float(case["height_kT"]))
     config["simulation"]["confinement_radius"] = round((3.0 * beads / (4.0 * math.pi * params["density"])) ** (1.0 / 3.0), 3)
+    if case.get("dt_factor"):
+        config["simulation"]["dt"] = float(config["simulation"]["dt"]) * float(case["dt_factor"])
     return validated(config)
 
 
@@ -127,17 +167,22 @@ def _module_hash():
 
 def simulate(params, case, seed, save_partial):
     # Every core height of one replica starts from the same territory conformation.
-    # The runner numbers seeds as base + 1000 x case + replica.
-    start_seed = int(params["seed"]) + (int(seed) - int(params["seed"])) % 1000
+    start_seed = int(params["seed"]) + replica_index(params, seed)
     config = model(params, case, seed)
-    sim = Simulation(config)
+    sim = make_engine(config, params)
     n = sim.n_chromatin
-    block = int(math.ceil(n / int(params["blocks"])))
-    sim.positions[:n] = territory_start(n, int(params["blocks"]), float(params["density"]), start_seed)
-    sim.step(int(params["relax_steps"]))
+    blocks = int(params["blocks"]) * int(case.get("beads_factor", 1))
+    block = int(math.ceil(n / blocks))
+    start = case.get("start", "territory")
+    if start == "territory":
+        set_chain(sim, territory_start(n, blocks, float(params["density"]), start_seed))
+    elif start != "walk":        # "walk": the engine's own grown conformation
+        raise ValueError(f"Unknown start '{start}'. Use 'territory' or 'walk'.")
+    plan = run_plan(params, case, float(sim.dt))
+    sim.step(plan["relax_steps"])
     origin = sim.positions[:n].copy()
-    samples = int(params["steps"]) // int(params["sample_every"])
-    windows = int(params["crossing_windows"])
+    samples = plan["steps"] // plan["sample_every"]
+    windows = plan["crossing_windows"]
     window_at = {int(round((k + 0.5) * samples / windows)) for k in range(windows)}
     times, mixing, msd, crossing = [], [], [], []
     r2 = np.zeros(len(SEPARATIONS))
@@ -145,21 +190,27 @@ def simulate(params, case, seed, save_partial):
     structure_samples = 0
     start_time = sim.time
     first = intermixing_index(sim.positions[:n], block, radius=params["contact_radius"])
+    tracker = VectorTracker(n, 0, samples, plan["sample_every"] * float(sim.dt))
+    r2_series = {s: [] for s in (8, 16, 32) if s < n}
     for index in range(samples):
         if index in window_at:
             counter = CrossingCounter(n, distal=int(params["distal"]))
             counter.update(sim.positions)
-            for _ in range(int(params["crossing_steps"])):
+            for _ in range(plan["crossing_steps"]):
                 sim.step(1)
                 counter.update(sim.positions)
             record = counter.summary(sim.dt)
             record["time"] = float(sim.time - start_time)
             crossing.append(record)
-        sim.step(int(params["sample_every"]))
+        sim.step(plan["sample_every"])
         x = sim.positions[:n]
         times.append(float(sim.time - start_time))
         mixing.append(intermixing_index(x, block, radius=params["contact_radius"])["index"])
         msd.append(float(np.mean(np.sum((x - origin) ** 2, axis=1))))
+        tracker.record(index, x)
+        for s in r2_series:
+            delta = x[s:] - x[:-s]
+            r2_series[s].append(round(float(np.einsum("ij,ij->i", delta, delta).mean()), 4))
         if index >= samples // 2:
             for k, s in enumerate(SEPARATIONS):
                 if s >= n:
@@ -191,14 +242,118 @@ def simulate(params, case, seed, save_partial):
             "counted_time": float(elapsed), "bonds": bonds,
             "rate": sum(record["events"] for record in crossing) / (bonds * elapsed) if elapsed else None,
             "distal_rate": sum(record["distal_events"] for record in crossing) / (bonds * elapsed) if elapsed else None,
-            "substeps": int(sim.last_substeps), "topology_sha256": _module_hash()}
+            "substeps": int(sim.last_substeps), "topology_sha256": _module_hash(),
+            # Added 2026-12-25 for the sampling diagnostics.
+            "dt": float(sim.dt), "start": start, **backend(sim), "run_time": float(sim.time - start_time),
+            "sample_interval": plan["sample_every"] * float(sim.dt), **tracker.result(),
+            "r2_series": {str(s): values for s, values in r2_series.items()}, "run_sizing_sha256": source_hash()}
+
+
+LOCAL_SEPARATION = 16      # the crossing rate and the structure comparison rest on local structure
+
+
+def _local_r2(o):
+    values = (o.get("r2_series") or {}).get(str(LOCAL_SEPARATION))
+    return None if not values else float(np.mean(values[len(values) // 2:]))
+
+
+def mixing_time(times, index, initial):
+    """Time at which the unmixed part, 1 - index, has fallen to 1/e of its initial value
+    (None when the run ends first)."""
+    target = (1.0 - float(initial)) / math.e
+    for t, value in zip(times, index):
+        if 1.0 - value <= target:
+            return float(t)
+    return None
+
+
+def _sampling(params, done, companions, base_key, checks):
+    """Two results, graded separately against the research-grade standard.
+
+    ``crossing_rate``: a steady-state average (with the local structure it depends on). Its
+    relaxation time is that of the 16 kb separation vector; companion cases give the time-step,
+    size and start comparisons. ``mixing``: a relaxation followed from the territory start.
+    """
+    group = done[base_key]
+    scale = params.get("scale_name")
+    table = relaxation_table(group)
+    tau, resolved, _ = tau_at(table, LOCAL_SEPARATION)
+    windows = min((len(o["crossing_windows"]) for o in group), default=0)
+    drift_z = rhat = None
+    burn_in = production = steady = None
+    if windows >= 4 and len(group) >= 3:
+        rates = np.array([[w["events"] / (o["bonds"] * w["elapsed_time"]) for w in o["crossing_windows"][:windows]] for o in group])
+        moments = np.array([w["time"] for w in group[0]["crossing_windows"][:windows]])
+        # Windows before five relaxation times count as burn-in, as long as four windows remain.
+        late = np.nonzero(moments >= sampling.BURN_IN_TAU * tau)[0] if tau else np.array([], dtype=int)
+        first_used = int(late[0]) if late.size and windows - int(late[0]) >= 4 else 0
+        found = sampling.series_diagnostics(rates[:, first_used:], float(np.mean(np.diff(moments))))
+        drift_z, rhat = found["drift_z"], found["rhat"]
+        burn_in, production = float(moments[first_used]), float(moments[-1] - moments[first_used])
+        steady = {"windows_used": windows - first_used, "first_window_time": burn_in,
+                  "rate": found["mean"], "rate_sem": found["sem"]}
+
+    def against(case_id):
+        if case_id not in companions:
+            return None
+        other = companions[case_id][1]
+        z, _ = worst([z_between([o["rate"] for o in other], [o["rate"] for o in group]),
+                      z_between([_local_r2(o) for o in other], [_local_r2(o) for o in group])])
+        return z
+
+    kinds = {key: next((name for name in ("dt_factor", "beads_factor", "start") if name in case), None)
+             for key, (case, _) in companions.items()}
+    by_kind = {name: against(key) for key, name in kinds.items()}
+    everything = list(done.values()) + [runs for _, runs in companions.values()]
+    crossing = sampling.grade(
+        kind="steady_state", scale=scale, tau=tau, tau_source=None if tau is None else "measured", tau_resolved=resolved,
+        burn_in=burn_in, production=production, replicas=len(group), independent_starts=True,
+        drift_z=drift_z, rhat=rhat, start_z=by_kind.get("start"), timestep_z=by_kind.get("dt_factor"),
+        size_z=by_kind.get("beads_factor"), tests=2, largest_separation_kb=LOCAL_SEPARATION,
+        precision_ratio=precision_ratio(checks), provenance_clean=provenance(everything, params["replicas"]))
+    crossing["relaxation"] = table
+    crossing["after_burn_in"] = steady
+    # Mixing: one relaxation time per core height; the grade is that of the default core.
+    per_height = {}
+    for key, runs in done.items():
+        curve = np.mean([o["intermixing"] for o in runs], axis=0)
+        initial = float(np.mean([o["initial_intermixing"] for o in runs]))
+        found = mixing_time(runs[0]["times"], curve, initial)
+        length = float(runs[0]["times"][-1])
+        per_height[key] = {"mixing_time": found, "run_time": length, "lower_bound": None if found is not None else length,
+                           "resolved": bool(found is not None and length >= sampling.RESOLVED_TAU * found)}
+    base = per_height[base_key]
+
+    def mixing_against(case_id):
+        """Intermixing at the end of a short companion run against the main runs at that time."""
+        if case_id not in companions:
+            return None
+        other = companions[case_id][1]
+        moment = min(o["times"][-1] for o in other)
+        at = int(np.argmin(np.abs(np.array(group[0]["times"]) - moment)))
+        return z_between([o["intermixing"][-1] for o in other], [o["intermixing"][at] for o in group])
+
+    step_key = next((key for key, name in kinds.items() if name == "dt_factor"), None)
+    size_key = next((key for key, name in kinds.items() if name == "beads_factor"), None)
+    mixing = sampling.grade(
+        kind="relaxation", scale=scale, tau=base["mixing_time"] or base["lower_bound"],
+        tau_source="measured", tau_resolved=base["resolved"], production=base["run_time"],
+        replicas=len(group), independent_starts=True, timestep_z=mixing_against(step_key),
+        size_z=mixing_against(size_key), tests=1,
+        not_applicable={"precision": "no check with an allowed deviation rests on the mixing curve"},
+        provenance_clean=provenance(everything, params["replicas"]))
+    mixing["per_height"] = per_height
+    return {"crossing_rate": crossing, "mixing": mixing}
 
 
 def analyze(params, results):
     checks, findings, figures, summary = [], [], [], {"cases": {}}
-    done = {case["id"]: [r["observables"] for r in results if r["case"]["id"] == case["id"] and r.get("complete")]
-            for case in cases(params)}
-    done = {key: value for key, value in done.items() if value}
+    everything = {case["id"]: [r["observables"] for r in results if r["case"]["id"] == case["id"] and r.get("complete")]
+                  for case in cases(params)}
+    companions = {case["id"]: (case, everything[case["id"]]) for case in cases(params)
+                  if is_check_case(case) and everything[case["id"]]}
+    done = {case["id"]: everything[case["id"]] for case in cases(params)
+            if not is_check_case(case) and everything[case["id"]]}
     if not done:
         return {"checks": [], "findings": ["No finished runs."], "figures": [], "summary": summary}
     heights = sorted({o["height_kT"] for group in done.values() for o in group})
@@ -255,8 +410,18 @@ def analyze(params, results):
     if len(usable) >= 2:
         slope = float(np.polyfit([r["barrier_estimate_kT"] for r in usable], [math.log(r["rate"]) for r in usable], 1)[0])
         summary["arrhenius_slope_per_kT"] = slope
+        # Standard error: the slope of each replica (all core heights of a replica share one start).
+        heights_used = {r["height_kT"] for r in usable}
+        by_replica = {}
+        for group in done.values():
+            if group[0]["height_kT"] in heights_used:
+                for o in group:
+                    if o["rate"]:
+                        by_replica.setdefault(o["start_seed"], []).append((o["barrier_estimate_kT"], math.log(o["rate"])))
+        slopes = [float(np.polyfit(*zip(*points), 1)[0]) for points in by_replica.values() if len(points) == len(heights_used)]
+        summary["arrhenius_slope_sem"] = replica_mean_sem(slopes)[1] if len(slopes) >= 3 else None
         checks.append(check("arrhenius", "Slope of ln(crossing rate) against the estimated barrier", slope, -1.0,
-                            evidence=NUMERICAL, low=-1.6, high=-0.5, unit="per kT",
+                            evidence=NUMERICAL, low=-1.6, high=-0.5, unit="per kT", sem=summary["arrhenius_slope_sem"],
                             note="A thermally activated passage gives -1 per kT of barrier. The barrier is a geometric "
                                  "estimate (two perpendicular bonds crossing at their midpoints), so only rough agreement "
                                  "is expected."))
@@ -298,6 +463,15 @@ def analyze(params, results):
             "not due to crossing alone.")
     if any(not r.get("complete") for r in results):
         findings.append("Some runs are partial; unfinished runs are not used.")
+    graded = _sampling(params, done, companions, min(done, key=lambda key: done[key][0]["height_kT"]), checks)
+    summary["sampling"] = graded["crossing_rate"]
+    summary["sampling_results"] = graded
+    for name, text in (("crossing_rate", "crossing rate and local structure"), ("mixing", "territory mixing")):
+        grade = graded[name]
+        sentence = f"Sampling quality, {text}: {grade['label'].replace('_', ' ')}"
+        if grade["unmet"]:
+            sentence += " (not met or not assessed: " + ", ".join(grade["unmet"]).replace("_", " ") + ")"
+        findings.insert(0 if name == "crossing_rate" else 1, sentence + ".")
     # Figures.
     with_events = [r for r in rows if r["events"]]
     if with_events:

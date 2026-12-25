@@ -37,7 +37,7 @@
       "label": "current release"
     },
     {
-      "value": "382 passed",
+      "value": "441 passed",
       "label": "Python tests on the development branch (25 Dec 2026; 8 platform-dependent skips, no GPU). Browser interface tests: 86 of 86 pass"
     },
     {
@@ -120,7 +120,7 @@
           {
             "name": "Influence between regions",
             "state": "partial",
-            "note": "In development, not yet released: a readout that perturbs one region (delete a CTCF site, erase a mark, switch an enhancer off) and measures the change everywhere else, from paired runs that start from the same state, with an untouched control and a false-discovery rate. In a first test on the 2 Mb loop-extrusion model it found 12 of 14 CTCF deletions at their own site with a clean control. Two companion tests limit what such results mean: strands cross freely with the default soft repulsion, and a 2 Mb chain alone in its sphere matches a much larger chain only up to about 34 kb. All numerical, in reduced units; the gene-and-enhancer scan has not been run."
+            "note": "In development, not yet released: a readout that perturbs one region (delete a CTCF site, erase a mark, switch an enhancer off) and measures the change everywhere else, from runs that start from the same state, with an untouched control. First short runs found 12 of 14 CTCF deletions at their own site with a clean control; two companion tests showed that strands cross freely with the default soft repulsion and that a 2 Mb chain alone in its sphere matches a much larger chain only up to a few tens of kb. These numbers are preliminary: the runs were short, and every report now grades its own sampling. Longer versions sized from measured relaxation times, with the region placed among filler beads, are written and not yet run. All numerical, in reduced units; the gene-and-enhancer scan has not been run."
           },
           {
             "name": "Cluster and headless runs",
