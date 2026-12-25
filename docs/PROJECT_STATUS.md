@@ -51,7 +51,9 @@ Asked for by the owner the same day: "I dont understand how you can finish simul
 
 **Plan.** Stage 0, no new simulation: preliminary fit of length and time at 150 kb from the saved 70,000-bead frames (they sampled about 1.8 relaxation times at 150 kb after 0.7 of burn-in; drift at 100 to 200 beads under 2%). Stage 1: the owner decides on the long run with those numbers. Stage 2: the long run. Stage 3: fit both data sets, grade, paper. Nothing was started.
 
-**Checks.** `tests.test_mach2022_reference` (4 tests), `tests.test_research_grade_audit`, `tests.test_sampling`; `research_grade.py --check`; paper rebuilt. Cloud, Python 3.13, no GPU.
+**Stage 0 script (same night).** `tools/calibration/mach2022/analyze_150k.py`: length from the mean-square distance with the control's error subtracted; time from the radial MSD, with the same error added to the simulated distances (one estimator for data and simulation), as the shift along the lag axis that minimizes the log RMSE over 30 to 300 s; both cohesin-free conditions and the authors' ensemble curve; error scaled by 0.75 and 1.25; 95% ranges from resampling chain segments; `--frames` for a drift check. `tests/test_clock_150k.py` (3 tests): on synthetic frames with a known length (20 nm) and time (50 ms) it returns them within 1.5% and 10%. Not yet run on the saved frames; the commands went to the home-PC session through the coordinator.
+
+**Checks.** `tests.test_mach2022_reference` (4 tests), `tests.test_clock_150k` (3 tests), `tests.test_research_grade_audit`, `tests.test_sampling`; `research_grade.py --check`; paper rebuilt. Cloud, Python 3.13, no GPU.
 
 ## Per-quarter clock fits: the fitted time rises 14% through the run; stated range widened (2026-12-25, late evening)
 

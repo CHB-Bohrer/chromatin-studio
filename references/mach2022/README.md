@@ -27,3 +27,15 @@ and simulation alike.
 (`../large-chain/chain-70k-statistics.json`), so these distances imply 23.9 and 22.7 nm
 per bead, against the working 21.3 nm. `tests/test_mach2022_reference.py` repeats this
 arithmetic. No time has been fitted.
+
+**The fit (added 2026-12-25, not yet run on real frames).**
+`tools/calibration/mach2022/analyze_150k.py --traj PARTS --traj PARTS --out FOLDER` fits a
+length and a time per reduced unit to this summary from saved frames of the 70,000-bead
+chain: the length from the mean-square distance with the control's error subtracted, the
+time from the radial MSD, with the same error added to the simulated distances so that data
+and simulation pass through one estimator. It fits both conditions without cohesin, the
+authors' ensemble curve as well, and repeats the fit with the error scaled by 0.75 and
+1.25. `tests/test_clock_150k.py` checks that it recovers a known length and time from
+synthetic frames. Whatever it returns from the present frames is preliminary: they cover
+about 1.8 relaxation times of the 150-bead vector (an extrapolated figure;
+`jusuf2026-clock/sampling_70k.py --sep 150` measures it).
