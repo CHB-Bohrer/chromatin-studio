@@ -105,7 +105,7 @@ With the placeholder rates of these models, K = 4 and K = 16 cannot be told apar
 
 `coarse_1kb` (2,000 beads with 10,000 nucleosome sites, 72 proteins, cohesin, one gene), one cloud CPU core per run (Xeon 2.3 GHz) with four runs side by side, averaged over the equivalence runs above:
 
-| Engine | ms per step | One hour of polymer time (2.6×10⁸ steps at the provisional 3.40 ms per unit) |
+| Engine | ms per step | One hour of polymer time (2.6×10⁸ steps at the provisional 3.40 ms per unit, which is preliminary) |
 | --- | --- | --- |
 | NumPy | 26–34 | 80–100 days |
 | compiled, K = 1 | 10–11 | about 32 days |

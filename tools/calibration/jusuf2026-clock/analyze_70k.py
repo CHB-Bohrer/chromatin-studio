@@ -19,6 +19,8 @@ ap = argparse.ArgumentParser()
 ap.add_argument("src"); ap.add_argument("model"); ap.add_argument("out"); ap.add_argument("traj", nargs="+")
 ap.add_argument("--window", default="20,200")
 ap.add_argument("--max-frames", type=int, default=0, help="use only the first N frames of each trajectory (0 = all)")
+ap.add_argument("--frames", default=None, help="START:STOP, use only these frames of each trajectory (for example 0:625 for the first "
+                                               "quarter of 2,501); shows how far a drift during the run moves the fitted clock")
 ap.add_argument("--allow-partial", action="store_true", help="accept an interrupted segment (status running/failed): its whole frames are used")
 ap.add_argument("--bootstrap", type=int, default=400)
 ap.add_argument("--lags", type=int, default=90)
@@ -79,11 +81,18 @@ def per_segment(d):
                     out.append(x[a0 - bounds[j]:a1 - bounds[j]])
             return np.concatenate(out)
     X = Frames()
-    F = min(len(X), a.max_frames) if a.max_frames else len(X)
+    first, last = 0, len(X)
+    if a.frames:
+        lo, _, hi = a.frames.partition(":")
+        first, last = int(lo or 0), min(int(hi or len(X)), len(X))
+        assert 0 <= first < last, "--frames START:STOP needs 0 <= START < STOP"
+    if a.max_frames:
+        last = min(last, first + a.max_frames)
+    F = last - first
     starts = np.arange(EDGE, n - EDGE - SEP)
     R = np.empty((F, len(starts), 3), dtype=np.float32)
     for s in range(0, F, 200):
-        B = np.asarray(X[s:min(s + 200, F)])
+        B = np.asarray(X[first + s:first + min(s + 200, F)])
         R[s:s + 200] = B[:, starts + SEP] - B[:, starts]
     segs = [(k, min(k + SEG, len(starts))) for k in range(0, len(starts), SEG)]
     segs = [s for s in segs if s[1] - s[0] >= SEG // 2]
@@ -107,7 +116,7 @@ def per_segment(d):
     check = float(np.max(np.abs(np.array(mine) / ref_at - 1)))
     del R
     return {"name": os.path.basename(d.rstrip("/\\")), "seed": m["seed"], "dt": m["dt"], "lag": (offsets * fi).tolist(),
-            "seg_msd": msd, "seg_r2": r2, "burn_in": m.get("burn_in"), "frames": F, "frame_interval": fi,
+            "seg_msd": msd, "seg_r2": r2, "burn_in": m.get("burn_in"), "frames": F, "first_frame": first, "frame_interval": fi,
             "estimator_check_max_rel_diff": check, "pairs": int(len(starts)), "segments": len(segs), "trajectory_segments": len(parts), "status": m["status"]}
 
 
@@ -160,13 +169,13 @@ rng = np.random.default_rng(11)
 runs = [per_segment(d) for d in a.traj]
 n = min(len(r["lag"]) for r in runs)
 assert all(np.allclose(r["lag"][:n], runs[0]["lag"][:n]) for r in runs), "trajectories need equal frame spacing"
-report = {"window_s": WINDOW, "experimental_moments_um2": {"fit": M_FIT, "holdout": M_HOLD},
+report = {"window_s": WINDOW, "frames_option": a.frames, "experimental_moments_um2": {"fit": M_FIT, "holdout": M_HOLD},
           "source_calibration": {"length_nm": 21.0, "time_per_polychrom_step_us": 48.0, "R2_515_implied_by_21nm": M_FIT / 0.021 ** 2},
           "trajectories": {}}
 for r in runs:
     res = analyse(r["name"], r["lag"][:n], r["seg_msd"][:, :n], r["seg_r2"], rng)
     res.update(seed=r["seed"], dt=r["dt"], burn_in=r["burn_in"], frames=r["frames"], pairs=r["pairs"],
-               segments=r["segments"], estimator_check_max_rel_diff=r["estimator_check_max_rel_diff"],
+               first_frame=r["first_frame"], segments=r["segments"], estimator_check_max_rel_diff=r["estimator_check_max_rel_diff"],
                time_s_per_step=res["time_s_per_unit"] * r["dt"])
     report["trajectories"][r["name"]] = res
 if len(runs) > 1:
