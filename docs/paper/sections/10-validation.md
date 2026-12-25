@@ -1,7 +1,7 @@
 <!--
 Section: Validation against theory and experiments
 Update when: any component study, extra check or experimental comparison is added or rerun.
-Code: chromatin_studio/components/*.py, chromatin_studio/influence.py, chromatin_studio/topology.py, chromatin_studio/surroundings.py, chromatin_studio/benchmarks.py, docs/paper/analysis/extra_checks.py.
+Code: chromatin_studio/components/*.py, chromatin_studio/influence.py, chromatin_studio/topology.py, chromatin_studio/surroundings.py, chromatin_studio/sampling.py, chromatin_studio/benchmarks.py, docs/paper/analysis/extra_checks.py, docs/paper/analysis/research_grade.py.
 Data: docs/paper/data/*.json (collected by docs/paper/analysis/collect.py).
 Sources: docs/COMPONENT_STUDIES.md, docs/PROJECT_STATUS.md "Experiment-matched component studies".
 -->
@@ -9,7 +9,7 @@ Sources: docs/COMPONENT_STUDIES.md, docs/PROJECT_STATUS.md "Experiment-matched c
 # Validation: does each part work?
 
 ::: {.box}
-**Short version.** Every mechanism has been run on its own and compared with a closed-form answer; all of those checks pass (figures in Sections 2 to 7). Against experiments, the nucleosome study shows that pioneer-like factors need slower release from nucleosomes, and the HP1α study reproduces the effect of mark density but not of competition.
+**Short version.** Every mechanism has been run on its own and compared with a closed-form answer; all of those checks pass (figures in Sections 2 to 7). Against experiments, the nucleosome study shows that pioneer-like factors need slower release from nucleosomes, and the HP1α study reproduces the effect of mark density but not of competition. Under the research-grade standard adopted on 2026-12-25, 7 of the 30 simulation results in this document are research grade: the closed-form checks of kinetics and diffusion. The other 23, including every comparison with an experiment and every 3D result of the 1 kb model, are **preliminary** and marked so where they appear.
 :::
 
 ## Three kinds of evidence
@@ -24,6 +24,29 @@ Every check carries one of three labels, and they are never mixed:
 
 Experimental checks are further tagged. **Input-matched** means the measurement was used to set the rate, so the check only confirms units. **Tuned** means one parameter was scanned to hit the measurement. Only a **prediction** actually tests the model.
 
+## A second label: research grade or preliminary
+
+The evidence label says what a check is compared with. It does not say whether the run behind it was long enough. A chain keeps a memory of how it was started, and that memory fades on a relaxation time that grows with about the square of the genomic separation. A run shorter than that returns its starting state with noise on top, however many frames it writes, and frames taken close together are not independent samples. Since 2026-12-25 every simulation result therefore carries a second label, set by one rule for the whole project (`docs/RESEARCH_GRADE.md`; code in `chromatin_studio/sampling.py`):
+
+| Label | What it takes |
+|---|---|
+| **Research grade** | The relaxation time τ of the largest scale the conclusion uses was **measured**. At least 5 τ were discarded and 10 τ sampled in each of at least 8 independent replicas (16 for a number that something else is fitted to). Two different kinds of starting state agree, and the second half of the run agrees with the first. Halving the time step, and doubling the chain or its surroundings, changes nothing beyond 2 standard errors. The run's own error bar is at most half of what its check allows. The code was frozen and merged. |
+| **Preliminary** | At least one of these is missing. The number is shown with this word next to it. It is not a conclusion, and nothing is fitted to it. |
+
+A check against an exact formula that passes with a small error bar needs no separate time-step or size run, because the formula is the limit those runs would approach. The thresholds follow published practice for molecular and polymer simulations (Auhl et al. 2003; Chodera 2016; Grossfield et al. 2018; Knapp et al. 2018; Gapsys and de Groot 2020); the list is in `docs/RESEARCH_GRADE.md`. The label says how well the model was sampled. It does not say the model is right.
+
+**How long is long enough, measured.** The relaxation time was measured on the bare 1 kb chain of this model: 2,000 beads, 4 runs of 80,000 time units, 32 locus pairs per separation (figure below). The vector between two loci 5, 10, 14 and 20 kb apart falls to 1/e of its correlation after 227, 853, 1,573 and 3,118 time units. That is τ = 10.8 × $s^{1.89}$ ($s$ in kb), about **20 times the textbook (Rouse) estimate** s²/2.37 that the runs of 2026-12-25 were sized with. A segment inside a longer chain does not relax with one exponential: after one Rouse time its vector still holds 0.80 of its correlation, and after 5 τ still 0.16 to 0.19. For 35 to 125 kb the runs were too short to resolve τ; the estimates are about 8,900, 16,000, 24,000 and 33,000 time units, levelling off because the 2 Mb chain's own sphere limits how far apart two loci can get. With the provisional clock, 33,000 time units is about 110 seconds.
+
+A research-grade result therefore needs, per replica, about 12,800 time units at 10 kb, 47,000 at 20 kb and 500,000 at 125 kb in a 2 Mb model (6.6 hours on one CPU core with the compiled engine), and 8 such replicas. The longest sampled time on 2026-12-25 was 7,500 time units, which settles a 2 Mb model up to about 8 kb. This measurement itself used 4 runs from one kind of start: it sizes runs, and each study still measures τ in its own run.
+
+![**How slowly the 1 kb chain forgets a conformation.** Left: correlation of the vector between two loci against lag, for three separations; diamonds mark the textbook (Rouse) time of each, where the correlation is still about 0.8. Right: the time to reach 1/e against separation. Filled points were measured in runs at least 10 times longer; open points are estimates from runs too short to resolve them. Dashed: textbook estimate. Grey band: the sampled time of the 1 kb runs of 2026-12-25. Bare chain, 2,000 beads, 4 runs of 80,000 time units, compiled engine, cloud CPU (`data/relaxation-1kb.json`).](figures/val-relaxation.svg){#fig:relaxation width=100%}
+
+**Where every result stands.** The table is generated from the recorded facts of each run (`data/research-grade-audit.json`), so a label changes only when a rerun changes the facts.
+
+@include data/research-grade-table.md
+
+**Reading the table.** The 7 research-grade results are closed-form checks of constant-rate kinetics and diffusion, where the relaxation time is known exactly and the runs cover many of them. The 23 preliminary results fall into four groups. Three checks (ideal chain, worm-like chain, tethers) passed only because their error bar was as wide as the allowed deviation. Six results rest on 1 to 4 replicas with nothing else checked, among them all three comparisons with experiments below. Seven come from the 1 kb studies of 2026-12-25: six are shorter than the chain's own relaxation time, which is every 3D result of that day, and the 1D CTCF scan has a long enough production but a burn-in of 4.3 cohesin lifetimes where 5 are needed, no halved reaction interval and no run from merged code. Seven are long calibration runs, the clocks among them, whose relaxation time was never measured, so their length cannot be judged. None of the 23 is known to be wrong; the runs cannot yet show that they are right. The reruns that would settle each one, with their cost in computer time, are listed in `docs/RESEARCH_GRADE.md`.
+
 ## Summary of mechanism checks
 
 @include data/checks-table.md
@@ -31,6 +54,8 @@ Experimental checks are further tagged. **Input-matched** means the measurement 
 The analytical checks were rerun for this document on the current code (NumPy engine, Linux, 4 processes), except where the table says otherwise. Standard-scale runs from 2026-11-15 on the project's Windows machine gave the same outcomes (`docs/PROJECT_STATUS.md`).
 
 ## Experiment 1: nucleosomes and transcription-factor kinetics (Donovan et al.)
+
+**[Preliminary]** 3 replicas per case, and the relaxation time, the time step and the size of the confinement were not checked. The 100-fold miss of blocking alone is far larger than the 2% scatter between replicas. Whether the slower-release rule lands inside the measured ranges is the part that needs the research-grade rerun.
 
 **The question.** Single-molecule experiments measured how much a nucleosome slows a factor's binding and its release, for four yeast factors. Separately, titrations measured the overall affinity for nucleosomal versus naked DNA. If the two kinds of measurement are consistent, plugging the kinetic changes into a 3D search with rebinding should reproduce the affinity ratios.
 
@@ -44,6 +69,8 @@ The analytical checks were rerun for this document on the current code (NumPy en
 
 ## Experiment 2: HP1α and H3K9me3 density (Kilic et al. 2015)
 
+**[Preliminary]** 3 replicas per case. The tuned point misses its window by 0.01 with a standard error of 0.11, so that check cannot decide either way, and the model's error bars were not recorded for the figure.
+
 **The question.** HP1α stays longer on nucleosome arrays with more H3K9me3, which the authors attribute to fast rebinding at neighbouring marked nucleosomes. Can rebinding alone reproduce this, and the effect of adding unlabelled competitor HP1α?
 
 **The model.** A 12-bead array (one bead per nucleosome, the 200 bp reference scale) with 0 to 100% of beads marked, and one tagged reader. In the 1 kb model a 12-nucleosome array is about two and a half beads, and the reader binds and rebinds among the nucleosome sites inside them; that version has not been run yet. Release from marked and unmarked beads is set from the measured residences. One association hazard is tuned to the 100%-array residence ratio; everything else is a prediction.
@@ -54,6 +81,8 @@ The analytical checks were rerun for this document on the current code (NumPy en
 
 ## Experiment 3: Sox2 search on bare chromatin
 
+**[Preliminary]** 2 replicas per case; relaxation time, time step and size not checked.
+
 The `tf_binding` study takes the measured Sox2 bound residence times as inputs and scans the association hazard. 13 of 15 checks pass. The free interval between bindings scales as one over the hazard (9.9, 4.9 and 2.5 time units for hazards 0.08, 0.165 and 0.33). The measured 3.5 s lies between scan points, so the chosen point fails the interval and the trial count while its bound fraction (0.27 against 0.235 ± 0.047) passes. Interpolation suggests a hazard near 0.235 would meet all three. Lower diffusion barely changes the averages but makes rebinding cluster in time.
 
 ## Experiment 4: cohesin and the Fbn2 locus
@@ -61,6 +90,8 @@ The `tf_binding` study takes the measured Sox2 bound residence times as inputs a
 The `fbn2_cohesin` study compares anchor separation with and without cohesin and CTCF against the Fbn2 live-cell data. It has not been run yet.
 
 ## Reference model: Jusuf et al. 2026 at 1 kb and at 200 bp
+
+**[Preliminary]** (3D part) 3 replicas of 4 cohesin lifetimes, of which 1 is discarded: about 9 independent samples per case.
 
 The `resolution_jusuf2026` study takes a published simulation as its reference, not a measurement. Its 1D part reproduces the source model's CTCF looping probabilities to 0.004 on average, at 1 kb and with the layout moved to 200 bp beads (Section 5). Its 3D part compares the source forces at 1 kb with this repository's 200 bp nucleosome-unit mechanics on one 200 kb window: contact-probability slope, the contact gain from the 3 kT enhancer–promoter attraction, and CPU cost. The standard 3D run (3 replicas × 4 cohesin lifetimes) puts the 200 bp model at 5.3 times the CPU per cohesin lifetime. Its contact-slope check fails (10–100 kb: −0.68 at 1 kb, −0.10 at 200 bp), and the failure is a design artifact, not a resolution effect. Each model's sphere was sized from bead packing in its own units, so after length matching the 200 bp chain had about 2.5 times less volume and filled it by 15–20 kb. The enhancer–promoter gains are within sampling error. A rerun with equal physical volume (scale `matched_volume`) is defined but not yet run. The general lesson is that a window in its own wall distorts structure beyond about 50 kb at either bead size.
 

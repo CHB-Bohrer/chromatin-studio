@@ -792,6 +792,57 @@ def study_panels(name, study, figure_ids, size, titles=None, thin=None):
     save(fig, name)
 
 
+@figure("val-relaxation", ["relaxation-1kb.json"])
+def val_relaxation():
+    """How slowly the bare 1 kb chain forgets a conformation: correlation of the vector between two loci."""
+    d = data("relaxation-1kb.json")
+    rows = d["separations"]
+    fig, (left, right) = plt.subplots(1, 2, figsize=(9.6, 3.5))
+    for row, color in zip([r for r in rows if r["separation_kb"] in (5, 20, 125)], HUES):
+        left.plot(row["acf_lags"], row["acf"], "-", color=color, label=f"{row['separation_kb']} kb apart")
+        left.plot([row["rouse"]], [np_interp(row["rouse"], row["acf_lags"], row["acf"])], "D", mfc="white", mec=color, ms=6, mew=1.3, zorder=4)
+    left.plot([], [], "D", mfc="white", mec=MUTED, ms=6, mew=1.3, ls="none", label="textbook (Rouse) time")
+    left.axhline(math.exp(-1), color=REF, ls="--", lw=1.3)
+    left.text(2.4, math.exp(-1) + 0.02, "1/e", color=MUTED, fontsize=8)
+    left.set_xscale("log")
+    left.set_xlim(2, 40000)
+    left.set_ylim(0, 1.02)
+    left.set_xlabel("lag (time units)")
+    left.set_ylabel("correlation of the separation vector")
+    left.set_title("A pair of loci keeps its orientation for long", loc="left")
+    left.legend(loc="lower left")
+    ok = [r for r in rows if r["resolved"]]
+    open_ = [r for r in rows if not r["resolved"]]
+    seps = [r["separation_kb"] for r in rows]
+    fit = d["fit"]
+    right.axhspan(240, 7500, color=BAND, zorder=0)
+    right.text(4.6, 5000, "sampled time, runs of 2026-12-25", color=MUTED, fontsize=7.5, va="center")
+    right.plot(seps, [fit["A"] * s ** fit["B"] for s in seps], "-", color=BLUE, lw=1.4, zorder=2,
+               label=f"fit to 5-20 kb: {fit['A']:.1f} x s^{fit['B']:.2f}")
+    model(right, [r["separation_kb"] for r in ok], [r["tau"] for r in ok], label="measured (run at least 10 times longer)")
+    right.plot([r["separation_kb"] for r in open_], [r["tau"] or d["tau_125_kb_burn_in_10000"] for r in open_], "o", mfc="white", mec=BLUE,
+               ms=7, mew=1.4, zorder=3, label="estimate, run too short to resolve it")
+    reference(right, seps, [r["rouse"] for r in rows], label="textbook (Rouse) estimate")
+    right.set_xscale("log")
+    right.set_yscale("log")
+    right.set_xticks([5, 10, 20, 50, 125])
+    right.get_xaxis().set_major_formatter(matplotlib.ticker.ScalarFormatter())
+    right.set_xlabel("separation of the two loci (kb)")
+    right.set_ylabel("relaxation time (time units)")
+    right.set_title("Relaxation time against separation", loc="left")
+    right.legend(loc="lower right", fontsize=7.5)
+    fig.tight_layout()
+    save(fig, "val-relaxation")
+
+
+def np_interp(x, xs, ys):
+    """Linear interpolation on a short list (keeps this file free of numpy)."""
+    for (x0, y0), (x1, y1) in zip(zip(xs, ys), zip(xs[1:], ys[1:])):
+        if x0 <= x <= x1:
+            return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    return ys[-1]
+
+
 @figure("trust-environment", ["component-environment_size.json"])
 def trust_environment():
     study_panels("trust-environment", "environment_size", [("r2_over_s", "r2_over_s_more"), "contact_probability", "onset"], (11.0, 4.4),
