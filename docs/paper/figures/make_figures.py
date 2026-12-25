@@ -611,6 +611,97 @@ def cal_200bp():
 
 # ---------------------------------------------------------------- driver
 
+# ---------------------------------------------------------------- Section 10: influence and trust tests
+
+def _nan(values):
+    return [float("nan") if v is None else v for v in values]
+
+
+def _numeric(spec):
+    """A report figure with missing values as NaN, so matplotlib leaves gaps."""
+    out = dict(spec)
+    out["series"] = []
+    for s in spec["series"]:
+        s = dict(s)
+        for key in ("x", "y", "low", "high"):
+            if s.get(key) is not None and not any(isinstance(v, str) for v in s[key]):
+                s[key] = _nan(s[key])
+        out["series"].append(s)
+    return out
+
+
+def study_panels(name, study, figure_ids, size, titles=None):
+    d = data(f"component-{study}.json")
+    specs = {f["id"]: f for f in d.get("figures") or []}
+    fig, axes = plt.subplots(1, len(figure_ids), figsize=size)
+    axes = [axes] if len(figure_ids) == 1 else list(axes)
+    for k, (ax, fid) in enumerate(zip(axes, figure_ids)):
+        draw_report_figure(ax, _numeric(specs[fid]))
+        if titles:
+            ax.set_title(titles[k], loc="left")
+        ax.legend(loc="best", fontsize=7)
+    fig.tight_layout()
+    save(fig, name)
+
+
+@figure("trust-environment", ["component-environment_size.json"])
+def trust_environment():
+    study_panels("trust-environment", "environment_size", ["r2_over_s", "contact_probability", "onset"], (11.0, 3.3),
+                 ["Distance between loci", "Contact probability", "Where the wall starts to matter"])
+
+
+@figure("trust-crossing", ["component-strand_crossing.json"])
+def trust_crossing():
+    study_panels("trust-crossing", "strand_crossing", ["rate", "intermixing", "msd"], (11.0, 3.3),
+                 ["Crossing rate against barrier", "Mixing of territories", "Bead displacement"])
+
+
+@figure("influence-ctcf", ["component-region_influence.json"])
+def influence_ctcf():
+    """Influence matrix of the CTCF scan (rows: deleted site, columns: 20 kb bins) and its distance profile."""
+    from matplotlib.colors import LinearSegmentedColormap
+
+    d = data("component-region_influence.json")
+    block = d["summary"]["ctcf_scan"]
+    kb = block["bins_kb"]
+    perturbations = block["perturbations"]
+    specs = {f["id"]: f for f in d["figures"]}
+    cmap = LinearSegmentedColormap.from_list("influence", [BLUE, "#ffffff", ORANGE])
+    fig, axes = plt.subplots(1, 3, figsize=(11.0, 3.6), gridspec_kw={"width_ratios": [1.25, 1.25, 1.0]})
+    for ax, key, title in ((axes[0], "cohesin_legs", "Cohesin legs per 20 kb bin"),
+                           (axes[1], "loop_coverage", "Loop coverage")):
+        rows = block["matrix"][key]["rows"]
+        matrix = [_nan(rows[p["id"]]["delta"]) for p in perturbations]
+        limit = max(abs(v) for row in matrix for v in row if not math.isnan(v)) or 1.0
+        limit = limit if key == "cohesin_legs" else 0.6 * limit
+        image = ax.imshow(matrix, aspect="auto", cmap=cmap, vmin=-limit, vmax=limit, interpolation="nearest",
+                          extent=[kb[0] - 10, kb[-1] + 10, len(perturbations) - 0.5, -0.5])
+        for row, p in enumerate(perturbations):
+            ax.plot([p["source"][0]], [row], marker="|", color=INK, markersize=7, markeredgewidth=1.2)
+            hits = rows[p["id"]]["significant"]
+            ax.plot([kb[b] for b in hits], [row + 0.33] * len(hits), ".", color=INK, markersize=2.5)
+        ax.set_yticks(range(len(perturbations)))
+        ax.set_yticklabels([str(p["source"][0]) for p in perturbations], fontsize=7)
+        ax.set_xlabel("genomic position (kb)")
+        ax.set_ylabel("deleted CTCF site (kb)" if key == "cohesin_legs" else "")
+        ax.set_title(title, loc="left")
+        ax.grid(False)
+        bar = fig.colorbar(image, ax=ax, fraction=0.046, pad=0.02)
+        bar.ax.tick_params(labelsize=7)
+        bar.set_label("perturbed - baseline", fontsize=7)
+    draw_report_figure(axes[2], _numeric(specs["ctcf_distance"]))
+    axes[2].set_title("Reach along the chain", loc="left")
+    axes[2].legend(loc="best", fontsize=7)
+    fig.tight_layout()
+    save(fig, "influence-ctcf")
+
+
+@figure("influence-domains", ["component-region_influence.json"])
+def influence_domains():
+    study_panels("influence-domains", "region_influence", ["domain_profiles", "domain_pairs", "domain_time"], (11.0, 3.3),
+                 ["Contacts along the chain", "Contacts between domain pairs", "Untouched pair over time"])
+
+
 STYLE_SOURCE = "".join(inspect.getsource(f) for f in (draw_report_figure, report_panels, checks_panel, box, arrow,
                                                        model, reference, measured, relaxation, save))
 
