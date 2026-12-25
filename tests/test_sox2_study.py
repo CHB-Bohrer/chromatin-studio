@@ -1,4 +1,4 @@
-"""The Sox2 study's run machinery: engines, exact continuation and the preliminary/converged grade."""
+"""The Sox2 study's run machinery: engines, exact continuation, start kinds and the research-grade label."""
 
 import copy
 import importlib.util
@@ -8,7 +8,8 @@ import unittest
 
 import numpy as np
 
-from chromatin_studio.components import runner
+from chromatin_studio import sampling
+from chromatin_studio.components import core, runner, sox2_grade
 from chromatin_studio.components import sox2_locus as study
 from chromatin_studio.loci import REFERENCES
 
@@ -86,8 +87,9 @@ class ProductionScaleTests(unittest.TestCase):
     def test_production_settings_are_the_physical_ones(self):
         params = runner.parameters("sox2_locus", "production")
         self.assertEqual((params["time_compression"], params["dt"], params["engine"]), (1.0, 0.004, "compiled"))
-        self.assertLessEqual(params["dt"], study.CONVERGENCE["baseline_dt"])
-        self.assertGreaterEqual(params["replicas"], study.CONVERGENCE["replicas"])
+        self.assertLessEqual(params["dt"], sox2_grade.BASELINE_DT)
+        self.assertGreaterEqual(params["replicas"], sampling.MIN_REPLICAS)
+        self.assertEqual(params["compact_from_replica"], params["replicas"] // 2)
         self.assertEqual(round(params["sample_units"] / params["dt"]) % params["reaction_interval"], 0)
         config = study.build_config(params, CASE, 3)
         from chromatin_studio.surroundings import describe, particles_for_separation
@@ -108,79 +110,155 @@ class ProductionScaleTests(unittest.TestCase):
             study._engine(params, study.build_config(params, CASE, 21), True)
 
 
-class ConvergenceTests(unittest.TestCase):
-    def test_autocorrelation_time_of_a_known_process(self):
-        rng = np.random.default_rng(5)
-        rows, closed = study._autocorrelation_time([correlated(rng, 6000, 0.9) for _ in range(6)])
-        self.assertTrue(closed)
-        self.assertAlmostEqual(rows, 9.5, delta=2.0)
-        rows, closed = study._autocorrelation_time([rng.normal(size=500) for _ in range(6)])
-        self.assertTrue(closed)
-        self.assertAlmostEqual(rows, 0.5, delta=0.3)
-        # A run much shorter than its memory cannot give the time, and says so.
-        _, closed = study._autocorrelation_time([correlated(rng, 40, 0.995) for _ in range(3)])
-        self.assertFalse(closed)
-        # Replicas that sit at different levels count as unrelaxed, not as independent samples.
-        rows, closed = study._autocorrelation_time([rng.normal(size=400) + offset for offset in (-3.0, 0.0, 3.0)])
-        self.assertFalse(closed)
-        self.assertGreater(rows, 20)
+def vectors_with_memory(rng, rows, memory, pairs=1, scale=8.0):
+    """Stationary 3D vectors whose autocorrelation is memory**lag."""
+    return scale * np.stack([np.stack([correlated(rng, rows, memory) for _ in range(3)], axis=1) for _ in range(pairs)], axis=1)
 
-    def records(self, rng, replicas=6, rows=3000, memory=0.5, burn=2000.0, offset=0.0):
+
+class GradeTests(unittest.TestCase):
+    """The label is the shared standard's (chromatin_studio.sampling); these test what this study feeds it."""
+
+    interval = 100.0          # time units between stored vectors and between series rows
+
+    def record(self, rng, rows=1500, memory=0.5, burn=2000.0, start="walk", squeeze=1.0, with_vectors=True,
+               series_memory=0.3, shift=0.0):
         reference = json.loads((REFERENCES / "large-chain" / "chain-70k-statistics.json").read_text(encoding="utf-8"))
         free = np.exp(np.interp(np.log(study.R2_SEPARATIONS), np.log(reference["separations_beads"]),
                                 np.log(reference["mean_square_distance"])))
-        made = []
-        for _ in range(replicas):
-            values = np.column_stack([10.0 + offset + correlated(rng, rows, memory) for _ in study.SERIES_NAMES])
-            made.append({"series": {"names": study.SERIES_NAMES, "block_units": 10.0, "values": values.tolist()},
-                         "burn_in_units": burn, "samples": 100, "r2_separations": study.R2_SEPARATIONS,
-                         "r2_sum": (100 * free).tolist()})
+        names = list(study.PAIRS)
+        vectors = {name: vectors_with_memory(rng, rows, memory)[:, 0] for name in names}
+        values = np.column_stack([10.0 + shift + correlated(rng, rows, series_memory) for _ in study.SERIES_NAMES])
+        for name in names:
+            values[:, study.SERIES_INDEX[f"d2_{name}"]] = np.sum(vectors[name] ** 2, axis=1)
+        lags = [1, 2, 3, 5, 8, 12, 20, 30, 50]
+        made = {"series": {"names": study.SERIES_NAMES, "block_units": self.interval, "values": values.tolist()},
+                "burn_in_units": burn, "time_done": burn + rows * self.interval, "samples": 100, "engine": "compiled",
+                "start": start, "r2_separations": study.R2_SEPARATIONS, "r2_sum": (100 * squeeze * free).tolist(),
+                "msd": {"lag_units": [lag * self.interval for lag in lags],
+                        "pairs": {name: {"sum": [float(np.sum((v[lag:] - v[:-lag]) ** 2)) for lag in lags],
+                                         "count": [rows - lag for lag in lags]} for name, v in vectors.items()}}}
+        if with_vectors:
+            made["vectors"] = {"interval_units": self.interval, "pairs": {name: v.tolist() for name, v in vectors.items()}}
         return made
 
-    def test_the_grade_needs_every_criterion(self):
-        rng = np.random.default_rng(8)
-        params = runner.parameters("sox2_locus", "production")
-        good = {"extrusion": self.records(rng), "bare": self.records(rng), "extrusion_ep": []}
-        grade, criteria, tables = study._convergence(params, good, "extrusion")
-        self.assertEqual(grade, "converged", [c for c in criteria if not c["passed"]])
-        self.assertEqual(set(tables), {"extrusion", "bare"})
-        self.assertAlmostEqual(tables["bare"]["r2_125"]["tau_units"], 15.0, delta=5.0)
+    def group(self, rng, replicas=8, **settings):
+        return [self.record(rng, start="walk" if k < (replicas + 1) // 2 else "compact", **settings) for k in range(replicas)]
 
-        def failed(changed_params=None, **changed):
-            pooled = dict(good, **changed)
-            grade, criteria, _ = study._convergence(dict(params, **(changed_params or {})), pooled, "extrusion")
-            self.assertEqual(grade, "preliminary")
-            return {c["id"] for c in criteria if not c["passed"]}
+    def checks(self, sem=0.01):
+        return [core.check("example", "A check precise enough to fail", 1.0, 1.0, evidence=core.EXPERIMENTAL, sem=sem,
+                           low=0.8, high=1.2)]
 
-        self.assertEqual(failed({"time_compression": 4.0}), {"extrusion_speed"})
-        self.assertEqual(failed({"dt": 0.01}), {"time_step"})
-        self.assertEqual(failed(extrusion=self.records(rng, replicas=3, rows=6000)), {"replicas_extrusion"})
-        self.assertEqual(failed(extrusion=self.records(rng, burn=20.0)), {"sampling_extrusion"})        # burn-in too short
-        self.assertEqual(failed(extrusion=self.records(rng, rows=40)), {"sampling_extrusion"})          # too few samples
-        self.assertEqual(failed(bare=self.records(rng, memory=0.999)), {"sampling_bare"})               # never relaxes
-        self.assertEqual(failed(bare=[]), {"surroundings"})                                             # not tested
-        squeezed = self.records(rng)
-        for record in squeezed:
-            record["r2_sum"] = (0.7 * np.asarray(record["r2_sum"])).tolist()
-        self.assertEqual(failed(bare=squeezed), {"surroundings"})
-        drifting = self.records(rng)
+    def grade(self, pooled, params=None, checks=None):
+        params = dict(runner.parameters("sox2_locus", "production"), **(params or {}))
+        return sox2_grade.grade_report(params, pooled, "extrusion", self.checks() if checks is None else checks,
+                                       ["extrusion", "extrusion_ep", "extrusion_half_dt"])
+
+    def test_relaxation_time_is_the_same_from_vectors_and_from_the_recorded_msd(self):
+        rng = np.random.default_rng(3)
+        memory = 0.9                                     # 1/e after 1 / -ln(0.9) = 9.49 rows
+        records = [self.record(rng, rows=4000, memory=memory) for _ in range(4)]
+        from_vectors = sox2_grade.relaxation(records, sox2_grade.LONG_PAIRS)
+        self.assertEqual(from_vectors["source"], "stored separation vectors")
+        self.assertTrue(from_vectors["resolved"])
+        self.assertAlmostEqual(from_vectors["tau"], 949.0, delta=120.0)
+        for record in records:
+            del record["vectors"]
+        from_msd = sox2_grade.relaxation(records, sox2_grade.LONG_PAIRS)
+        self.assertIn("two-point", from_msd["source"])
+        self.assertTrue(from_msd["resolved"])
+        self.assertAlmostEqual(from_msd["tau"], from_vectors["tau"], delta=60.0)
+        # A run shorter than ten relaxation times does not resolve it, and one that never decays reports a bound.
+        short = [self.record(rng, rows=60, memory=memory) for _ in range(4)]
+        self.assertFalse(sox2_grade.relaxation(short, sox2_grade.LONG_PAIRS)["resolved"])
+        frozen = [self.record(rng, rows=60, memory=0.9999, with_vectors=False) for _ in range(4)]
+        found = sox2_grade.relaxation(frozen, sox2_grade.LONG_PAIRS)
+        self.assertIsNone(found["tau"])
+        self.assertFalse(found["resolved"])
+        self.assertGreater(found["lower_bound"], 0)
+
+    def test_the_label_is_the_shared_standards_and_needs_every_criterion(self):
+        rng = np.random.default_rng(12)
+        good = {"extrusion": self.group(rng), "bare": self.group(rng), "extrusion_half_dt": self.group(rng, replicas=4)}
+        grade, details = self.grade(good)
+        self.assertEqual(grade["label"], "research_grade", grade["summary"])
+        self.assertEqual(grade["standard_version"], sampling.STANDARD_VERSION)
+        self.assertEqual(grade["starts"], ["compact", "walk"])
+        self.assertEqual(set(details), {"extrusion", "bare"})
+        identifiers = {c["id"] for c in grade["criteria"]}
+        self.assertTrue({"relaxation_time", "burn_in", "production", "replicas", "stationarity", "starts", "time_step",
+                         "system_size", "precision", "provenance", "extrusion_speed", "baseline_time_step",
+                         "surroundings"} <= identifiers)
+
+        # Comparisons between small groups of replicas are noisy, so a freshly drawn group can trip one more
+        # criterion by chance; where data are redrawn the test asks only that the intended one is among them.
+        def unmet(params=None, checks=None, **changed):
+            grade, _ = self.grade(dict(good, **changed), params, checks)
+            self.assertEqual(grade["label"], "preliminary", grade["summary"])
+            return set(grade["unmet"])
+
+        self.assertEqual(unmet({"time_compression": 4.0}), {"extrusion_speed"})
+        self.assertEqual(unmet({"dt": 0.01}), {"baseline_time_step"})
+        self.assertIn("replicas", unmet(extrusion=self.group(rng, replicas=6)))
+        self.assertIn("burn_in", unmet(extrusion=self.group(rng, burn=200.0)))
+        self.assertIn("production", unmet(extrusion=self.group(rng, rows=60, memory=0.9)))
+        self.assertIn("relaxation_time", unmet(extrusion=self.group(rng, rows=60, memory=0.97)))
+        one_start = [dict(record, start="walk") for record in good["extrusion"]]
+        self.assertEqual(unmet(extrusion=one_start), {"starts"})
+        self.assertEqual(unmet(extrusion_half_dt=[]), {"time_step"})
+        self.assertIn("time_step", unmet(extrusion_half_dt=self.group(rng, replicas=4, shift=3.0)))
+        self.assertEqual(unmet(bare=[]), {"system_size", "surroundings"})
+        self.assertEqual(unmet(bare=[dict(r, r2_sum=(0.7 * np.asarray(r["r2_sum"])).tolist()) for r in good["bare"]]), {"system_size", "surroundings"})
+        self.assertEqual(unmet(checks=self.checks(sem=0.5)), {"precision"})
+        drifting = self.group(rng)
         for record in drifting:
             values = np.asarray(record["series"]["values"])
-            values[: len(values) // 2] += 0.5
+            values[: len(values) // 2] += 1.0
             record["series"]["values"] = values.tolist()
-        self.assertEqual(failed(extrusion=drifting), {"sampling_extrusion"})
-        old = [{key: value for key, value in record.items() if key != "series"} for record in good["extrusion"]]
-        self.assertEqual(failed(extrusion=old), {"sampling_extrusion"})                                 # runs without series
+        self.assertIn("stationarity", unmet(extrusion=drifting))
+        # Runs made before engines and series were recorded cannot be graded above preliminary.
+        old = [{key: value for key, value in record.items() if key not in ("series", "vectors", "engine")}
+               for record in good["extrusion"]]
+        self.assertTrue({"relaxation_time", "stationarity", "provenance"} <= unmet(extrusion=old))
 
-    def test_a_short_run_reports_itself_as_preliminary(self):
+    def test_reports_carry_the_label(self):
         with tempfile.TemporaryDirectory() as folder:
             report = runner.run("sox2_locus", folder, scale="smoke", replicas=1,
                                 overrides={"run_units": 8.0, "sample_units": 1.0})
         self.assertEqual(report["failed_jobs"], [], report.get("job_outcomes"))
+        self.assertEqual(report["grade"], "smoke")
+        self.assertTrue(report["findings"][0].startswith("SMOKE TEST."))
+        self.assertEqual(report["summary"]["sampling"]["label"], "smoke")
+        with tempfile.TemporaryDirectory() as folder:
+            report = runner.run("sox2_locus", folder, scale="pilot", replicas=1, only_cases=["bare"],
+                                overrides={"run_units": 8.0, "sample_units": 1.0})
         self.assertEqual(report["grade"], "preliminary")
-        self.assertTrue(report["findings"][0].startswith("PRELIMINARY."))
-        self.assertEqual(report["summary"]["convergence"]["grade"], "preliminary")
-        self.assertFalse(all(c["passed"] for c in report["summary"]["convergence"]["criteria"]))
+        self.assertTrue(report["findings"][0].startswith("PRELIMINARY (research-grade standard"))
+        self.assertIn("replicas", report["summary"]["sampling"]["unmet"])
+
+
+class StartAndCompanionTests(unittest.TestCase):
+    def test_second_start_kind_and_half_time_step_companion(self):
+        base = tiny(compact_from_replica=1, companion_replicas=1)
+        seed = base["seed"]
+        plain = study.simulate(base, CASE, seed, lambda observables: None)
+        compact = study.simulate(base, CASE, seed + 1, lambda observables: None)
+        self.assertEqual((plain["start"], compact["start"]), ("walk", "compact"))
+        self.assertEqual(len(plain["study_versions"]), 1)
+        self.assertEqual(len(plain["vectors"]["pairs"]["alexander_sox2_scr"]), plain["samples"])
+        # The compressed start begins smaller and is being pushed back out.
+        self.assertLess(compact["series"]["values"][0][study.SERIES_INDEX["rg2"]],
+                        plain["series"]["values"][0][study.SERIES_INDEX["rg2"]])
+        half = {"id": "extrusion_half_dt", **study.CASES["extrusion_half_dt"]}
+        companion = study.simulate(base, half, seed + 2000, lambda observables: None)
+        self.assertAlmostEqual(companion["dt"], 0.5 * plain["dt"])
+        self.assertEqual(companion["samples"], plain["samples"])
+        self.assertEqual(companion["steps_done"], 2 * plain["steps_done"])
+        skipped = study.simulate(base, half, seed + 2001, lambda observables: None)
+        self.assertEqual(skipped["samples"], 0)
+        # A compressed start has its own checkpoint signature; a plain one keeps the earlier form.
+        self.assertNotIn("start", json.loads(study._signature(base, CASE, seed, 100, 200)))
+        self.assertEqual(json.loads(study._signature(base, CASE, seed, 100, 200, "compact"))["start"], "compact")
+        self.assertNotIn("scale_name", json.loads(study._signature(base, CASE, seed, 100, 200))["params"])
 
 
 if __name__ == "__main__":

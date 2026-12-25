@@ -30,14 +30,17 @@ beyond about 100 kb (docs/JUSUF2026.md); the contact radius of Micro-C is not
 known, so three radii are reported; ``pilot`` and ``standard`` run extrusion 16
 and 4 times faster than the clock allows (processivity unchanged) at dt 0.01.
 
-Which runs count. Every report carries a grade. It is ``preliminary`` unless
-the run meets the criteria in ``CONVERGENCE``: extrusion at its physical speed,
-the baseline time step, surroundings that leave the bare chain's distances
-within 10% of the 70,000-bead chain at the compared separations, enough
-replicas, and for every compared quantity a burn-in and a sampled time that
-are long against its *measured* autocorrelation time, with no drift. Only the
-``production`` scale is built to meet them; ``smoke``, ``pilot``, ``standard``
-and ``dynamics`` are trials and say so in their first finding.
+Which runs count. Every report carries the label of the project's shared
+research-grade standard (``chromatin_studio.sampling.grade``, gathered for
+this study in ``sox2_grade.py``): ``research_grade``, ``preliminary`` or
+``smoke``. It asks for a measured relaxation time of the separation vector at
+the largest separation compared, a burn-in of 5 and a production of 10 of
+them per replica, 8 replicas, no drift, two kinds of starting state, a
+companion at half the time step, a system-size test and checks precise enough
+to fail. This study adds extrusion at its physical speed, the baseline time
+step and a bare chain within 10% of the 70,000-bead chain. Only the
+``production`` scale is built to meet all of it; the other scales are trials
+and say so in their first finding.
 
 Engines: ``engine`` selects the reference engine (``numpy``), the compiled
 engine or the OpenMM coupled engine (docs/FAST_ENGINES.md; statistically
@@ -47,17 +50,21 @@ and continues from them, also into a longer run.
 """
 
 import csv
+import hashlib
 import json
 import math
 import os
 import time
 import warnings
+from pathlib import Path
 
 import numpy as np
 from scipy.spatial import cKDTree
 
 from ..engine import Simulation
 from ..loci import REFERENCES, bead_of, sox2_annotation, sox2_locus_config, sphere_radius
+from .run_sizing import replica_index, set_positions
+from .sox2_grade import grade_report
 from .core import (EXPERIMENTAL, KB1_CLOCK, NUMERICAL, band, check, figure, mean_sem, series, source,
                    validated)
 
@@ -80,6 +87,7 @@ SERIES_NAMES = ([f"r2_{s}" for s in R2_SEPARATIONS] + [f"d2_{name}" for name in 
                 + ["contacts_short", "contacts_long", "sox2_scr_contacts", "rg2", "mean_loop"])
 SERIES_INDEX = {name: k for k, name in enumerate(SERIES_NAMES)}
 SERIES_ROWS = 4000
+VECTOR_ROWS = 2000
 
 STUDY = {
     "id": "sox2_locus",
@@ -106,63 +114,74 @@ STUDY = {
                used_as="model input"),
     ],
     "scales": {
-        "smoke": {"dt": 0.01, "run_units": 40.0, "burn_in_fraction": 0.25, "sample_units": 4.0,
+        "smoke": {"scale_name": "smoke", "dt": 0.01, "run_units": 40.0, "burn_in_fraction": 0.25, "sample_units": 4.0,
                   "time_compression": 400.0, "cutoffs": [1.5, 2.0, 3.0], "map_cutoff": 3.0, "map_bin": 5,
                   "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "flank_kb": 0, "partial_every": 200,
                   "cases": ["extrusion", "bare"], "replicas": 1, "seed": 3405, "engine": "numpy", "reaction_interval": 1,
                   "burn_in_units": None, "checkpoint_dir": None, "checkpoint_minutes": 20, "platform": None,
-                  "device_index": None, "long_range_kb": 500, "surroundings_particles": None},
+                  "device_index": None, "long_range_kb": 500, "surroundings_particles": None, "compact_from_replica": None,
+                  "companion_replicas": None},
         # Exploratory: fits a cloud session. Extrusion and unloading run 16 times
         # faster than the 1 kb clock allows (processivity unchanged) and dt is
         # 0.01, the engine's upper limit, instead of the baseline's 0.004.
-        "pilot": {"dt": 0.01, "run_units": 10000.0, "burn_in_fraction": 0.25, "sample_units": 4.0,
+        "pilot": {"scale_name": "pilot", "dt": 0.01, "run_units": 10000.0, "burn_in_fraction": 0.25, "sample_units": 4.0,
                   "time_compression": 16.0, "cutoffs": [1.5, 2.0, 3.0], "map_cutoff": 3.0, "map_bin": 5,
                   "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "flank_kb": 0, "partial_every": 250,
                   "cases": ["extrusion", "bare"], "replicas": 4, "seed": 3405, "engine": "numpy", "reaction_interval": 1,
                   "burn_in_units": None, "checkpoint_dir": None, "checkpoint_minutes": 20, "platform": None,
-                  "device_index": None, "long_range_kb": 500, "surroundings_particles": None},
+                  "device_index": None, "long_range_kb": 500, "surroundings_particles": None, "compact_from_replica": None,
+                  "companion_replicas": None},
         # Contact map and distances. Extrusion and unloading run 4 times faster than
         # the clock allows, so a replica spans three cohesin residences while a
         # 150 kb loop still relaxes about twice per residence. Bare-chain dynamics
         # are unaffected by the compression and give the relaxation check.
-        "standard": {"dt": 0.01, "run_units": 60000.0, "burn_in_fraction": 0.1, "sample_units": 10.0,
+        "standard": {"scale_name": "standard", "dt": 0.01, "run_units": 60000.0, "burn_in_fraction": 0.1, "sample_units": 10.0,
                      "time_compression": 4.0, "cutoffs": [1.5, 2.0, 3.0], "map_cutoff": 3.0, "map_bin": 5,
                      "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "flank_kb": 0, "partial_every": 250,
                      "cases": ["extrusion", "bare"], "replicas": 8, "seed": 3405, "engine": "numpy", "reaction_interval": 1,
                   "burn_in_units": None, "checkpoint_dir": None, "checkpoint_minutes": 20, "platform": None,
-                  "device_index": None, "long_range_kb": 500, "surroundings_particles": None},
+                  "device_index": None, "long_range_kb": 500, "surroundings_particles": None, "compact_from_replica": None,
+                  "companion_replicas": None},
         # Physical ratio of extrusion to polymer motion (550 bp/s per leg, 273 s
         # residence at 3.40 ms per unit) at the baseline time step: relaxation
         # with extrusion. One replica is 340 s, about 1.2 residences, so its
         # contact map is noisy; use ``standard`` for the map.
-        "dynamics": {"dt": 0.004, "run_units": 100000.0, "burn_in_fraction": 0.1, "sample_units": 20.0,
+        "dynamics": {"scale_name": "dynamics", "dt": 0.004, "run_units": 100000.0, "burn_in_fraction": 0.1, "sample_units": 20.0,
                      "time_compression": 1.0, "cutoffs": [1.5, 2.0, 3.0], "map_cutoff": 3.0, "map_bin": 5,
                      "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "flank_kb": 0, "partial_every": 250,
                      "cases": ["extrusion", "bare"], "replicas": 6, "seed": 3405, "engine": "numpy", "reaction_interval": 1,
                   "burn_in_units": None, "checkpoint_dir": None, "checkpoint_minutes": 20, "platform": None,
-                  "device_index": None, "long_range_kb": 500, "surroundings_particles": None},
+                  "device_index": None, "long_range_kb": 500, "surroundings_particles": None, "compact_from_replica": None,
+                  "companion_replicas": None},
         # The scale meant for results. Extrusion at its physical speed, the baseline
         # time step, the compiled engine, and the locus (with 250 kb of plain chain
         # on either side) among inert filler beads in a sphere sized for pairs
         # 125 kb apart (``chromatin_studio.surroundings``), which is also the
         # largest separation compared with data here. 500,000 units are 1,700 s
         # per replica, 680 s of them burn-in; whether that is long enough is not
-        # assumed but measured: the report stays PRELIMINARY until the criteria in
-        # ``CONVERGENCE`` are met. Give ``checkpoint_dir``: an interrupted replica
+        # assumed but measured: the report stays PRELIMINARY until the shared
+        # research-grade standard is met. Replicas 0-3 start from the engine's
+        # own start, 4-7 from a compressed one; the companion case
+        # ``extrusion_half_dt`` (add it with ``--set cases=...``) runs
+        # ``companion_replicas`` replicas. Give ``checkpoint_dir``: an interrupted replica
         # then continues exactly, and a later run with a larger ``run_units`` and
         # the same ``checkpoint_dir`` extends the replicas instead of restarting.
-        "production": {"dt": 0.004, "run_units": 500000.0, "burn_in_fraction": 0.1, "sample_units": 12.8,
+        "production": {"scale_name": "production", "dt": 0.004, "run_units": 500000.0, "burn_in_fraction": 0.1, "sample_units": 12.8,
                        "time_compression": 1.0, "cutoffs": [1.5, 2.0, 3.0], "map_cutoff": 3.0, "map_bin": 5,
                        "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "flank_kb": 250, "partial_every": 500,
-                       "cases": ["extrusion", "bare"], "replicas": 6, "seed": 3405, "engine": "compiled",
+                       "cases": ["extrusion", "bare", "extrusion_half_dt"], "replicas": 8, "seed": 3405,
+                       "engine": "compiled",
                        "reaction_interval": 64, "burn_in_units": 200000.0, "checkpoint_dir": None,
                        "checkpoint_minutes": 20, "platform": None, "device_index": None, "long_range_kb": 125,
-                       "surroundings_particles": 13000},
+                       "surroundings_particles": 13000, "compact_from_replica": 4, "companion_replicas": 4},
     },
 }
 
 CASES = {"extrusion": {"extrusion": True, "ep": False}, "bare": {"extrusion": False, "ep": False},
-         "extrusion_ep": {"extrusion": True, "ep": True}}
+         "extrusion_ep": {"extrusion": True, "ep": True},
+         # Companion for the standard's time-step criterion: half the time step, and with the same number of
+         # steps per reaction step half the reaction interval in time. Twice the cost per replica.
+         "extrusion_half_dt": {"extrusion": True, "ep": False, "dt_factor": 0.5}}
 
 
 def cases(params):
@@ -179,7 +198,7 @@ def build_config(params, case, seed):
         # The one shared way to give a region surroundings: inert filler beads in a larger sphere.
         from ..surroundings import with_surroundings
         config = with_surroundings(config, particles=int(params["surroundings_particles"]))
-    config["simulation"]["dt"] = params["dt"]
+    config["simulation"]["dt"] = params["dt"] * case.get("dt_factor", 1.0)
     config["seed"] = int(seed)
     return validated(config)
 
@@ -225,12 +244,18 @@ def _engine(params, config, extrusion):
     return run
 
 
-def _signature(params, case, seed, every, burn):
+def _signature(params, case, seed, every, burn, start="walk"):
     """Everything a continued run must share with the run that wrote the checkpoint."""
     keys = sorted(set(params) - {"run_units", "burn_in_fraction", "burn_in_units", "partial_every", "replicas",
-                                 "cases", "checkpoint_dir", "checkpoint_minutes", "seed"})
-    return json.dumps({"params": {k: params[k] for k in keys}, "case": case["id"], "seed": int(seed),
-                       "every": int(every), "burn": int(burn), "series": SERIES_NAMES}, sort_keys=True)
+                                 "cases", "checkpoint_dir", "checkpoint_minutes", "seed",
+                                 # added after the first production replicas had started; a plain-start
+                                 # replica keeps the signature it had then
+                                 "scale_name", "compact_from_replica", "companion_replicas"})
+    record = {"params": {k: params[k] for k in keys}, "case": case["id"], "seed": int(seed),
+              "every": int(every), "burn": int(burn), "series": SERIES_NAMES}
+    if start != "walk":
+        record["start"] = start
+    return json.dumps(record, sort_keys=True)
 
 
 class _Store:
@@ -243,7 +268,6 @@ class _Store:
     """
 
     def __init__(self, folder, case, seed):
-        from pathlib import Path
         self.folder = Path(folder)
         self.folder.mkdir(parents=True, exist_ok=True)
         stem = f"sox2_locus-{case['id']}-seed{int(seed)}"
@@ -296,13 +320,25 @@ def simulate(params, case, seed, save_partial):
         burn = (int(params["burn_in_units"] / dt) // every) * every
     else:
         burn = (int(total * params["burn_in_fraction"]) // every) * every
-    signature = _signature(params, case, seed, every, burn)
+    replica = replica_index(params, seed)
+    if case.get("dt_factor", 1.0) != 1.0 and params.get("companion_replicas") is not None \
+            and replica >= int(params["companion_replicas"]):
+        # A companion case needs fewer replicas than the main case; the runner asks for all of them.
+        return {"samples": 0, "skipped": "companion case: only companion_replicas replicas are run"}
+    first_compact = params.get("compact_from_replica")
+    start = "compact" if first_compact is not None and replica >= int(first_compact) else "walk"
+    signature = _signature(params, case, seed, every, burn, start)
     store = _Store(params["checkpoint_dir"], case, seed) if params.get("checkpoint_dir") else None
     restored = store.load(signature, params) if store else None
     if restored:
         sim, saved = restored
     else:
         sim, saved = _engine(params, config, case["extrusion"]), None
+        if start == "compact":
+            # A second kind of start (research-grade standard): every particle moved toward the centre. The
+            # bounded soft core and the bonds push the model back out; agreement of these replicas with the
+            # plain ones is an equilibration test.
+            set_positions(sim, 0.6 * np.asarray(sim.positions, dtype=float))
     # With flanks the chain is longer than the annotated window; everything below is measured on the window.
     flank = int(params.get("flank_kb", 0))
     n = sim.n_chromatin - 2 * flank
@@ -328,6 +364,14 @@ def simulate(params, case, seed, save_partial):
         tracks[:, :samples], rows[:samples] = saved["tracks"], saved["rows"]
         loop_sum, loop_count, wall = float(saved["loop_sum"]), int(saved["loop_count"]), float(saved["wall"])
         resumed = int(saved["resumed"]) + 1
+    # Which versions of this file advanced the replica (the engine's own source is pinned by the checkpoint).
+    this_version = hashlib.sha256(Path(__file__).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    if saved is None:
+        versions = [this_version]
+    else:
+        versions = json.loads(str(saved["versions"])) if "versions" in saved else ["not recorded (checkpoint of 2026-12-25)"]
+        if this_version not in versions:
+            versions.append(this_version)
 
     def two_point_msd():
         """Mean squared change of each pair's separation vector at lags of whole samples."""
@@ -347,13 +391,20 @@ def simulate(params, case, seed, save_partial):
         return {"names": SERIES_NAMES, "block_units": size * every * sim.dt,
                 "values": [[float(f"{v:.5g}") for v in row] for row in values]}
 
+    def pair_vectors():
+        """Separation vector of every label pair at up to VECTOR_ROWS evenly spaced samples, for the
+        relaxation time by ``sampling.vector_relaxation``."""
+        stride = max(1, -(-samples // VECTOR_ROWS))
+        return {"interval_units": stride * every * sim.dt,
+                "pairs": {name: np.round(tracks[k, :samples:stride], 3).tolist() for k, name in enumerate(names)}}
+
     def observables():
         return {"beads": n, "chain_beads": int(sim.n_chromatin), "dt": sim.dt, "cutoffs": cutoffs, "map_cutoff": cutoffs[map_index], "map_bin": block,
                 "samples": samples, "steps_done": int(sim.step_count), "time_done": float(sim.time),
                 "particles": int(len(sim.positions)), "confinement_radius": float(config["simulation"]["confinement_radius"]),
                 "burn_in_units": burn * sim.dt, "engine": params.get("engine", "numpy"),
                 "reaction_interval": interval if params.get("engine", "numpy") != "numpy" else 1,
-                "resumed_from_checkpoint": resumed,
+                "resumed_from_checkpoint": resumed, "start": start, "study_versions": versions,
                 "ps": ps.tolist(), "coarse_map": coarse.tolist(), "promoter": promoter, "view": view.tolist(),
                 "r2_separations": R2_SEPARATIONS, "r2_sum": r2.tolist(), "labels": {k: list(v) for k, v in labels.items()},
                 "hist_width": HIST_WIDTH, "hist3": {name: hist3[k].tolist() for k, name in enumerate(names)},
@@ -361,14 +412,14 @@ def simulate(params, case, seed, save_partial):
                 "mean_loop_kb": loop_sum / loop_count if loop_count else None,
                 "cohesin": dict(sim.cohesin_config) if case["extrusion"] else None,
                 "barriers": len(sim.barriers), "seconds_per_step": seconds_per_step, "msd": two_point_msd(),
-                "series": scalar_series()}
+                "series": scalar_series(), "vectors": pair_vectors()}
 
     def write_checkpoint():
         store.save(sim, {"step": np.int64(sim.step_count), "signature": np.str_(signature), "samples": np.int64(samples),
                          "ps": ps, "coarse": coarse, "view": view, "r2": r2, "hist3": hist3, "hist2": hist2,
                          "tracks": tracks[:, :samples], "rows": rows[:samples], "loop_sum": np.float64(loop_sum),
                          "loop_count": np.int64(loop_count), "wall": np.float64(wall + time.perf_counter() - clock),
-                         "resumed": np.int64(resumed)})
+                         "resumed": np.int64(resumed), "versions": np.str_(json.dumps(versions))})
 
     seconds_per_step = wall / sim.step_count if sim.step_count else None
     clock = time.perf_counter()
@@ -579,147 +630,6 @@ def _pool(results, case_id):
     return [r["observables"] for r in results if r["case"]["id"] == case_id and r["observables"].get("samples")]
 
 
-# --- is a run long enough, and its set-up physical? -------------------------
-
-# What a report must show before its comparison with data may be called converged. Everything else is
-# labelled preliminary. The numbers are this study's working values (docs/SOX2_LOCUS.md).
-CONVERGENCE = {"replicas": 6,                 # independent replicas per case
-               "burn_in_tau": 5.0,            # burn-in, in measured autocorrelation times of each quantity
-               "replica_length_tau": 10.0,    # sampled time of one replica, in the same unit
-               "effective_samples": 100.0,    # total sampled time / (2 tau), all replicas together
-               "drift_z": 3.5,                # first half against second half of the sampled time, in standard errors
-               "surroundings": 0.10,          # bare-chain <R^2> against the 70,000-bead chain at the compared range
-               "baseline_dt": 0.004}
-# The quantities that the checks against data rest on, and what each supports.
-GATING = {"r2_125": "window-averaged distance at 125 kb", "d2_alexander_sox2_scr": "Sox2 - SCR distance (Alexander)",
-          "d2_alexander_control": "control pair distance", "d2_alexander_scr_control": "SCR - control distance",
-          "d2_alexander_short": "14 kb pair (the subtracted floor)", "d2_platania_sox2_scr": "Sox2 - SCR distance (Platania)",
-          "contacts_short": "contact decay at 5-50 kb", "contacts_long": "contact decay and map beyond 50 kb",
-          "sox2_scr_contacts": "Sox2 promoter - SCR contact"}
-
-
-def _autocorrelation_time(runs):
-    """Integrated autocorrelation time, in rows, of one scalar recorded in several replicas.
-
-    Deviations are taken from the mean over all replicas, so a difference
-    between replicas counts as slow relaxation instead of being hidden. The sum
-    stops at the first lag that is 5 times the running estimate (Sokal's
-    window); when no such lag exists within half the shortest run, the value is
-    a lower bound and ``closed`` is False.
-    """
-    mean = float(np.mean(np.concatenate(runs)))
-    variance = float(np.mean(np.concatenate([(x - mean) ** 2 for x in runs])))
-    if variance <= 0:
-        return 0.5, True
-    tau = 0.5
-    for lag in range(1, min(len(x) for x in runs) // 2):
-        tau += float(np.mean(np.concatenate([(x[:-lag] - mean) * (x[lag:] - mean) for x in runs]))) / variance
-        if lag >= 5.0 * tau:
-            return max(tau, 0.5), True
-    return max(tau, 0.5), False
-
-
-def _series_convergence(records, seconds):
-    """Per recorded scalar: autocorrelation time, effective samples, drift and burn-in, for one case."""
-    usable = [r for r in records if r.get("series") and len(r["series"]["values"]) >= 8]
-    if not usable:
-        return None
-    names = usable[0]["series"]["names"]
-    table = {}
-    for column, name in enumerate(names):
-        runs = [np.asarray(r["series"]["values"], dtype=float)[:, column] for r in usable]
-        block = float(np.mean([r["series"]["block_units"] for r in usable]))
-        rows, closed = _autocorrelation_time(runs)
-        tau = rows * block
-        sampled = [len(x) * r["series"]["block_units"] for x, r in zip(runs, usable)]
-        # First half minus second half of each replica, against the scatter that the series' own variance
-        # and autocorrelation time predict for it (a t-test over a handful of replicas has heavy tails).
-        drift = float(np.mean([np.mean(x[:len(x) // 2]) - np.mean(x[len(x) // 2:]) for x in runs]))
-        grand = float(np.mean(np.concatenate(runs)))
-        variance = float(np.mean(np.concatenate([(x - grand) ** 2 for x in runs])))
-        drift_sem = math.sqrt(8.0 * variance * rows / sum(len(x) for x in runs))
-        mean, sem = mean_sem([float(np.mean(x)) for x in runs])
-        burn = float(np.mean([r.get("burn_in_units", 0.0) for r in usable]))
-        table[name] = {"mean": mean, "sem_over_replicas": sem, "tau_units": tau, "tau_s": tau * seconds,
-                       "tau_is_lower_bound": not closed, "tau_resolved": rows > 1.0,
-                       "effective_samples": float(sum(sampled) / (2.0 * tau)),
-                       "shortest_replica_in_tau": float(min(sampled) / tau), "burn_in_in_tau": burn / tau,
-                       "half_drift": drift, "half_drift_z": None if not drift_sem else drift / drift_sem}
-    return table
-
-
-def _convergence(params, pooled, main):
-    """The list of criteria behind the grade of a report, with the measured numbers."""
-    limits = CONVERGENCE
-    seconds = KB1_CLOCK["time_s_per_unit"]
-    criteria, tables = [], {}
-
-    def criterion(identifier, label, passed, detail):
-        criteria.append({"id": identifier, "label": label, "passed": bool(passed), "detail": detail})
-
-    extruding = [name for name in pooled if pooled[name] and CASES[name]["extrusion"]]
-    criterion("extrusion_speed", "Extrusion at its physical speed relative to chain motion",
-              not extruding or params["time_compression"] == 1,
-              "time_compression {:g}".format(params["time_compression"]))
-    criterion("time_step", "Time step no larger than the baseline's",
-              params["dt"] <= limits["baseline_dt"] + 1e-12,
-              "dt {:g}, baseline {:g}; a larger step needs its own convergence check".format(
-                  params["dt"], limits["baseline_dt"]))
-    reach = int(params.get("long_range_kb", 500))
-    if pooled.get("bare"):
-        reference = json.loads((REFERENCES / "large-chain" / "chain-70k-statistics.json").read_text(encoding="utf-8"))
-        free = np.interp(np.log([125.0, float(reach)]), np.log(reference["separations_beads"]),
-                         np.log(reference["mean_square_distance"]))
-        ratios = [float(np.mean([_chain_r2(r, s) for r in pooled["bare"]]) / math.exp(f))
-                  for s, f in zip((125, reach), free)]
-        criterion("surroundings", "Surroundings large enough for the compared separations (bare chain against "
-                  "the 70,000-bead chain)", all(abs(ratio - 1.0) <= limits["surroundings"] for ratio in ratios),
-                  "<R^2> at 125 kb is {:.2f} and at {} kb {:.2f} of the large-chain value; within {:.0%} required".format(
-                      ratios[0], reach, ratios[1], limits["surroundings"]))
-    else:
-        criterion("surroundings", "Surroundings large enough for the compared separations", False,
-                  "not tested: needs the bare case")
-    for name in (main, "bare"):
-        records = pooled.get(name) or []
-        if not records or name in tables:
-            continue
-        label = {"extrusion": "cohesin and CTCF", "bare": "bare chain", "extrusion_ep": "with E-P well"}[name]
-        criterion(f"replicas_{name}", f"Replicas ({label})", len(records) >= limits["replicas"],
-                  "{} finished or partial, {} required".format(len(records), limits["replicas"]))
-        table = _series_convergence(records, seconds)
-        if table is None:
-            criterion(f"sampling_{name}", f"Run length against measured relaxation ({label})", False,
-                      "not measurable: these runs carry no time series (made before 2026-12-25) or fewer than 8 rows")
-            continue
-        tables[name] = table
-        failures = []
-        for key, meaning in GATING.items():
-            row = table.get(key)
-            if row is None:
-                continue
-            problems = []
-            if row["tau_is_lower_bound"]:
-                problems.append("relaxation time not resolved (over {:.0f} s)".format(row["tau_s"]))
-            if row["burn_in_in_tau"] < limits["burn_in_tau"]:
-                problems.append("burn-in {:.1f} relaxation times".format(row["burn_in_in_tau"]))
-            if row["shortest_replica_in_tau"] < limits["replica_length_tau"]:
-                problems.append("replica {:.1f} relaxation times long".format(row["shortest_replica_in_tau"]))
-            if row["effective_samples"] < limits["effective_samples"]:
-                problems.append("{:.0f} independent samples".format(row["effective_samples"]))
-            if row["half_drift_z"] is not None and abs(row["half_drift_z"]) > limits["drift_z"]:
-                problems.append("drifts between halves (z = {:+.1f})".format(row["half_drift_z"]))
-            if problems:
-                failures.append("{}: {}".format(meaning, ", ".join(problems)))
-        slowest = max((table[key]["tau_s"] for key in GATING if key in table), default=0.0)
-        criterion(f"sampling_{name}", f"Run length against measured relaxation ({label})", not failures,
-                  "; ".join(failures) if failures else
-                  "every compared quantity: burn-in over {:g}, each replica over {:g} relaxation times, over {:g} "
-                  "independent samples, no drift; slowest relaxation time {:.1f} s".format(
-                      limits["burn_in_tau"], limits["replica_length_tau"], limits["effective_samples"], slowest))
-    grade = "converged" if all(c["passed"] for c in criteria) else "preliminary"
-    return grade, criteria, tables
-
-
 def analyze(params, results):
     checks, findings, figures, summary = [], [], [], {}
     annotation = sox2_annotation()
@@ -827,7 +737,8 @@ def analyze(params, results):
                                "file's own weights. Both curves are divided by their value near 10 kb."))
 
     entry = per_case[main]
-    main_label = {"extrusion": "cohesin and CTCF", "bare": "bare chain", "extrusion_ep": "cohesin, CTCF and E-P well"}[main]
+    main_label = {"extrusion": "cohesin and CTCF", "bare": "bare chain", "extrusion_ep": "cohesin, CTCF and E-P well",
+                  "extrusion_half_dt": "cohesin and CTCF, half the time step"}[main]
     for key, span in (("5-50", "5-50 kb"), (long_key, f"{long_key} kb")):
         value, sem = entry["ps_slopes"][str(cutoffs[k_main])][key]
         checks.append(check(f"decay_slope_{key.replace('-', '_')}kb", f"Contact decay exponent, {span} ({main_label})",
@@ -1098,22 +1009,38 @@ def analyze(params, results):
                             if record.get("particles", 0) > record.get("chain_beads", record["beads"]) else ""),
                         "CTCF capture probability = max x s / (s + half), s = peak signal over the genome-wide median "
                         "(an assumption; parameters ctcf_max_capture and ctcf_half_signal)."]
-    grade, criteria, tables = _convergence(params, pooled, main)
-    summary["convergence"] = {"grade": grade, "limits": CONVERGENCE, "criteria": criteria, "series": tables}
-    failed = [c for c in criteria if not c["passed"]]
-    if failed:
-        findings.insert(0, "PRELIMINARY. This run does not meet {} of {} criteria for a converged comparison, so the "
-                           "checks below are not results: {}.".format(
-                               len(failed), len(criteria),
-                               "; ".join("{} ({})".format(c["label"], c["detail"]) for c in failed)))
+    grade, details = grade_report(params, pooled, main, checks, [name for name in CASES if CASES[name]["extrusion"]])
+    summary["sampling"] = grade
+    summary["sampling_details"] = details
+    label = grade["label"]
+    unmet = [c for c in grade["criteria"] if c["id"] in grade["unmet"]]
+    if label == "smoke":
+        findings.insert(0, "SMOKE TEST. A pipeline test; its numbers are not evidence.")
+    elif unmet:
+        findings.insert(0, "PRELIMINARY (research-grade standard, version {}). {} of {} criteria are not met or not "
+                           "assessed, so the checks below are not results: {}.".format(
+                               grade["standard_version"], len(unmet), len(grade["criteria"]),
+                               "; ".join("{} {}{}".format(
+                                   c["id"].replace("_", " "), c["status"].replace("_", " "),
+                                   "" if c["found"] is None else " ({} found, {} required)".format(c["found"], c["required"]))
+                                   for c in unmet)))
     else:
-        findings.insert(0, "Converged: all {} criteria on set-up, replicas and run length are met ({}).".format(
-            len(criteria), "; ".join(c["detail"] for c in criteria if c["id"].startswith("sampling"))))
-    for name, table in tables.items():
-        rows = [(key, table[key]) for key in ("d2_alexander_short", "r2_125", "r2_500", "contacts_long", "rg2")
-                if key in table]
-        findings.append("Measured relaxation ({}): {}.".format(
-            "bare chain" if name == "bare" else "cohesin and CTCF",
-            ", ".join("{} {}{:.1f} s".format(key, "over " if row["tau_is_lower_bound"] else "", row["tau_s"])
-                      for key, row in rows)))
-    return {"checks": checks, "findings": findings, "figures": figures, "summary": summary, "grade": grade}
+        findings.insert(0, "Research grade (standard version {}): all {} criteria are met.".format(
+            grade["standard_version"], len(grade["criteria"])))
+    seconds = KB1_CLOCK["time_s_per_unit"]
+    for name, entry in details.items():
+        parts = []
+        for key, what in (("relaxation_14kb", "14 kb"), ("relaxation_125kb", "120-125 kb")):
+            row = entry.get(key)
+            if not row:
+                continue
+            if row["tau"] is None:
+                parts.append("{}: not reached, over {:.0f} s".format(what, row["lower_bound"] * seconds))
+            else:
+                parts.append("{}: {:.1f} s ({:.0f} time units{})".format(
+                    what, row["tau"] * seconds, row["tau"],
+                    "" if row["resolved"] else "; not resolved, the run is shorter than 10 of them"))
+        if parts:
+            findings.append("Measured relaxation of the label pairs' separation vectors, 1/e time ({}): {}.".format(
+                {"bare": "bare chain", "extrusion": "cohesin and CTCF"}.get(name, name), "; ".join(parts)))
+    return {"checks": checks, "findings": findings, "figures": figures, "summary": summary, "grade": label}
