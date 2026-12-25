@@ -9,7 +9,7 @@ three pair interactions, with no three-body term.
 
 This script tests both directly. Each replica is a small sphere holding S
 separate segments of 5 nucleosomes each (one 1 kb bead each), simulated with the
-nucleosome-resolution forces of the contact reference (chain_gpu.FINE: bonds and
+nucleosome-resolution forces of the stiff contact reference (chain_params.FINE_LEGACY: bonds and
 bending inside a segment, soft core, H3K9me3-H3K9me3 wells of depth eps_nuc
 between nucleosomes of different segments, harmonic wall). Thousands of replicas
 run side by side on the GPU. Recorded per replica: the histogram of every
@@ -43,7 +43,7 @@ import numpy as np
 import torch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from chain_gpu import FINE  # noqa: E402
+from chain_params import FINE_LEGACY as FINE  # noqa: E402  (the 2026-12-12 runs; the zigzag term is not implemented here)
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from gpu_guard import GpuGuard  # noqa: E402
@@ -189,7 +189,7 @@ def main():
         sim = Segments(np.array(marked), eps, p, a.radius_nm / nm, dt=1e-3 / p["diffusion"], seed=a.seed,
                        device=a.device, L=K)
     else:
-        from chain_gpu import COARSE
+        from chain_params import COARSE
         from scan_contacts import table
         pc = dict(COARSE)
         rules = a.rule or [(0.5, 0.0)] * len(a.eps)
