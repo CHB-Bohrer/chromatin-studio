@@ -42,7 +42,7 @@ Rebuild: `python tools/calibration/sox2-locus/build_reference.py --cache <folder
 | Flanks (optional, `flank_kb`) | Plain chain on both sides, same sphere density; extruders load there, no CTCF sites or elements. 1,000 kb per side reaches the engine's limit of 4,000 beads | Off by default; stands in for neighbouring chromatin, not for its real features |
 | Regulation layer (optional, on in the preset) | The working model's Sox2-like factor, p300, nucleosome sites and one gene, placed on the promoter and the two SCR elements | Rates illustrative |
 
-**The sphere matters at the separations measured here.** The 2 Mb chain sits alone in a sphere of radius 249 nm (11.7 beads, volume density 0.3). Two random points in that sphere are 74,000 nm² apart in mean square, and that is the most any pair can average. The measured control pair adds 106,000 nm² over the deletion line. In the source model the same 2 Mb is one of 35 copies in a much larger sphere, so its surroundings are other chromatin, not a wall. With `flank_kb=1000` the limit rises to 118,000 nm² at about twice the cost per step.
+**The sphere matters at the separations measured here.** The 2 Mb chain sits alone in a sphere of radius 249 nm (11.7 beads, volume density 0.3). Two random points in that sphere are 74,000 nm² apart in mean square, and that is about the most any pair can average (the wall is soft, so some beads sit outside the nominal radius and a pair can exceed it slightly). The measured control pair adds 106,000 nm² over the deletion line. In the source model the same 2 Mb is one of 35 copies in a much larger sphere, so its surroundings are other chromatin, not a wall. With `flank_kb=1000` the limit rises to 118,000 nm² at about twice the cost per step.
 
 ## The comparison study
 
@@ -109,9 +109,9 @@ How to read it:
 
 ## The contact-to-activity rule (Zuin 2022)
 
-The engine's regulatory regions multiply a promoter's on rate while an enhancer touches it. Averaged over contacts this makes the on rate linear in contact probability (fast contacts) or the mean expression linear in it (slow contacts). Fitted to the 139 full-SCR cell lines of Zuin 2022, both are clearly worse than a sigmoidal rule: AIC 38 and 110 above the best, against 0 and 0.8 for the authors' regulatory-steps model and a Hill function ([`references/zuin2022/README.md`](../references/zuin2022/README.md), `chromatin_studio/contact_response.py`, `tools/calibration/zuin2022/fit_response.py`). This is a mean-field comparison of response functions; no simulation was run and the engine was not changed.
+The engine's regulatory regions multiply a promoter's on rate while an enhancer touches it. Averaged over contacts this makes the on rate linear in contact probability (fast contacts) or the mean expression linear in it (slow contacts). Fitted to the 139 full-SCR cell lines of Zuin 2022, both are clearly worse than a sigmoidal rule: AIC 38 and 110 above the best, against 0 and 0.8 for the authors' regulatory-steps model and a Hill function ([`references/zuin2022/README.md`](../references/zuin2022/README.md), `chromatin_studio/contact_response.py`, `tools/calibration/zuin2022/fit_response.py`). This is a mean-field comparison of response functions; no simulation was run for it.
 
-**Open choice for the owner:** which sigmoidal rule the engine should get. The regulatory-steps model has a mechanism (the enhancer drives several reversible steps at the promoter while in contact) and separates contact time from contact frequency; the Hill function is a curve with two numbers. The data do not tell them apart.
+**The regulatory-steps rule is now an option in the engine** (2026-12-25, after the fit): `contact_response: "steps"` on an enhancer region, with `regulatory_steps`, `step_forward_rate` and `step_backward_rate` (see CONTRACT.md and paper Section 7). The linear rule stays the default, so no existing model or seed changes. It was chosen over a Hill function because it has a mechanism (the enhancer drives several reversible steps at the promoter while in contact) and separates contact time from contact frequency; the data do not tell the two apart. The fit gives the number of steps and the ratio of the two rates (published: 5 steps, ratio 13.6), not the absolute rates, and the engine has not yet been run against the Zuin lines. The Sox2 preset still uses the linear rule.
 
 ## Limits
 
@@ -125,7 +125,7 @@ The engine's regulatory regions multiply a promoter's on rate while an enhancer 
 ## Next
 
 1. **Long runs on the home PC (CPU):** `standard` (16 runs of about 5 h on one core each), then the same with `--set flank_kb=1000` (about 10 h each), then `dynamics`. These decide the map, insulation, Sox2–SCR contact and control-pair checks, and show how much of the distance result is the sphere.
-2. **Owner's choice:** which sigmoidal contact-to-activity rule the engine gets (regulatory steps or Hill).
+2. Run the engine with the regulatory-steps rule on a model of the Zuin reporter domain (chromosome 15, SCR at many positions), to test it beyond the mean-field fit and to set its absolute rates.
 3. **Owner's choice:** how to give the locus real surroundings beyond 4 Mb. The engine's limit is 4,000 chromatin beads; the 70,000-bead geometry used for the clock has no cohesin or CTCF in its runner.
 4. After the long runs: vary the two numbers of the CTCF capture rule, add the E–P attraction case, and only then consider fitting anything. No fit before the short-range contact excess of the 1 kb chain is settled.
 5. Data still to get: Region Capture Micro-C of the Sox2 region (Goel 2023, mm39), an H3K27ac track to check the enhancer positions, and a tracking data set with a measured localization error for dynamics (the Fbn2 data of Gabriele 2022 has one; Alexander 2019 does not separate it).

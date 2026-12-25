@@ -1017,6 +1017,16 @@ def validate_config(config):
         number(r.get("contact_radius"), path + ".contact_radius", .2, 5)
         if r.get("tf_release_multiplier") is not None:   # optional; absent = 1
             number(r["tf_release_multiplier"], path + ".tf_release_multiplier", 0.001, 100)
+        # Optional response to contact; absent = "linear" (the region acts while it touches the promoter).
+        response = r.get("contact_response", "linear")
+        if response not in ("linear", "steps"):
+            errors.append(path + ".contact_response must be linear or steps.")
+        elif response == "steps":
+            if r.get("kind") != "enhancer":
+                errors.append(path + ".contact_response steps applies to enhancer regions only.")
+            number(r.get("regulatory_steps"), path + ".regulatory_steps", 1, 20, integer=True)
+            number(r.get("step_forward_rate"), path + ".step_forward_rate", 0, 1000)
+            number(r.get("step_backward_rate"), path + ".step_backward_rate", 0, 1000)
         if not isinstance(r.get("enabled"), bool):
             errors.append(path + ".enabled must be boolean.")
         target = r.get("target_gene")

@@ -30,6 +30,10 @@ $G_\text{mark}$ is 0 or 1: it is 0 if the gene's start bead lacks a `required_ma
 
 Losing contact or a mark removes future gain, but does not instantly switch off an ON promoter or stop a polymerase. The promoter therefore has memory. All these rules are **hypotheses** with experimental precedents; the literature does not support one universal contact rule.
 
+**An optional second contact rule: regulatory steps** (2026-12-25; `contact_response: "steps"` on an enhancer element; the rule above stays the default). Following Zuin et al. (2022), the enhancer does not act through contact directly. Contact drives a chain of $n$ reversible steps at the promoter: a step is gained at rate $k_f$ while the enhancer touches the promoter and lost at rate $k_b$ at any time. The element contributes its gain $g\,s$ only while all $n$ steps are complete, whether or not it is in contact at that moment. If contacts are fast and happen a fraction $p$ of the time, the chain is complete a fraction
+$$H(p) = \frac{a^n (1 - a)}{1 - a^{n+1}}, \qquad a = \frac{p\,k_f}{k_b},$$
+of the time, which is sigmoidal in $p$; the engine's sampler reproduces this to within 0.02–0.03 in its tests. Unlike the default rule, this one depends on how long contacts last, not only on how often they happen. On the 139 cell lines of Zuin et al. the sigmoidal form fits clearly better than the linear one (Section 11.7). **[Assumption]** No rate of this rule is calibrated: the fit fixes the ratio $k_f/k_b$ and $n$, not the absolute rates, and the engine has not been run against those data.
+
 ![**A regulatory element at work** (Regulation view, illustrative 80 kb preset). The panel shows bound TFs, recruited coactivators, enhancer contact and the resulting rate terms for one gene, all read from the current state.](figures/screen-regulation.png){#fig:regulation width=72%}
 
 ## Promoter bursting
