@@ -16,6 +16,16 @@ An experimental pass is not a calibration. Several experimental checks are *inpu
 
 Studies that convert to seconds or nanometres use a provisional polymer mapping (`needs_review`). That is the clock of their resolution: 10 kb (`PROVISIONAL_CLOCK`, Fbn2, 2,000 × 10 kb mechanics) for `tf_binding` and `fbn2_cohesin`, and 200 bp (`NUCLEOSOME_CLOCK`, live-cell nucleosome MSD) for `cohesin_extrusion` and `protein_diffusion`. Their comparisons are conditional on it. The two clocks are not mutually consistent (see PROJECT_STATUS.md, 2026-11-26).
 
+## Sampling label: was the run long enough?
+
+A second label, independent of the three above and of pass or fail, says how well the run sampled the model: **research grade**, **preliminary** or pipeline test. The rule and its sources are in [RESEARCH_GRADE.md](RESEARCH_GRADE.md); the code is `chromatin_studio/sampling.py`, which every study calls instead of writing its own version.
+
+- `analyze()` puts the block returned by `sampling.grade(...)` into `summary["sampling"]`. Whatever a study does not pass to `grade` counts as not assessed, and the label is then preliminary.
+- To make that possible, `simulate()` stores per replica the production series of each headline observable and the separation vectors of 16 to 32 locus pairs at the largest separation the study uses (`sampling.vector_relaxation` and `sampling.series_diagnostics` take them as they are).
+- `smoke` is a pipeline test. A scale that is meant to produce results is sized from the measured relaxation time: burn-in 5 and production 10 relaxation times, at least 8 replicas with two kinds of starting state, one case at half the time step (and half the reaction interval) and one at double size. A `pilot` or `standard` scale that is shorter keeps its use for finding errors and reports itself as preliminary.
+- `core.check` passes a noisy value through its "3 × SEM" allowance. `sampling.check_power(record)` marks such a pass, and any check whose standard error exceeds half its allowed deviation, as **inconclusive**. An inconclusive pass does not count towards "n of m checks pass" in the paper.
+- `sampling.py` is not part of a study's recorded source hash, so adding the block to `analyze()` changes only the study's own file.
+
 ## The studies
 
 | Study | Components switched on | Reference | Cost at `standard` |

@@ -32,6 +32,8 @@ Each transition is logged as an event, so you can see attachments appear along t
 
 The envelope force is checked in unit tests against its energy (exact gradient) and against the sphere law (`tests/test_nucleus.py`). For the tether rules, a chain is placed inside a spherical envelope, coordinates are frozen, and only the reactions run. Half of the beads carry the required mark. Marked beads within capture distance should attach following the two-state curve $\frac{k_a}{k_a + k_d}\left(1 - e^{-(k_a + k_d)t}\right)$, and unmarked beads should never attach. Both hold.
 
+**[Preliminary]** The attached fraction deviates from the two-state solution by up to 0.012 against 0.010 allowed, with a standard error of 0.011: it passes only through the allowance for noise, so the run needs more eligible beads or replicas before the check can fail. The mark gate (no unmarked bead attached) is exact.
+
 ![**Tethers attach and detach at the configured rates.** Attached fraction of eligible beads (marked, within capture distance), 8 replicas with 243–298 eligible beads each, $k_a = 0.3$, $k_d = 0.1$. No unmarked bead attached in any replicate (`extra_checks.py`).](figures/val-tethers.svg){#fig:tethers width=62%}
 
 ## Nuclear bodies
