@@ -32,7 +32,7 @@ Sources: AGENTS.md "Scientific distinctions to preserve", README.md "What this v
 
 - Reaction families and mechanics are operator split; the full model is not an exact stochastic simulation. Check key results at smaller $\Delta t$.
 - Saved runs and cluster bundles are not exact restart checkpoints; event logs and summaries are bounded. Exact restart exists as a separate checkpoint file for long runs (Section 8), established for the NumPy and compiled engines; on a GPU it was identical in one test only.
-- The fast engines batch the reactions every $K$ steps. Results at $K > 1$ need the same convergence check as the time step. The engine that puts the forces on the GPU has had one force, restart and speed check on a GPU and no statistical comparison there; for the 2,000-bead default it is no faster than the compiled CPU engine, because the reaction step in Python takes most of the time. The app itself still uses the NumPy engine.
+- The fast engines batch the reactions every $K$ steps. Results at $K > 1$ need the same convergence check as the time step. The engine that puts the forces on the GPU has been checked on one GPU only (forces, one restart, and replica statistics on two models in short runs); for the 2,000-bead default it is no faster than the compiled CPU engine, because the reaction step in Python takes most of the time. The app itself still uses the NumPy engine.
 
 **Scale and speed.**
 

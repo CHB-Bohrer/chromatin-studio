@@ -5,6 +5,7 @@ at the same state. They are numerical checks of one implementation against
 another, not validation against experiments. Engine tests skip when numba or
 OpenMM is not installed; that is a skip, not a pass.
 """
+import contextlib
 import importlib.util
 import io
 import json
@@ -24,6 +25,15 @@ from chromatin_studio.schema import PRESETS, checked_config, preset_config
 HAS_NUMBA = importlib.util.find_spec("numba") is not None
 HAS_OPENMM = importlib.util.find_spec("openmm") is not None
 SMALL = ("nuclear", "epigenetic", "extrusion", "nucleosome_access", "manuscript_locus", "phase_separation")
+
+
+def load_tool(name):
+    """Import tools/fast_engine/<name>.py (a script, not a package)."""
+    path = Path(__file__).resolve().parents[1] / "tools" / "fast_engine" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"fast_engine_{name}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def preset(name, **changes):
@@ -178,6 +188,160 @@ class CompiledEngine(unittest.TestCase):
         self.assertEqual(engine.step_count, 300)
         self.assertEqual(engine.reaction_steps, 300)
         self.assertEqual(engine.snapshot()["engine"], "compiled")
+
+    def test_same_random_numbers_reproduce_the_reference_engine_step_for_step(self):
+        # The strongest equivalence test: given the model's own generator, the compiled engine at a
+        # reaction interval of 1 must follow the NumPy engine in every discrete quantity, and in
+        # every real number to rounding.
+        shadow = load_tool("shadow")
+        models = [(name, preset_config(name)) for name in ("nuclear", "nucleosome_transcription", "coarse_1kb")]
+        models += [("pool", pooled_model("hybrid")), ("reservoir", pooled_model("reservoir")), ("tethers", tethered_model())]
+        for name, config in models:
+            report = shadow.shadow_run((name, config, 12 if name == "coarse_1kb" else 60, 1e-9, 1, False))
+            self.assertTrue(report["identical"], (name, report["differences"]))
+            self.assertTrue(report["comparable_for_all_steps"], name)
+            self.assertLess(report["largest_position_difference_compared"], 1e-11, name)
+
+    def test_state_comparison_sees_a_single_changed_value(self):
+        from chromatin_studio.compiled import CompiledSimulation
+
+        shadow = load_tool("shadow")
+        config = preset("nucleosome_transcription")
+        reference = Simulation(config)
+        other = CompiledSimulation(config, reaction_interval=1, reference_stream=True).reference
+        self.assertEqual(shadow.compare(reference, other, 1e-9), [])
+        key = next(iter(other.marks))
+        other.marks[key][3] = ~other.marks[key][3]
+        self.assertTrue(any(f"marks.{key}" in item for item in shadow.compare(reference, other, 1e-9)))
+        other.marks[key][3] = ~other.marks[key][3]
+        other.genes[0]["mature"] = int(other.genes[0].get("mature", 0)) + 1
+        self.assertTrue(any("genes[0].mature" in item for item in shadow.compare(reference, other, 1e-9)))
+        other.genes[0]["mature"] -= 1
+        other.positions[5, 1] += 1e-6
+        self.assertTrue(any("positions" in item for item in shadow.compare(reference, other, 1e-9)))
+        other.positions[5, 1] -= 1e-6
+        other.rng.random()
+        self.assertTrue(any("generators" in item for item in shadow.compare(reference, other, 1e-9)))
+
+    def test_slow_observable_comparison_continues_exactly_and_grades_itself(self):
+        import argparse
+
+        tool = load_tool("slow_observables")
+        config = checked_config(json.loads((Path(tool.MODELS) / "loop_turnover_fast.json").read_text()))
+        arguments = argparse.Namespace(engines=["compiled:2", "compiled:4"], burn_lifetimes=0.5, lifetimes=1.0,
+                                       sample_time=0.4, seed=5, checkpoint_minutes=60.0, device_index=None,
+                                       precision="mixed")
+        plan = tool.make_plan(config, arguments)
+        self.assertEqual(plan["total_steps"] % plan["sample_steps"], 0)
+        self.assertEqual(plan["sample_steps"] % 4, 0)
+        with tempfile.TemporaryDirectory() as whole, tempfile.TemporaryDirectory() as halves:
+            # Replica 1 starts from the second kind of conformation.
+            self.assertIn("finished", tool._replica((whole, config, "compiled:4", 1, plan))[1])
+            task = (halves, config, "compiled:4", 1, plan)
+            self.assertIn("stopped", tool._replica(task, stop_at=plan["total_steps"] // 2)[1])
+            self.assertTrue((Path(halves) / "compiled_4-r01.cschk").exists())
+            self.assertIn("finished", tool._replica(task)[1])
+            self.assertFalse((Path(halves) / "compiled_4-r01.cschk").exists())
+            one, two = (tool._load_arrays(Path(folder) / "compiled_4-r01.npz") for folder in (whole, halves))
+            self.assertEqual(one["meta"]["start"], "territory")
+            self.assertEqual(two["meta"]["resumed"], 1)
+            self.assertEqual(one["series"], two["series"])          # the interrupted run is the uninterrupted one
+            self.assertEqual(one["vectors"], two["vectors"])
+            self.assertGreater(sum(one["series"]["unloads"]), 0)
+        with tempfile.TemporaryDirectory() as folder:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                tool.main(["--model", "loop_turnover_fast", "--engines", "compiled:2", "compiled:4", "--replicas", "2",
+                           "--burn-lifetimes", "0.5", "--lifetimes", "1", "--sample-time", "0.4", "--workers", "1",
+                           "--out", folder])
+            report = json.loads((Path(folder) / "report.json").read_text())
+            entry = report["engine_reports"]["compiled:4"]
+            self.assertEqual(entry["against"], "compiled:2")
+            # Two short replicas are a trial: the report must say so itself.
+            self.assertEqual(entry["sampling"]["label"], "preliminary")
+            self.assertTrue({"burn_in", "production", "replicas"} <= set(entry["sampling"]["unmet"]))
+            self.assertIn("loop_size", entry["observables"])
+            self.assertIn("Fewer than 8 replicas", out.getvalue())
+            # The same command again runs nothing and reports the same numbers.
+            with contextlib.redirect_stdout(io.StringIO()) as again:
+                tool.main(["--model", "loop_turnover_fast", "--engines", "compiled:2", "compiled:4", "--replicas", "2",
+                           "--burn-lifetimes", "0.5", "--lifetimes", "1", "--sample-time", "0.4", "--workers", "1",
+                           "--out", folder])
+            self.assertEqual(again.getvalue().count("already finished"), 4)
+            self.assertEqual(json.loads((Path(folder) / "report.json").read_text())["engine_reports"]["compiled:4"]["observables"],
+                             entry["observables"])
+
+    def test_extruder_rule_alone_does_not_depend_on_the_reaction_interval(self):
+        tool = load_tool("slow_observables")
+        config = checked_config(json.loads((Path(tool.MODELS) / "loop_turnover_fast.json").read_text()))
+        result = tool.extruder_alone(config, [1, 16], 400.0, 4, seed=3)
+        self.assertAlmostEqual(result["expected_unload_rate"], 0.1)
+        for row in result["intervals"].values():
+            # 400 time units x 4 runs: about 160 unloading events, so 8% statistical error.
+            self.assertLess(abs(row["unload_rate"] - 0.1), 4 * max(row["unload_rate_sem"], 0.008))
+        a, b = result["intervals"]["1"], result["intervals"]["16"]
+        self.assertLess(abs(a["loop_size"] - b["loop_size"]), 4 * float(np.hypot(a["loop_size_sem"], b["loop_size_sem"])))
+
+    def test_comparison_tool_grades_itself_against_the_sampling_standard(self):
+        equivalence = load_tool("equivalence")
+        config = pooled_model("hybrid")
+        engines = ["compiled:1", "compiled:2"]
+        results, series, starts = ({engine: [] for engine in engines} for _ in range(3))
+        for engine in engines:
+            for replica in range(4):
+                kind = equivalence.STARTS[replica % 2]
+                _, result, _ = equivalence._replica(({**config, "seed": 5 + replica}, engine, 400, 80, 20, 2,
+                                                     None, "mixed", 1, kind))
+                series[engine].append(result.pop("_series"))
+                starts[engine].append(result.pop("_start"))
+                dt = result.pop("_dt")
+                results[engine].append(result)
+        self.assertEqual(starts["compiled:1"], ["walk", "territory", "walk", "territory"])
+        table = equivalence.compare(results, "compiled:1")
+        blocks, diagnostics = equivalence.grade(table, series, starts, engines, headline=["pooled_particles"],
+                                                tau=2.0, tau_source="analytical", dt=dt, steps=400, burn=80,
+                                                every=20, allowed=0.10)
+        block = blocks["compiled:2"]
+        # 400 steps and 4 replicas are a trial; the block must say what is missing.
+        self.assertEqual(block["label"], "preliminary")
+        self.assertTrue({"burn_in", "production", "replicas"} <= set(block["unmet"]))
+        self.assertIn("drift_z", diagnostics["compiled:2"]["pooled_particles"])
+        self.assertEqual(block["headline"], ["pooled_particles"])
+        # Formation and dissolution of a large cluster are counted with two thresholds.
+        cluster = checked_config(json.loads((Path(equivalence.MODELS) / "sticker_cluster.json").read_text()))
+        # No burn-in: the run starts mixed, so the first formation falls inside the counted window.
+        _, counted, _ = equivalence._replica((cluster, "compiled:2", 2000, 0, 40, 2, None, "mixed", 1, None, (2, 8)))
+        for key in ("rate.cluster_formed", "rate.cluster_dissolved", "condensed"):
+            self.assertIn(key, counted)
+        self.assertGreater(counted["largest_cluster"], 4.0)        # three bonds per molecule: more than pairs
+        self.assertGreater(counted["rate.cluster_formed"], 0.0)
+        self.assertGreater(counted["condensed"], 0.0)
+        # A quantity present in a single replica gets no z value instead of an infinite one.
+        lonely = {"a": [{"x": 1.0, "y": 2.0}, {"x": 2.0}], "b": [{"x": 1.5, "y": 3.0}, {"x": 2.5, "y": 4.0}]}
+        compared = equivalence.compare(lonely, "a")["b"]
+        self.assertIn("z", compared["x"])
+        self.assertNotIn("z", compared["y"])
+
+    def test_comparison_tool_reports_rates_dynamics_and_resolution(self):
+        equivalence = load_tool("equivalence")
+        config = pooled_model("hybrid")
+        results = {}
+        for engine in ("numpy", "compiled:2"):
+            results[engine] = []
+            for replica in range(3):
+                _, result, backend = equivalence._replica(({**config, "seed": 5 + replica}, engine, 400, 80, 20, 2,
+                                                           None, "mixed", 2))
+                results[engine].append(result)
+        row = results["compiled:2"][0]
+        for key in ("rate.chromatin_bind.tf", "rate.chromatin_unbind.tf", "rate.protein_link_formed",
+                    "pooled_particles.sd", "pooled_particles.lag1", "pooled_particles@1/2", "pooled_particles@2/2"):
+            self.assertIn(key, row)
+        self.assertEqual(row["_events_not_seen"], 0.0)
+        table = equivalence.compare(results, "numpy")
+        self.assertIn("detectable_relative", table["compiled:2"]["pooled_particles"])
+        sd, lag1 = equivalence._dynamics([0.0, 1.0, 0.0, 1.0, 0.0, 1.0])
+        self.assertAlmostEqual(sd, 0.5)
+        self.assertLess(lag1, -0.8)
 
     def test_diverging_model_is_reported(self):
         from chromatin_studio.compiled import CompiledSimulation

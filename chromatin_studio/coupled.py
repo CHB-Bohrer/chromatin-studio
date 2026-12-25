@@ -134,12 +134,13 @@ def link_reach(sim, link_energy):
     return proteins, cohesin
 
 
-def fast_substeps(sim):
+def fast_substeps(sim, well_curvature=None):
     """The reference substep rule (``Simulation.integration_substeps``), evaluated cheaply.
 
     Identical terms; only the mark-well curvature is gathered from the beads that
     carry the marks instead of from every pair in the chain. A test compares the
-    two on live states.
+    two on live states. ``well_curvature(sim, rules)`` replaces the NumPy routine
+    for that term (the compiled engine passes a compiled one).
     """
     dmax = float(np.max(sim.diffusion)) if sim.diffusion.size else 0.0
     if dmax == 0:
@@ -167,7 +168,7 @@ def fast_substeps(sim):
     if rules:
         combination = sim.chrom.get("state_interaction_combination", "deepest")
         if combination == "sum" or len(rules) == 1:
-            stiffness[:nc] += _well_curvature(sim, rules)
+            stiffness[:nc] += (well_curvature or _well_curvature)(sim, rules)
         else:
             stiffness[:nc] += sim._chromatin_contact_state()["stiffness"]
     if sim._attraction is not None:

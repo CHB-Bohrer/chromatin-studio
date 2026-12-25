@@ -1,0 +1,64 @@
+{
+ "version": "0.1",
+ "name": "Validation model: condensate with a hybrid protein pool",
+ "seed": 11,
+ "simulation": {
+  "dt": 0.002,
+  "steps_per_frame": 10,
+  "confinement_radius": 7.0
+ },
+ "chromatin": {
+  "beads": 120,
+  "bp_per_bead": 200,
+  "bond_length": 0.85,
+  "bond_k": 45.0,
+  "diffusion": 0.08,
+  "persistence_length": 2.0,
+  "repulsion": 8.0,
+  "initial_marks": [],
+  "barriers": []
+ },
+ "marks": [],
+ "proteins": [
+  {
+   "id": "tf",
+   "name": "tf",
+   "color": "#d6a34a",
+   "count": 40,
+   "diffusion": 0.5,
+   "radius": 0.28,
+   "valence": 1,
+   "representation": "bead",
+   "idr_beads": 4,
+   "sticker_fraction": 1.0,
+   "chromatin_affinity": {
+    "unmodified": 1.0
+   },
+   "on_rate": 0.8,
+   "off_rate": 0.3,
+   "writer_mark": null,
+   "eraser_mark": null,
+   "catalytic_rate": 0.0,
+   "pool": "hybrid"
+  }
+ ],
+ "interactions": [
+  {
+   "a": "tf",
+   "b": "tf",
+   "on_rate": 2.0,
+   "off_rate": 0.5,
+   "radius": 1.0,
+   "strength": 3.0
+  }
+ ],
+ "bodies": [],
+ "cohesin": {
+  "enabled": false,
+  "count": 0,
+  "step_rate": 0,
+  "off_rate": 0,
+  "spring_k": 0
+ },
+ "genes": []
+}
