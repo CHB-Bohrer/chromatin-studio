@@ -48,7 +48,11 @@ sites and 22.69 nm (22.36 to 23.00) with them; halves of the frames 23.82 and 23
 window); the one interior optimum, 1.59 ms (ensemble curve, 30 to 150 s), is not a clock:
 the curve rises as lag^0.2, so time goes as amplitude^5; 45% of the value at 30 s is
 localization error; and the measured distance spreads more than a Gaussian chain with
-Gaussian error can (2 Var(d) = 0.077 and 0.083 µm² measured, 0.058 and 0.053 µm² for the
-model, estimated from this summary), so the measured curve ends above any level the model
-reaches. The script now prints that comparison (`plateau` in its report). Next step that
+Gaussian error can (2 Var(d) = 0.077 and 0.083 µm² measured, 0.054 and 0.049 µm² in the
+simulated distances with the same error, read from the frames at code fee112b: 44% and 68%
+more), so the measured curve ends above any level the model reaches (`plateau` in the
+script's report). Next step that
 can separate the causes: the deposited trajectories with one estimator for data and model.
+The deposit is one file, `Mach_et_al_NG_2022.zip` (139,210,096 bytes);
+`tools/calibration/mach2022/inspect_tracks.py --zip PATH --download` fetches it with a
+checksum and lists its contents (not in the repository, not yet inspected).
