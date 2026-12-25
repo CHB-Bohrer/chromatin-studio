@@ -8,7 +8,10 @@ here draws from a model random stream; the recorder only reads positions.
 """
 
 import hashlib
+import json
 import math
+import os
+import time
 from pathlib import Path
 
 import numpy as np
@@ -112,6 +115,103 @@ class VectorTracker:
     def result(self):
         return {"tracked_separations": self.separations, "vector_interval": self.interval,
                 "vectors": {str(t): self.vectors[t] for t in self.separations}}
+
+    def state(self):
+        return {str(t): self.vectors[t] for t in self.separations}
+
+    def restore(self, state):
+        self.vectors = {t: list(state[str(t)]) for t in self.separations}
+
+
+# --------------------------------------------------------------------------
+# Exact continuation of an interrupted run
+# --------------------------------------------------------------------------
+class RunStore:
+    """Checkpoints of one run of a study: the engine's exact checkpoint
+    (``chromatin_studio.checkpoint``) and the study's own running state as JSON.
+
+    Active only when the scale parameters give ``checkpoint_dir`` (a folder for run data, outside
+    the repository). A save happens when ``checkpoint_minutes`` (default 20) have passed since the
+    last one. An interrupted run started again with the same parameters continues from its last
+    save and, on the same machine and libraries, produces the result of the uninterrupted run
+    (reference and compiled engines; the native OpenMM engine has no exact checkpoint).
+
+    Order of a save: state under a temporary name, then the engine checkpoint, then the state
+    under its final name. Whichever state file carries the checkpoint's step count belongs to it,
+    wherever a save was interrupted.
+    """
+
+    def __init__(self, params, study, case, seed):
+        folder = params.get("checkpoint_dir")
+        self.active = bool(folder)
+        self.minutes = float(params.get("checkpoint_minutes", 20.0))
+        self._last = time.monotonic()
+        self.resumed = 0
+        if not self.active:
+            return
+        if params.get("engine", "numpy") == "native" or (params.get("domains") or {}).get("engine") == "native":
+            raise ValueError("checkpoint_dir needs the numpy or compiled engine: the native OpenMM engine has no exact checkpoint.")
+        self.folder = Path(folder)
+        self.folder.mkdir(parents=True, exist_ok=True)
+        stem = f"{study}-{case['id']}-seed{int(seed)}"
+        self.engine, self.state, self.next = (self.folder / f"{stem}{end}" for end in (".cschk", ".state.json", ".state.next.json"))
+        skip = ("checkpoint_dir", "checkpoint_minutes", "replicas")
+        code = hashlib.sha256(Path(__file__).with_name(f"{study}.py").read_bytes()).hexdigest()
+        self.signature = json.dumps({"study": study, "case": case, "seed": int(seed), "helpers": source_hash(), "code": code,
+                                     "params": {k: params[k] for k in sorted(params) if k not in skip}}, sort_keys=True)
+
+    def due(self):
+        return self.active and time.monotonic() - self._last >= 60.0 * self.minutes
+
+    def save(self, engine, state):
+        from .. import checkpoint
+        scratch = self.next.with_name(self.next.name + ".tmp")
+        scratch.write_text(json.dumps({"step": int(engine.step_count), "signature": self.signature,
+                                       "resumed": self.resumed, "state": state}), encoding="utf-8")
+        os.replace(scratch, self.next)
+        checkpoint.save(engine, self.engine, note=self.engine.stem)
+        os.replace(self.next, self.state)
+        self._last = time.monotonic()
+
+    def load(self):
+        """``(engine, state)`` of the last save, or None when the run starts afresh."""
+        from .. import checkpoint
+        if not self.active or not self.engine.exists():
+            return None
+        step = int(checkpoint.read_header(self.engine)["step"])
+        for path in (self.next, self.state):
+            if not path.exists():
+                continue
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            if int(saved["step"]) != step:
+                continue
+            if saved["signature"] != self.signature:
+                raise ValueError(f"{self.engine} was written with other settings or other code; use a new checkpoint_dir.")
+            self.resumed = int(saved.get("resumed", 0)) + 1
+            return checkpoint.load(self.engine), saved["state"]
+        raise ValueError(f"{self.engine} has no matching state file; move it away to start this run afresh.")
+
+    def finish(self):
+        """Remove the checkpoint of a run that has returned its result."""
+        if self.active:
+            for path in (self.engine, self.state, self.next):
+                if path.exists():
+                    path.unlink()
+
+
+def advance(sim, steps, store, chunk, done=0, state=None):
+    """Advance ``steps`` steps of which ``done`` are behind us. With an active store the stretch is
+    cut into chunks and saved when a save is due, as ``dict(state, done=...)``."""
+    if not store.active:
+        sim.step(int(steps) - int(done))
+        return
+    done, chunk = int(done), max(1, int(chunk))
+    while done < steps:
+        block = min(chunk, int(steps) - done)
+        sim.step(block)
+        done += block
+        if store.due():
+            store.save(sim, dict(state or {}, done=done))
 
 
 # --------------------------------------------------------------------------
