@@ -1,5 +1,9 @@
 """Parameters of the two chains of the contact calibration (shared by chain_gpu.py and chain_cpu.py)."""
 import math
+import os
+import subprocess
+
+REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
 
 # 200 bp reference used until 2026-12-25 (repository nucleosome_unit defaults; 12.94 nm per unit,
 # NUCLEOSOME_CLOCK). Its bending stiffness makes 1 kb 37 nm long, against 22 nm in the 1 kb chain,
@@ -54,3 +58,14 @@ def collapse_depth(p):
 
 COARSE_DENSITY = 0.3                                      # beads per unit^3, the 1 kb model's own packing (Jusuf 2026)
 COARSE_MM = COARSE_DENSITY * COARSE["nucleosomes_per_monomer"] / COARSE["nm_per_unit"] ** 3 / MM_TO_PER_NM3
+
+
+def source_state():
+    """Commit of the repository and whether tracked files differ from it (provenance of a run)."""
+    try:
+        commit = subprocess.run(["git", "-C", REPO, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+        dirty = bool(subprocess.run(["git", "-C", REPO, "status", "--porcelain", "--untracked-files=no"],
+                                    capture_output=True, text=True, check=True).stdout.strip())
+        return dict(commit=commit, dirty=dirty)
+    except Exception:                                                    # no git: provenance not recorded
+        return dict(commit=None, dirty=None)

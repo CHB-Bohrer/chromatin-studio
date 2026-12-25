@@ -36,7 +36,7 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from chain_params import COARSE_MM, FINE, FINE_LEGACY, collapse_depth, confinement_radius  # noqa: E402
+from chain_params import COARSE_MM, FINE, FINE_LEGACY, collapse_depth, confinement_radius, source_state  # noqa: E402
 from patterns import bead_counts, fine_classes  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -155,7 +155,7 @@ def main():
                         bead_counts=counts, fine_marked=marked.astype(np.int8), eps=np.array(eps_of),
                         kinds=np.array(kinds), final_x=final_x, **extra)
     meta = dict(vars(a), radius=radius, gpu_guard=guard_summary, params=params, seconds=res["seconds"],
-                neighbor_overflow=overflow, cutoffs_nm=CUTOFFS_NM)
+                neighbor_overflow=overflow, cutoffs_nm=CUTOFFS_NM, source=source_state())
     with open(os.path.join(a.out, "reference.json"), "w") as fh:
         json.dump(meta, fh, indent=1, default=float)
     log(f"done in {res['seconds'] / 3600:.2f} h")

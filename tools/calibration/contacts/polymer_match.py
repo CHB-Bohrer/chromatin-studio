@@ -39,14 +39,13 @@ Runs on the CPU (chain_cpu.py, needs numba). Writes DIR/polymer-match.json; with
 import argparse
 import json
 import os
-import subprocess
 import sys
 import time
 
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from chain_params import COARSE, COARSE_WALLED, FINE, FINE_LEGACY  # noqa: E402
+from chain_params import COARSE, COARSE_WALLED, FINE, FINE_LEGACY, source_state  # noqa: E402
 import chain_cpu  # noqa: E402
 
 CUTOFFS_NM = (32.0, 42.6, 64.0)
@@ -56,17 +55,6 @@ NEAR = 5                                   # separations up to this many kb coun
 BINS = [(2, 2), (3, 3), (4, 5), (6, 10), (11, 20), (21, 50), (51, 100), (101, 200), (201, 400)]   # kb, inclusive
 R2_SEPARATIONS = (1, 2, 3, 5, 10, 20, 50)
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
-
-
-def source_state():
-    """Commit of the repository and whether tracked files differ from it (provenance of a run)."""
-    try:
-        commit = subprocess.run(["git", "-C", REPO, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
-        dirty = bool(subprocess.run(["git", "-C", REPO, "status", "--porcelain", "--untracked-files=no"],
-                                    capture_output=True, text=True, check=True).stdout.strip())
-        return dict(commit=commit, dirty=dirty)
-    except Exception:                                                    # no git: provenance not recorded
-        return dict(commit=None, dirty=None)
 
 
 def mean_se(per_replica):
