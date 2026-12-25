@@ -1,7 +1,9 @@
 """Research scales of the three trust studies: sizing, engines, recorded series and grading."""
+import json
 import math
 import tempfile
 import unittest
+from pathlib import Path
 
 import numpy as np
 
@@ -294,3 +296,103 @@ class RegionInfluenceResearchTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _Interrupted(Exception):
+    pass
+
+
+def _interrupt_after(saves):
+    """Patch for ``RunStore.save``: complete the given number of saves, then stop the run."""
+    original, count = run_sizing.RunStore.save, {"n": 0}
+
+    def save(self, engine, state):
+        original(self, engine, state)
+        count["n"] += 1
+        if count["n"] == saves:
+            raise _Interrupted()
+    return original, save
+
+
+class CheckpointTests(unittest.TestCase):
+    """An interrupted run that is started again must return what the uninterrupted run returns."""
+
+    def resumed(self, simulate, params, case, seed, saves):
+        plain = simulate(dict(params, checkpoint_dir=None), case, seed, quiet)
+        with tempfile.TemporaryDirectory() as folder:
+            stored = dict(params, checkpoint_dir=folder, checkpoint_minutes=0.0)
+            for stop_after in saves:
+                original, patched = _interrupt_after(stop_after)
+                run_sizing.RunStore.save = patched
+                try:
+                    with self.assertRaises(_Interrupted):
+                        simulate(stored, case, seed, quiet)
+                finally:
+                    run_sizing.RunStore.save = original
+                self.assertTrue(list(Path(folder).glob("*.cschk")))
+            again = simulate(stored, case, seed, quiet)
+            self.assertEqual(list(Path(folder).iterdir()), [], "a finished run removes its checkpoint")
+        self.assertEqual(again.pop("resumed_from_checkpoint"), len(saves))
+        self.assertEqual(plain.pop("resumed_from_checkpoint"), 0)
+        self.assertEqual(json.dumps(plain, sort_keys=True), json.dumps(again, sort_keys=True))
+
+    def environment(self, engine):
+        params = dict(runner.parameters("environment_size", "research"), sizes=[60], crowder_case=[], half_dt_case=None,
+                      full_sizes=[60], burn_in_tau=0.02, production_tau=0.05, samples=12, edge=5, engine=engine,
+                      block_steps=7)
+        case = environment_size.cases(params)[0]
+        # Stops: once inside the burn-in, once inside the sampling.
+        self.resumed(environment_size.simulate, params, case, 11, saves=[2, 5])
+
+    def test_environment_size_reference_engine(self):
+        self.environment("numpy")
+
+    @unittest.skipUnless(HAVE_NUMBA, "numba is not installed")
+    def test_environment_size_compiled_engine(self):
+        self.environment("compiled")
+
+    @unittest.skipUnless(HAVE_NUMBA, "numba is not installed")
+    def test_strand_crossing_compiled_engine(self):
+        params = dict(runner.parameters("strand_crossing", "research"), beads=60, run_tau=0.002, samples=10,
+                      crossing_windows=3, crossing_steps=20, relax_steps=50, check_cases=[])
+        case = strand_crossing.cases(params)[0]
+        self.resumed(strand_crossing.simulate, params, case, 5, saves=[3, 4])
+
+    @unittest.skipUnless(HAVE_NUMBA, "numba is not installed")
+    def test_region_influence_domain_test_compiled_engine(self):
+        params = runner.parameters("region_influence", "research")
+        params["domains"].update(beads=48, domain_beads=6, gap_beads=4, separation_beads=6, tau_estimate=0.4, samples=6,
+                                 companions=[])
+        index, case = next((i, c) for i, c in enumerate(region_influence.cases(params)) if c["id"] == "domain_coupling")
+        # 4 saves in the burn-in, then 6 in each of 4 arms. Stops: inside the burn-in, inside the first arm,
+        # at the end of the first arm and inside a later arm.
+        self.resumed(region_influence.simulate, params, case, params["seed"] + 1000 * index, saves=[2, 5, 3, 9])
+
+    def test_changed_settings_and_the_native_engine_are_refused(self):
+        params = dict(runner.parameters("environment_size", "research"), sizes=[60], crowder_case=[], half_dt_case=None,
+                      full_sizes=[60], burn_in_tau=0.02, production_tau=0.05, samples=12, edge=5, engine="numpy")
+        case = environment_size.cases(params)[0]
+        with tempfile.TemporaryDirectory() as folder:
+            stored = dict(params, checkpoint_dir=folder, checkpoint_minutes=0.0)
+            original, patched = _interrupt_after(1)
+            run_sizing.RunStore.save = patched
+            try:
+                with self.assertRaises(_Interrupted):
+                    environment_size.simulate(stored, case, 11, quiet)
+            finally:
+                run_sizing.RunStore.save = original
+            with self.assertRaisesRegex(ValueError, "other settings"):
+                environment_size.simulate(dict(stored, production_tau=0.06), case, 11, quiet)
+            # A run of another seed has its own files and starts afresh.
+            environment_size.simulate(stored, case, 12, quiet)
+            with self.assertRaisesRegex(ValueError, "native"):
+                environment_size.simulate(dict(stored, engine="native"), case, 13, quiet)
+
+    def test_no_checkpoint_folder_means_no_files_and_the_earlier_code_path(self):
+        store = run_sizing.RunStore({"engine": "numpy"}, "environment_size", {"id": "x"}, 1)
+        self.assertFalse(store.active)
+        self.assertFalse(store.due())
+        self.assertIsNone(store.load())
+        for scale in ("research",):
+            for study in ("environment_size", "strand_crossing", "region_influence"):
+                self.assertIsNone(runner.parameters(study, scale)["checkpoint_dir"])

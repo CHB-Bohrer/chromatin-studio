@@ -36,7 +36,7 @@ from .. import sampling
 from ..schema import jusuf2026_config
 from ..topology import CrossingCounter, crossing_barrier_estimate, intermixing_index
 from .core import KB1_CLOCK, NUMERICAL, check, error_bar, figure, mean_sem, series, source, validated
-from .run_sizing import (VectorTracker, backend, make_engine, precision_ratio, provenance, relaxation_table,
+from .run_sizing import (RunStore, VectorTracker, backend, make_engine, precision_ratio, provenance, relaxation_table,
                          replica_index, replica_mean_sem, set_chain, source_hash, tau_at, tau_steps, worst, z_between)
 
 SEPARATIONS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256]
@@ -80,6 +80,7 @@ STUDY = {
                          {"id": "core_3kT_half_dt", "height_kT": 3.0, "dt_factor": 0.5, "run_fraction": 0.1},
                          {"id": "core_3kT_double", "height_kT": 3.0, "beads_factor": 2, "run_fraction": 0.1},
                          {"id": "core_3kT_walk_start", "height_kT": 3.0, "start": "walk", "run_fraction": 0.1}],
+                     "checkpoint_dir": None, "checkpoint_minutes": 20.0,
                      "scale_name": "research", "replicas": 8, "seed": 2026},
     },
 }
@@ -169,30 +170,40 @@ def simulate(params, case, seed, save_partial):
     # Every core height of one replica starts from the same territory conformation.
     start_seed = int(params["seed"]) + replica_index(params, seed)
     config = model(params, case, seed)
-    sim = make_engine(config, params)
+    store = RunStore(params, "strand_crossing", case, seed)
+    saved = store.load()
+    sim = make_engine(config, params) if saved is None else saved[0]
     n = sim.n_chromatin
     blocks = int(params["blocks"]) * int(case.get("beads_factor", 1))
     block = int(math.ceil(n / blocks))
     start = case.get("start", "territory")
-    if start == "territory":
-        set_chain(sim, territory_start(n, blocks, float(params["density"]), start_seed))
-    elif start != "walk":        # "walk": the engine's own grown conformation
-        raise ValueError(f"Unknown start '{start}'. Use 'territory' or 'walk'.")
     plan = run_plan(params, case, float(sim.dt))
-    sim.step(plan["relax_steps"])
-    origin = sim.positions[:n].copy()
     samples = plan["steps"] // plan["sample_every"]
     windows = plan["crossing_windows"]
     window_at = {int(round((k + 0.5) * samples / windows)) for k in range(windows)}
-    times, mixing, msd, crossing = [], [], [], []
-    r2 = np.zeros(len(SEPARATIONS))
-    contact = np.zeros(len(SEPARATIONS))
-    structure_samples = 0
-    start_time = sim.time
-    first = intermixing_index(sim.positions[:n], block, radius=params["contact_radius"])
     tracker = VectorTracker(n, 0, samples, plan["sample_every"] * float(sim.dt))
-    r2_series = {s: [] for s in (8, 16, 32) if s < n}
-    for index in range(samples):
+    if saved is None:
+        if start == "territory":
+            set_chain(sim, territory_start(n, blocks, float(params["density"]), start_seed))
+        elif start != "walk":        # "walk": the engine's own grown conformation
+            raise ValueError(f"Unknown start '{start}'. Use 'territory' or 'walk'.")
+        sim.step(plan["relax_steps"])
+        origin = sim.positions[:n].copy()
+        times, mixing, msd, crossing = [], [], [], []
+        r2 = np.zeros(len(SEPARATIONS))
+        contact = np.zeros(len(SEPARATIONS))
+        structure_samples, first_index = 0, 0
+        start_time = sim.time
+        first = intermixing_index(sim.positions[:n], block, radius=params["contact_radius"])
+        r2_series = {s: [] for s in (8, 16, 32) if s < n}
+    else:
+        state = saved[1]
+        origin, r2, contact = (np.array(state[key], dtype=float) for key in ("origin", "r2", "contact"))
+        times, mixing, msd, crossing = state["times"], state["mixing"], state["msd"], state["crossing"]
+        structure_samples, first_index, start_time, first = state["structure_samples"], state["index"], state["start_time"], state["first"]
+        r2_series = {int(s): values for s, values in state["r2_series"].items()}
+        tracker.restore(state["vectors"])
+    for index in range(first_index, samples):
         if index in window_at:
             counter = CrossingCounter(n, distal=int(params["distal"]))
             counter.update(sim.positions)
@@ -222,9 +233,15 @@ def simulate(params, case, seed, save_partial):
             structure_samples += 1
         if (index + 1) % max(1, samples // 8) == 0:
             save_partial({"samples_done": index + 1, "samples": samples})
+        if store.due():
+            store.save(sim, {"index": index + 1, "origin": origin.tolist(), "r2": r2.tolist(), "contact": contact.tolist(),
+                             "times": times, "mixing": mixing, "msd": msd, "crossing": crossing,
+                             "structure_samples": structure_samples, "start_time": float(start_time), "first": first,
+                             "r2_series": {str(s): values for s, values in r2_series.items()}, "vectors": tracker.state()})
     usable = [s for s in SEPARATIONS if s < n]
     bonds = n - 1
     elapsed = sum(record["elapsed_time"] for record in crossing)
+    store.finish()
     return {"height_kT": float(case["height_kT"]), "repulsion": float(config["chromatin"]["repulsion"]),
             "barrier_estimate_kT": crossing_barrier_estimate(config["chromatin"]["repulsion"],
                                                              config["chromatin"]["bond_k"],
@@ -246,7 +263,8 @@ def simulate(params, case, seed, save_partial):
             # Added 2026-12-25 for the sampling diagnostics.
             "dt": float(sim.dt), "start": start, **backend(sim), "run_time": float(sim.time - start_time),
             "sample_interval": plan["sample_every"] * float(sim.dt), **tracker.result(),
-            "r2_series": {str(s): values for s, values in r2_series.items()}, "run_sizing_sha256": source_hash()}
+            "r2_series": {str(s): values for s, values in r2_series.items()}, "run_sizing_sha256": source_hash(),
+            "resumed_from_checkpoint": store.resumed}
 
 
 LOCAL_SEPARATION = 16      # the crossing rate and the structure comparison rest on local structure
