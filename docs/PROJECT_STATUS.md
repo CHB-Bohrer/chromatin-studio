@@ -6,6 +6,23 @@ The application is a functioning local research prototype with a visual model bu
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
 
+## The clock's sampling check ran: the 515 kb scale had not relaxed (2026-12-25, evening)
+
+**What ran.** `tools/calibration/jusuf2026-clock/sampling_70k.py` on the saved frames of both 70,000-bead trajectories, on the owner's PC (processor only, 393 s, commit 701caf9): 2,501 frames per trajectory every 100 time units, 66 chain segments, no repeated frames where the parts join. No new simulation. In the cloud session only edits, the audit script, two test modules and the paper build ran.
+
+**Result (preliminary, as the standard labels it).**
+- The vector between loci 515 kb apart never fell to 1/e: it holds 0.934, 0.896, 0.854 and 0.795 of its correlation at lags of 12,400, 31,200, 62,400 and 124,900 time units. Its relaxation time is therefore above 125,000. The loss grows as the square root of the lag, which reaches 1/e near 1.2 million time units (an extrapolation; the law measured at 5 to 20 kb gives 1.4 million). The run sampled 250,000 after a burn-in of 100,000 and 101,000.
+- The distance was still falling: mean-square distance at 515 beads 919.5, 905.8, 887.5, 874.0 by quarter; second half against first -3.49% (z -2.24 over chain segments); first tenth against last -4.68% at 300 beads (z -2.38) and -6.30% at 515 (z -2.77); under 2% and not significant at 1 to 200 beads and at 1,000 and 2,000. Split R-hat over segments 3.34.
+- Not met: relaxation time, burn-in, production, stationarity, system size (515 kb is beyond the 448 kb at which the sphere acts). Met: replicas, time step, provenance. Two kinds of start: not assessed.
+
+**What it means for the clock.** `KB1_CLOCK` (21.3 nm, 3.40 ms per unit) stays the working value and is preliminary. The fit takes its time from local motion (relaxed) and its length from the 515-bead distance (not relaxed): length goes as that distance to the power -1/2 and time per unit as its power -2. By that scaling the last quarter alone gives +1.3% length and +5% time; another 10% fall gives 22.7 nm and 4.4 ms; an unconfined ideal chain gives 19.9 nm and 2.6 ms. These are estimates, not refits. No rerun of this length could settle the scale: 10 relaxation times is about 12 million time units, 18 days of the RTX 3090 per trajectory. No GPU run was started or recommended.
+
+**Changed.** `analyze_70k.py --frames START:STOP` runs the existing fit on part of the frames (smoke-tested on synthetic frames only; not yet run on the real ones). The audit facts of the clock now hold the measured values (the earlier entry recorded "burn-in ended on a levelled distance" as its stationarity evidence; the check shows that rule was too weak, and the entry was corrected, not the standard). Rerun table: clock row rewritten; Sox2 and contact rows carry their threads' own cost estimates (2,400 to 7,300 and about 1,100 to 3,000 core-hours). The clock values are marked preliminary in STATUS.md, RESEARCH_GRADE.md, FAST_ENGINES.md, SOX2_LOCUS.md and paper Sections 0, 10, 11 and 12. Not changed: the `status` text of `KB1_CLOCK` in `components/core.py` (that file is in every study's source hash and runs are in progress on the PC) and two code comments in `tools/calibration/contacts/` (same reason); both still say "needs review" only.
+
+**Checks.** `tests.test_sampling` and `tests.test_research_grade_audit` (32 tests, cloud, Python 3.13, no GPU); `research_grade.py --check`; paper rebuilt. Full suite not rerun locally (CI runs it).
+
+**Next.** Per-quarter fits on the PC's processor to replace the scaling estimate with measured spreads. The owner has a card: add a second clock fit to a pair 150 kb apart (Mach et al. 2022, Nat Genet 54:1907; about 2.1 million time units per replica on a 4,000-bead chain, roughly 500 to 1,000 core-hours, data deposit not yet checked), rerun 70,000 beads, or leave it.
+
 
 ## Collapse limit of chromatin attraction: checked everywhere, engine warns (2026-12-25, evening)
 
