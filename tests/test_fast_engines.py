@@ -229,6 +229,10 @@ class CompiledEngine(unittest.TestCase):
             self.assertEqual((record["resumed_at_steps"], record["finished"]), ([200], True))
             with self.assertRaises(checkpoint.CheckpointError):
                 longrun.run(config, Path(folder) / "parts", steps=500, engine="numpy", report=quiet)
+            with self.assertRaises(checkpoint.CheckpointError):
+                longrun.run(config, Path(folder) / "parts", steps=500, reaction_interval=8, report=quiet)
+            with self.assertRaises(checkpoint.CheckpointError):
+                longrun.run(preset("extrusion"), Path(folder) / "parts", steps=500, report=quiet)
 
 
 class ReferenceCheckpoint(unittest.TestCase):

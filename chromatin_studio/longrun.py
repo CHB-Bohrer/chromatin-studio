@@ -131,6 +131,10 @@ def run(config, out, *, steps, engine="compiled", reaction_interval=None, sample
             raise checkpoint.CheckpointError(f"{out} holds a {header['engine']} run; it cannot continue as {engine}.")
         if header["config_sha256"] != checkpoint.config_hash(checked_config(config)):
             raise checkpoint.CheckpointError(f"{out} holds a run of a different model configuration.")
+        if reaction_interval is not None and int(reaction_interval) != int(header.get("reaction_interval", 1)):
+            raise checkpoint.CheckpointError(
+                f"{out} holds a run with reaction interval {header.get('reaction_interval', 1)}; "
+                f"it cannot continue with {reaction_interval}.")
     else:
         simulation = make_simulation(checked_config(config), engine, reaction_interval=reaction_interval,
                                      platform=platform, device_index=device_index, precision=precision)

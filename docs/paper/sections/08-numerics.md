@@ -2,8 +2,9 @@
 Section: How time is advanced (numerics)
 Update when: step ordering, operator splitting, sub-stepping, RNG/seed-replay rules, or backends change.
 Code: chromatin_studio/engine.py (step, advance_reactions, integration_substeps, _probability),
-      openmm_backend.py, openmm_native.py, batch.py, cluster.py.
-Sources: AGENTS.md "Scientific distinctions", README.md "Two available integration backends", docs/PROJECT_STATUS.md "GPU and scale status".
+      openmm_backend.py, openmm_native.py, batch.py, cluster.py,
+      coupled.py, compiled.py, openmm_coupled.py, checkpoint.py, longrun.py (fast engines, exact restart).
+Sources: AGENTS.md "Scientific distinctions", README.md "Two available integration backends", docs/PROJECT_STATUS.md "GPU and scale status", docs/FAST_ENGINES.md.
 -->
 
 # How time is advanced
@@ -31,7 +32,7 @@ One random number generator, seeded from the model's `seed`, drives the whole ru
 1. **Observers do not disturb.** Snapshots, rate tables, event logs and charts never draw a random number.
 2. **New features are invisible when off.** An optional mechanism that is disabled draws no extra numbers, so an old model with the same seed gives the identical trajectory. For example, a `binding_capacity` that is never reached, or a model without a nucleus, replays exactly.
 
-Changes to the core rules (such as the move to exact within-step promoter paths in v0.9) do change replay, and are recorded as such. Saved runs and cluster bundles are fresh starts with recorded seeds, not exact restart checkpoints.
+Changes to the core rules (such as the move to exact within-step promoter paths in v0.9) do change replay, and are recorded as such. Saved runs and cluster bundles are fresh starts with recorded seeds, not exact restart checkpoints. Exact restart is a separate file (see "Long runs" below).
 
 ## Backends and speed
 
@@ -43,9 +44,36 @@ Changes to the core rules (such as the move to exact within-step promoter paths 
 
 With attraction wells, the GPU uses a fixed sub-step count that allows for up to 12 close contacts per bead, and finer sub-steps for the first 500 steps, because the initial placement allows overlaps down to 0.65 of contact. The steep core is capped at half the contact distance (about 4,000 $k_BT$) so that it cannot overflow in single precision. Measured on an RTX 3090 that was shared with other runs, so the numbers are pessimistic: 0.4–0.7 ms per step for bare chains of 5,000–50,000 beads, and 9–16 ms per step for 10,000–50,000 beads plus 5,000–20,000 droplet proteins.
 
-Models with chromatin binding, marks, cohesin or genes still run on the CPU. A native GPU path for that chemistry is future work (Section 13).
+## Long runs: fast engines and exact restart
 
-**Cost of the default 1 kb model.** On one cloud CPU core the 2 Mb default (2,000 beads, 10,000 nucleosome sites, 72 proteins, cohesin, one gene) takes about 28 ms per step: about 21 ms to move the particles and 6 ms for all reactions. The nucleosome sites inside the beads add about 10% (Section 4). Reaching hours of real time therefore depends on the 3D motion moving to the GPU, not on the bookkeeping.
+The three backends above either evaluate the forces in Python or refuse models with chemistry. Two further engines run the **complete** model for long simulations. They are used from Python and from a command-line driver, not from the app.
+
+| Engine | What runs where | Status |
+|---|---|---|
+| Compiled | All forces and the integrator in one compiled CPU loop (one thread). Reactions in Python. | Forces equal the reference forces to 2×10⁻¹⁵ on all 15 presets. Statistically consistent with NumPy on seven models. |
+| OpenMM coupled | All forces and the integrator on the OpenMM device. Reactions on the host. | Forces equal the reference forces to 3×10⁻¹⁵ on OpenMM's Reference platform, and two models are statistically consistent with NumPy on its CPU platform. **Not yet run on a GPU.** |
+
+Both keep the reaction code of the reference engine unchanged. What changes is the rhythm (the step diagram above still applies, with its first box repeated): the particles move $K$ steps without returning to Python, then all reaction families run once for the interval $K\,\Delta t$, with their rates frozen over it. $K$ is called the **reaction interval**.
+
+- With $K = 1$ this is the reference scheme. The results are statistically equivalent to the NumPy engine. They are not identical step by step, because the random kicks come from a separate generator.
+- With $K > 1$ the reactions see a longer frozen interval. This is a numerical setting like $\Delta t$ and must be checked the same way, against a smaller value. The code suggests a starting value from the fastest configured rate (at most a 2% chance per interval; $K = 4$ for the default model's placeholder rates).
+- The step $\Delta t$ of the motion, the sub-step rule and every force law are unchanged. The coupled scheme is still operator split and still not an exact global Gillespie simulation.
+
+**Is the physics the same?** For each engine, independent replicas were run from the same starting states and the time-averaged observables compared with the NumPy engine: chain size, bond length, mobility of chromatin and proteins, bound proteins per species, protein links and contacts, cluster size, mark fractions, nucleosome occupancy and loop size. On seven models (8 to 32 replicas each, with $K$ = 1, 4 and 16) no observable differed by more than 3.0 standard errors, where up to about 2.5 is expected by chance among this many comparisons. Against $K = 1$ with more replicas, $K = 4$ and $K = 16$ could not be told apart from it, while $K = 64$ shifted protein binding and mobility by 3–9% in two models. These runs used the placeholder rates; the admissible $K$ must be rechecked once rates are calibrated. This is a numerical check of one implementation against another, not a comparison with experiments.
+
+**Speed of the default 1 kb model** (2,000 beads, 10,000 nucleosome sites, 72 proteins, cohesin, one gene; one cloud CPU core per run, four runs side by side):
+
+| Engine | ms per step |
+|---|---|
+| NumPy | 26–34 |
+| Compiled, $K = 1$ | 10–11 |
+| Compiled, $K = 4$ | 2.9–3.1 |
+| Compiled, $K = 16$ | 1.2 |
+| Compiled, $K = 64$ | 0.8 |
+
+In the NumPy engine about 21 ms of each step moves the particles and 6 ms runs the reactions. The compiled loop moves them in 0.3–0.7 ms, so at small $K$ the Python reaction step (6–8 ms each time it runs) is what remains. With the provisional 1 kb clock of Section 11 (3.4 ms per time unit, known to a factor of two), one hour of polymer time is about 2.6×10⁸ steps: roughly 80–100 days on the NumPy engine, 9 days at $K = 4$ and 4 days at $K = 16$ on one such core. Protein and transcription rates are not yet in seconds, so this converts polymer time only.
+
+**Exact restart.** A run of days must survive interruptions. A checkpoint file stores the complete state: positions, every reaction state, counters and the random generators. A run continued from it is the same run, number for number, as one that was never stopped. This holds for the NumPy engine and for the compiled engine on the same machine with the same software, and it is tested by comparing a stopped-and-continued run with an uninterrupted one. For the OpenMM coupled engine it holds on the Reference platform and is not yet measured on a GPU. A checkpoint written by different source code is refused unless the user asks for it, and the run is then marked as not being the identical continuation. The driver `python -m chromatin_studio.longrun` writes a checkpoint every few minutes and resumes from the last one when started again.
 
 ## Running at scale
 

@@ -19,10 +19,10 @@ Both engines keep the reaction rules of the reference engine: the same `advance_
 - **K > 1** is a longer operator-splitting interval for the reactions only. It is a numerical parameter like dt, with the same caveat as dt in the reference engine: the result must be checked against a smaller value. A reaction can then fire at most once per site per K·dt in the families that draw one event per interval, and a free protein moves K steps between binding attempts.
 - `coupled.suggest_reaction_interval(config)` returns the largest K for which the fastest configured rate fires with probability at most 0.02 per interval (4 for the `coarse_1kb` placeholder rates). It reads the configured constants only; it is a starting point, not a guarantee.
 - The mechanics step dt, the substep rule and every force law are unchanged. The compiled engine works in double precision. The OpenMM engine uses the precision of its platform (mixed precision on CUDA: single-precision forces, double-precision positions).
-- Reversible links (protein to chromatin, protein to protein, cohesin) keep their harmonic law. In the OpenMM engine they are a pair force with a cutoff where the spring energy is 30 kT (`link_energy`); the host checks every link at each reaction step and stops the run if one is beyond the cutoff, so a link is never silently lost. The compiled engine has no cutoff.
+- Reversible links (protein to chromatin, protein to protein, cohesin) keep their harmonic law. In the OpenMM engine they are a pair force with a cutoff that starts where the spring energy is 30 kT (`link_energy`). The host measures the longest link at each reaction step: beyond 80% of the cutoff the cutoff grows by half (opposing springs, such as lamina tethers pulling on a cohesin loop, can stretch a link far beyond thermal lengths), and a link found at or beyond the cutoff stops the run, so a spring is never silently lost. The compiled engine has no cutoff.
 - Both engines are still **operator split** and are **not an exact global Gillespie process**. Neither adds a physical clock: all times are reduced units.
 
-**Not supported by the fast engines:** nothing in the model is refused. Individual RNA records and promoter paths run in the reaction step as before.
+Nothing in the model is refused by the fast engines. Individual RNA records and promoter paths run in the reaction step as before. Rate tables (`bead_rate_table`), affinities and every other reaction parameter are read from the configuration by the unchanged reference code, so a refitted table is used by all engines without touching them.
 
 ## Running
 
@@ -74,11 +74,49 @@ All of this was run on 2026-12-25 on a 4-core cloud CPU (one core per run); none
 - **Substep rule.** `fast_substeps` equals `Simulation.integration_substeps` on every preset.
 - **Same statistics.** `tools/fast_engine/equivalence.py`, replica means of time-averaged observables after burn-in against the NumPy engine; every engine starts replica r from the same initial state. Results are in the table below.
 
-EQUIVALENCE_TABLE
+Against the NumPy engine. "Observables" counts those that vary; "largest \|z\|" is the largest difference of replica means in units of its standard error, over all observables. With 8 to 19 observables per row, values up to about 2.5 are expected by chance; the tool flags 3.5.
+
+| Model | Engine | Replicas × steps | Observables | Largest \|z\| |
+| --- | --- | --- | --- | --- |
+| `coarse_1kb` (default 1 kb model) | compiled K = 1 / 4 / 16 | 8 × 4,000 | 14 | 2.1 / 2.5 / 3.0 |
+| `nuclear` (bodies, cohesin, a gene) | compiled K = 1 / 4 / 16 | 32 × 5,000 | 16 | 1.0 / 0.7 / 1.4 |
+| `epigenetic` (reader-writer marks) | compiled K = 1 / 4 / 16 | 32 × 5,000 | 10 | 0.8 / 1.2 / 1.6 |
+| hybrid pool (condensate forms and dissolves through a well-mixed pool) | compiled K = 1 / 4 / 16 | 32 × 6,000 | 8 | 1.3 / 2.4 / 1.5 |
+| `nucleosome_transcription` (remodeler, polymerases, RNA) | compiled K = 1 / 4 | 24 × 4,000 | 19 | 2.2 / 1.7 |
+| `phase_separation` (IDR chains, attraction wells) | compiled K = 1 / 4 | 16 × 1,500 | 4 | 1.5 / 1.8 |
+| `nuclear` with an ellipsoidal envelope and lamina tethers | compiled K = 1 | 16 × 3,000 | 19 | 1.4 |
+| `nuclear` | OpenMM coupled, CPU platform, K = 1 / 4 | 16 × 3,000 | 19 | 2.1 / 1.8 |
+| `nuclear` with envelope and tethers | OpenMM coupled, CPU platform, K = 1 | 16 × 3,000 | 19 | 1.9 |
+
+No observable is beyond the threshold in any row. The `coarse_1kb` comparison has the fewest replicas because the NumPy engine needs 34 ms per step there; its largest values are loop size (K = 16, z = +3.0) and protein mobility (z = −2.0 to −2.5 at all three K, with 6% more bound HP1 in the same runs).
+
+Reaction interval against K = 1 on the compiled engine, which is cheap enough for more replicas:
+
+| Model | Replicas × steps | K = 4 | K = 16 | K = 64 |
+| --- | --- | --- | --- | --- |
+| `coarse_1kb` | 24 × 6,000 | largest \|z\| 1.8 | 1.9 | 2.8: bound HP1 +4%, bound p300 +8%, protein mobility −3% |
+| `epigenetic` | 48 × 8,000 | 2.1 | 2.2 | 1.1 |
+| hybrid pool | 48 × 8,000 | 1.4 | 1.0 | 2.8: protein mobility +9%, pooled molecules −4% |
+
+With the placeholder rates of these models, K = 4 and K = 16 cannot be told apart from K = 1 at a precision of a few percent. At K = 64 the shifts in protein binding and mobility point the same way in two models; use at most 16 until this is repeated with calibrated rates. `suggest_reaction_interval` gives 4 for `coarse_1kb`, which is the conservative choice.
 
 ## Speed
 
-SPEED_TABLE
+`coarse_1kb` (2,000 beads with 10,000 nucleosome sites, 72 proteins, cohesin, one gene), one cloud CPU core per run (Xeon 2.3 GHz) with four runs side by side, averaged over the equivalence runs above:
+
+| Engine | ms per step | One hour of polymer time (2.6×10⁸ steps at the provisional 3.40 ms per unit) |
+| --- | --- | --- |
+| NumPy | 26–34 | 80–100 days |
+| compiled, K = 1 | 10–11 | about 32 days |
+| compiled, K = 4 | 2.9–3.1 | about 9 days |
+| compiled, K = 16 | 1.2 | about 4 days |
+| compiled, K = 64 (not recommended, see above) | 0.8 | about 2.5 days |
+| OpenMM coupled, CPU platform, K = 25 | 6–10 | slower than the compiled engine on a CPU |
+| OpenMM coupled, CUDA | not measured | |
+
+Where the time goes in the compiled engine: the motion costs 0.3–0.7 ms per step (more as H3K9me3 spreads and more beads attract each other); one reaction step costs 6–8 ms in Python (marks 3.4, binding 2.1, the substep rule 1.3, the rest under 1) and is paid once per K steps. The NumPy engine spends about 21 ms per step on the motion and 6 ms on reactions.
+
+The hour estimates use a clock that is not an accepted calibration (range 1.9–4.0 ms per unit) and convert polymer time only; protein and transcription rates are not in seconds. For ~2,000 particles a compiled CPU loop is about as fast as a GPU step; a GPU is expected to matter for much larger systems, which is untested.
 
 ## Limits and open items
 
