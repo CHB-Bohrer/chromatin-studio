@@ -68,24 +68,31 @@ The windows are stated before the runs and are not tuned. Contact radius 3 beads
 | `pilot` | Trial: does the pipeline work | dt 0.01, 10,000 units (34 s), 4 replicas, extrusion 16× compressed, reference engine | 8 runs, 48 min each on a cloud core |
 | `standard` | Trial, longer. **Not research grade** (see below); kept for reproducing earlier reports | dt 0.01, 60,000 units (204 s), 8 replicas, extrusion 4× compressed | 16 runs, about 5 h each |
 | `dynamics` | Trial of relaxation with extrusion at its physical speed, chain alone in its sphere | dt 0.004, 100,000 units (340 s), 6 replicas | 12 runs, about 19 h each |
-| **`production`** | **The scale meant for results** | dt 0.004, extrusion at its physical speed, compiled engine, the locus plus 250 kb of chain per side among 10,500 inert filler beads (13,000 particles), 6 replicas, 500,000 units (1,700 s, 680 s of them burn-in) to start, extendable | 2 to 3 ms per step on a cloud core: about 3 to 4 days per replica per core for the first 1,700 s |
+| **`production`** | **The scale meant for results** | dt 0.004, extrusion at its physical speed, compiled engine, the locus plus 250 kb of chain per side among 10,500 inert filler beads (13,000 particles), 8 replicas (4 from a compressed start), a half-time-step case with 4 replicas, 500,000 units (1,700 s, 680 s of them burn-in) to start, extendable | 2 to 3 ms per step on a cloud core: about 4 days per replica per core for the first 1,700 s, twice that for the half-time-step case |
 
 ## What counts as a result (added 2026-12-25)
 
-The owner asked for research-grade simulations and distrusts runs that finish fast. Every report of this study therefore carries a **grade**, and its first finding states it. The grade is `preliminary` unless all of the following hold (`CONVERGENCE` in `chromatin_studio/components/sox2_locus.py`; working values, to be aligned with the project-wide standard when that exists):
+The owner asked for research-grade simulations and distrusts runs that finish fast. Every report of this study therefore carries a **label**, `research_grade`, `preliminary` or `smoke`, and its first finding states it. The label is the project's shared standard, computed by its one implementation, `chromatin_studio.sampling.grade` (standard version 1), and stored in the report as `summary["sampling"]` with every criterion, what was found and what was required. This study does not keep criteria of its own in place of it; `chromatin_studio/components/sox2_grade.py` only gathers what the standard asks for and adds three conditions that can lower the label and never raise it. A threshold is never changed to make a run pass.
 
-| Criterion | Requirement | Why |
+| Criterion | Requirement | How this study measures it |
 | --- | --- | --- |
-| Extrusion speed | `time_compression` 1 | Faster extrusion changes how far a loop relaxes before it is released |
-| Time step | dt ≤ 0.004, the baseline | dt 0.01 was compared on a 600-bead chain only (below) |
-| Surroundings | Bare chain's ⟨R²⟩ at 125 kb and at the largest compared separation within 10% of the 70,000-bead chain (`references/large-chain/`) | A chain alone in its sphere is squeezed: the 2,000-bead model reaches 65% at 125 kb and 18% at 500 kb |
-| Replicas | 6 or more per case | Standard errors come from replicas |
-| Burn-in | 5 or more **measured** autocorrelation times of every compared quantity | Starts are not equilibrium configurations |
-| Replica length | 10 or more autocorrelation times sampled | Otherwise the autocorrelation time itself is not measurable |
-| Independent samples | 100 or more per quantity (sampled time over twice the autocorrelation time, all replicas) | About 8% statistical error on a mean square distance |
-| No drift | First half against second half of the sampled time within 3.5 standard errors | Detects incomplete equilibration |
+| Relaxation time | Measured, and resolved by a run at least 10 times as long | 1/e time of the autocorrelation of the label pairs' **separation vectors** at 120–125 kb, the largest separation compared (`sampling.vector_relaxation`). A vector forgets its direction more slowly than a distance forgets its length, so this is the slowest quantity behind the checks |
+| Burn-in | 5 or more relaxation times | Discarded time of each replica |
+| Production | 10 or more relaxation times | Sampled time of the shortest replica |
+| Replicas | 8 or more per case | Standard errors come from replicas |
+| Stationarity | Second half against first half within 2 standard errors, corrected for 9 tested quantities (limit 2.8), and split R-hat at most 1.1 | Nine recorded series: ⟨R²⟩ at 125 kb, the five label-pair distances, contacts at 5–50 kb and beyond 50 kb, promoter–SCR contact |
+| Starts | Two kinds of starting state agree within the same limit | Replicas 0–3 start from the equilibrated walk, replicas 4–7 from the same walk compressed to 0.6 of its size |
+| Time step | A case at half the time step agrees within the same limit | Case `extrusion_half_dt`: dt 0.002 with the same reaction interval in steps, so half the reaction interval in time as well |
+| System size | Larger system agrees within the same limit | Bare chain's ⟨R²⟩ at 125 kb against the 70,000-bead chain (`references/large-chain/`) |
+| Precision | Standard error at most half the acceptance window, for every check | From the checks themselves |
+| Provenance | Frozen merged source, seeds and engine recorded | From the run files |
+| *Added:* extrusion speed | `time_compression` 1 | Faster extrusion changes how far a loop relaxes before it is released |
+| *Added:* baseline time step | dt ≤ 0.004 | dt 0.01 was compared on a 600-bead chain only (below) |
+| *Added:* surroundings | Bare chain's ⟨R²⟩ at 125 kb within 10% of the 70,000-bead chain | A z test passes trivially when both errors are large; the 2,000-bead chain alone reaches 65% at 125 kb and 18% at 500 kb |
 
-The autocorrelation times are measured from the run itself: every sample records the window-averaged ⟨R²⟩ at ten separations, the squared distance of each label pair, the contact counts at 5–50 kb and beyond 50 kb, the promoter–SCR contact, the window's radius of gyration and the mean loop size; the run file keeps their block means (`series`). Deviations are taken from the mean over all replicas, so replicas that sit at different levels count as unrelaxed. When no autocorrelation time can be resolved the criterion fails; a short run cannot pass by being too short to notice.
+Each replica stores the separation vector of every label pair at up to 2,000 evenly spaced times (`vectors`) and block means of 22 scalar series (`series`). A report made from run files written before the vectors were stored takes the same relaxation time from the recorded two-point mean squared displacement (correlation = 1 − MSD/2⟨d²⟩; the two routes agree in a test). When the 1/e time is not reached, or the run is shorter than 10 of them, the criterion fails; a short run cannot pass by being too short to notice. A criterion that could not be assessed counts as not met.
+
+**How long this takes.** The relaxation time at 125 kb is not yet measured in this geometry. A bare 2,000-bead chain gives 10.8 × s^1.89 time units between 5 and 20 kb (research-grade-standard work, same day); extrapolated to 125 kb that is about 33,000 units (112 s) if the 2 Mb sphere's cap applies and up to about 99,000 units (337 s) without it, 2.5 to 7.5 times the Rouse estimate used when `production` was first sized. Fifteen relaxation times per replica are then 500,000 to 1,500,000 time units, 4 to 13 days per replica on one core at the measured 2.9 ms per step, and the half-time-step case costs twice that per replica. `production` starts at 500,000 units and is extended from its checkpoints once the first stage has measured the time. Sixteen replicas plus four companion replicas on six cores are weeks at the low end and about two months at the high end.
 
 **Why the earlier scales fail.** In the trial runs the 120–125 kb pairs still kept 60–85% of their separation vector after 16 s. A free 125 kb segment has a Rouse time of about 45 s with the large chain's statistics, and about 700 s at 500 kb. `standard` gives 20 s of burn-in and 184 s of sampling per replica with extrusion four times too fast, in a sphere that holds the 125 kb distance at 65% of its unconfined value.
 
@@ -94,13 +101,16 @@ The autocorrelation times are measured from the run itself: every sample records
 **Engine and continuation.** `engine` is `numpy` (reference), `compiled` or `openmm` ([FAST_ENGINES.md](FAST_ENGINES.md)). On this model the compiled engine agrees with the reference engine: 16 replicas of 20,480 steps each, reaction interval 1, 16 and 64, largest difference 1.2 standard errors over bond length, bead mobility, loop size and radius of gyration (numerical check, extrusion 16× compressed so that the extruders step often; `tools/fast_engine/equivalence.py`). Speed on one cloud core at dt 0.004: 0.26 ms per step for 2,000 beads (reference engine 3.2), 0.66 for 4,000, 2.0 to 2.8 for 13,000 particles. The OpenMM engine runs the bare case only: its links have a cutoff and cannot start from the pre-grown loops; it has not been timed on a GPU for this model. With `checkpoint_dir`, each replica writes an exact engine checkpoint and its running sums every `checkpoint_minutes`; rerunning the command continues it, and a run with a larger `run_units` and the same `checkpoint_dir` extends the replicas. A stopped and continued replica gives the same output as an uninterrupted one (tested for the reference and compiled engines).
 
 ```sh
-# first stage: 3 replicas per case, 1,700 s each; analyze at any time, also while it runs
-python -m chromatin_studio.components run sox2_locus --scale production --replicas 3 --jobs 6 \
-    --set checkpoint_dir='"<runs folder>/sox2-production/checkpoints"' --output <runs folder>/sox2-production/stage1
-python -m chromatin_studio.components analyze <runs folder>/sox2-production/stage1
+# the whole production scale: cohesin and bare chain with 8 replicas each (4 of them from a compressed start),
+# and the half-time-step case with 4; analyze at any time, also while it runs
+python -m chromatin_studio.components run sox2_locus --scale production --jobs 6 \
+    --set checkpoint_dir='"<runs folder>/sox2-production/checkpoints"' --output <runs folder>/sox2-production/full
+python -m chromatin_studio.components analyze <runs folder>/sox2-production/full
 ```
 
-The first stage measures the relaxation times in the production geometry. The final length (`run_units`) and the remaining replicas follow from them; the later stages reuse the checkpoints. The trial commands below remain for reproducing earlier reports.
+**Stage 1 (started on the owner's PC on 2026-12-25 from commit `012b1b0`).** Three replicas of the cohesin case and three of the bare chain, 500,000 units each: `--replicas 3 --set cases='["extrusion","bare"]'` with the same `checkpoint_dir`. Its purpose is to measure the relaxation time in the production geometry; its report says preliminary by design. The final length (`run_units`) follows from that time, and the full run above then continues those six replicas from their checkpoints and adds the others (seeds depend only on the case and the replica number, and the checkpoint signature of a plain-start replica is unchanged by the later code; tested). Two rules for continuing: the runner refuses to reuse an output folder whose recorded source differs, so a continuation with newer code takes a **new `--output` folder and the same `checkpoint_dir`**; and `analyze` may be run on any folder with newer code (it records that the code changed).
+
+The trial commands below remain for reproducing earlier reports.
 
 "Compressed" means leg speed and unloading are multiplied together, so loop sizes are unchanged but loops turn over faster relative to chain motion than the clock allows. At the physical ratio a cohesin stays 273 s (80,000 units), so a contact map needs far longer runs than distances do; that is why the map and the dynamics have separate scales. dt 0.01 against the baseline's 0.004: ⟨R²(s)⟩ of a bare 600-bead chain agrees within its noise at every separation from 1 to 100 beads (2 seeds each, 3,000 units; 1.028 against 1.027 at s = 1, 16.8 ± 0.6 against 17.0 ± 0.9 at s = 10).
 
@@ -118,7 +128,7 @@ python -m chromatin_studio.components run sox2_locus --scale standard --jobs 8 -
 
 What ran: the `pilot` scale in a cloud session on 4 CPU cores with the NumPy engine (no GPU, no OpenMM). Four replicas with cohesin and CTCF and four of the bare chain, 10,000 time units each (34 s at the 1 kb clock), first quarter discarded, extrusion 16× compressed. 48 and 40 min per run. The runs were made from commit `4bdaedd`; the analysis code changed afterwards (the simulation code did not), which the report records as "source changed since the run". The report is in `docs/paper/data/component-sox2_locus.json`; the raw runs (9 MB) are not in the repository.
 
-**Preliminary: 4 of 9 checks pass, and no check is a converged comparison. The pipeline works end to end; the run is too short and its sphere too small to test anything specific to this locus.**
+**Preliminary: 4 of 9 checks pass, and no check is a research-grade comparison. The pipeline works end to end; the run is too short and its sphere too small to test anything specific to this locus.**
 
 | Check | Model (cohesin and CTCF) | Reference | Result |
 | --- | --- | --- | --- |
