@@ -8,6 +8,9 @@ One code path runs both models with the engine's functional forms
 * soft core       U = eps/2 (1 - r^2/sigma^2)^2 for r < sigma, bonded pairs excluded;
 * mark wells      U = -E[c_i, c_j] (1 - r^2/R^2)^2 for r < R and |i - j| >= min_sep,
   where c is a per-monomer class and E a class-by-class depth table ("sum" rule);
+  an optional ``baseline_well`` (kT) is added to every entry of E;
+* optional ``zigzag`` (kT) is subtracted from kappa: a negative kappa pulls monomers
+  i and i+2 together (U = zigzag r_{i,i+2}^2 / (2 b^2) + const for fixed bond length b);
 * harmonic wall   U = k_w/2 (|x| - R_conf)^2 outside the confinement sphere;
 * overdamped Euler-Maruyama, x += D F dt + sqrt(2 D dt) xi.
 
@@ -20,27 +23,15 @@ Pair interactions are dense (B x N x N); fine for N <= ~2500 on a 24 GB card.
 """
 import math
 import os
+import sys
 import time
 
 import numpy as np
 import torch
 
-# 200 bp reference (repository nucleosome_unit defaults; 12.94 nm per unit, NUCLEOSOME_CLOCK).
-FINE = dict(bond_length=0.85, bond_k=45.0, persistence=2.0, repulsion=8.0, sigma=0.85,
-            confinement_k=30.0, diffusion=0.08, well_radius=1.25, min_sep=3, group=5,
-            nm_per_unit=12.94, nucleosomes_per_monomer=1)
-# 1 kb model (coarse_1kb / Jusuf 2026 mechanics; 21.3 nm per unit, KB1_CLOCK).
-COARSE = dict(bond_length=1.0, bond_k=200.0, persistence=0.05, repulsion=6.0, sigma=1.0,
-              confinement_k=1.0, diffusion=0.08, well_radius=1.5, min_sep=3, group=1,
-              nm_per_unit=21.3, nucleosomes_per_monomer=5)
-MM_TO_PER_NM3 = 6.02214076e23 * 1e-3 / 1e24      # mM -> molecules per nm^3
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-
-def confinement_radius(p, n_monomers, nucleosome_mM):
-    """Sphere radius (model units) holding the chain at the given nucleosome concentration."""
-    nucleosomes = n_monomers * p["nucleosomes_per_monomer"]
-    volume_nm3 = nucleosomes / (nucleosome_mM * MM_TO_PER_NM3)
-    return (3 * volume_nm3 / (4 * math.pi)) ** (1 / 3) / p["nm_per_unit"]
+from chain_params import COARSE, FINE, FINE_LEGACY, MM_TO_PER_NM3, confinement_radius  # noqa: E402,F401
 
 
 class Chain:
@@ -51,14 +42,14 @@ class Chain:
         self.g = torch.Generator(device=device).manual_seed(int(seed))
         cls = torch.as_tensor(np.asarray(classes), dtype=torch.long, device=device)
         self.B, self.N = cls.shape
-        table = torch.as_tensor(np.asarray(table, dtype=np.float32), device=device)
+        table = torch.as_tensor(np.asarray(table, dtype=np.float32) + p.get("baseline_well", 0.0), device=device)
         self.eps = table[cls[:, :, None], cls[:, None, :]]           # (B, N, N) well depths
         idx = torch.arange(self.N, device=device)
         sep = (idx[:, None] - idx[None, :]).abs()
         self.eps = self.eps * (sep >= p["min_sep"])
         self.rep_mask = (sep > 1).float()                            # bonded neighbours excluded
-        self.has_wells = bool((self.eps > 0).any())
-        self.kappa = p["persistence"] / p["bond_length"]
+        self.has_wells = bool((self.eps != 0).any())
+        self.kappa = p["persistence"] / p["bond_length"] - p.get("zigzag", 0.0)
         self.cls, self.table = cls, table
         self.x = self._grow()
         self.steps = 0
@@ -100,7 +91,7 @@ class Chain:
         e = self.table[self.cls[:, :, None], self.cls[bidx, nb]]
         sepk = (idx[None, :, None] - nb).abs()
         self.nb_eps = e * (sepk >= p["min_sep"]) * self.nb_ok
-        self.has_wells_list = bool((self.nb_eps > 0).any())
+        self.has_wells_list = bool((self.nb_eps != 0).any())
 
     def _forces_list(self, x):
         p = self.p

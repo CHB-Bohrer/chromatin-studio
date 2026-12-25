@@ -76,13 +76,20 @@ STUDY = {
                  "contact_radius": 1.5, "wall_shell": 1.5, "drop": 0.1, "replicas": 3, "seed": 2026},
         # For the project's research-grade standard. Each case's conclusion rests on separations up to
         # its wall onset (at most about 50 kb), so runs last 5 + 10 relaxation times of a 64 kb
-        # separation, from the measured law ``tau_law`` = [a, b], tau = a s^b (a separation inside a
-        # longer chain relaxes several times more slowly than its own Rouse time). Sizes in
-        # ``full_sizes`` are equilibrated as whole chains, which is what the saturation check needs.
+        # separation. Sizing, from the measurement of 2026-12-25 (bare 2,000-bead chain in its sphere,
+        # 4 runs of 80,000 time units, compiled engine): ``tau_law`` = [a, b], tau = a s^b = 10.8 s^1.89
+        # time units, resolved for 5 to 20 kb and holding to about 50 kb (about 20 times the Rouse time
+        # of the separation); ``cap_law``, the sphere's cap a N^b for N particles, anchored on that
+        # chain's unresolved 25,000 to 35,000 time units at 80 to 125 kb and scaled as the squared
+        # sphere radius (it gives twice the 4,900 measured for a 400-bead chain in another session, so
+        # it errs long where runs are cheap); ``tau_margin`` because both are estimates and a finished
+        # run cannot be extended. Sizes in ``full_sizes`` are equilibrated as whole chains, which is
+        # what the saturation check needs.
         # 8 replicas from two kinds of start, a half-time-step case, the compiled CPU engine. The
         # report grades every case against the relaxation time it measures, not against this sizing.
         "research": {"sizes": [250, 500, 1000, 2000], "crowder_case": [250, 2000], "half_dt_case": 250,
-                     "density": 0.3, "equilibrate_beads": 64, "tau_law": [14.0, 2.0], "full_sizes": [250, 500], "burn_in_tau": 5.0,
+                     "density": 0.3, "equilibrate_beads": 64, "tau_law": [10.8, 1.89], "cap_law": [189.0, 0.667], "tau_margin": 1.5,
+                     "full_sizes": [250, 500], "burn_in_tau": 5.0,
                      "production_tau": 10.0, "samples": 2000, "blocks": 4, "edge": 25, "contact_radius": 1.5,
                      "wall_shell": 1.5, "drop": 0.1, "starts": ["walk", "compact"], "engine": "compiled",
                      "checkpoint_dir": None, "checkpoint_minutes": 20.0, "scale_name": "research", "replicas": 8, "seed": 2026},
@@ -106,19 +113,33 @@ def run_plan(params, case, dt):
     if params.get("equilibrate_beads"):
         whole = case["beads"] in (params.get("full_sizes") or []) and not case["crowders"]
         target = case["beads"] if whole else min(case["beads"], int(params["equilibrate_beads"]))
-        # The whole chain relaxes in its Rouse time. A separation inside a longer chain keeps part of
-        # its vector in the chain's slow modes and relaxes several times more slowly than its own
-        # Rouse time: ``tau_law`` = [a, b] is the measured law tau = a s^b for that case, never
-        # longer than the whole chain.
-        law = params.get("tau_law")
-        tau = rouse_time(target) if whole or not law else min(float(law[0]) * target ** float(law[1]), rouse_time(case["beads"]))
+        # A free whole chain relaxes in its Rouse time. A separation inside a longer chain keeps part
+        # of its vector in the chain's slow modes and relaxes far more slowly than its own Rouse
+        # time: ``tau_law`` = [a, b] is the measured law tau = a s^b for that case, never longer than
+        # the whole chain.
+        law, cap, particles = params.get("tau_law"), params.get("cap_law"), case["beads"] + case["crowders"]
+        if whole or not law:
+            candidates = {"rouse": rouse_time(target)}
+        else:
+            candidates = {"law": float(law[0]) * target ** float(law[1]), "rouse_whole_chain": rouse_time(case["beads"])}
+        if cap:
+            # The sphere bounds how far two beads can separate, so the vector of a distant pair relaxes
+            # in the time the chain needs to cross the sphere, however long the free chain would take:
+            # ``cap_law`` = [a, b], cap = a N^b for N particles in the sphere.
+            candidates["sphere_cap"] = float(cap[0]) * particles ** float(cap[1])
+        source = min(candidates, key=candidates.get)
+        # These are estimates made before the run; the report grades against the measured time, and a
+        # finished run cannot be extended, hence the margin.
+        tau = float(params.get("tau_margin", 1.0)) * candidates[source]
         burn = int(math.ceil(float(params["burn_in_tau"]) * tau / dt))
         steps = int(math.ceil(float(params["production_tau"]) * tau / dt))
         every = max(1, steps // int(params["samples"]))
-        return {"burn_in_steps": burn, "steps": steps, "sample_every": every, "sized_for_beads": target, "rouse_estimate": tau}
+        return {"burn_in_steps": burn, "steps": steps, "sample_every": every, "sized_for_beads": target, "rouse_estimate": tau,
+                "sized_from": source}
     factor = float(case.get("dt_factor", 1.0))
     return {"burn_in_steps": int(round(int(params["burn_in_steps"]) / factor)), "steps": int(round(int(params["steps"]) / factor)),
-            "sample_every": int(round(int(params["sample_every"]) / factor)), "sized_for_beads": None, "rouse_estimate": None}
+            "sample_every": int(round(int(params["sample_every"]) / factor)), "sized_for_beads": None, "rouse_estimate": None,
+            "sized_from": None}
 
 
 def sphere_radius(particles, density):
@@ -217,7 +238,7 @@ def simulate(params, case, seed, save_partial):
               # Added 2026-12-25 for the sampling diagnostics; production only.
               "dt": float(sim.dt), "start": start, **backend(sim), "burn_in_time": burn_in_time,
               "production_time": float(sim.time) - burn_in_time, "sample_interval": interval,
-              "sized_for_beads": plan["sized_for_beads"], "rouse_estimate": plan["rouse_estimate"],
+              "sized_for_beads": plan["sized_for_beads"], "rouse_estimate": plan["rouse_estimate"], "sized_from": plan["sized_from"],
               **tracker.result(), "r2_series": {str(s): values for s, values in tracked_r2.items()},
               "rg_series": [round(v, 4) for v in rg], "run_sizing_sha256": source_hash(),
               "resumed_from_checkpoint": store.resumed}
