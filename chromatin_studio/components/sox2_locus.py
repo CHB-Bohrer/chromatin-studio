@@ -43,7 +43,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from ..engine import Simulation
-from ..loci import REFERENCES, bead_of, sox2_annotation, sox2_locus_config
+from ..loci import REFERENCES, bead_of, sox2_annotation, sox2_locus_config, sphere_radius
 from .core import (EXPERIMENTAL, KB1_CLOCK, NUMERICAL, band, check, figure, mean_sem, series, source,
                    validated)
 
@@ -89,14 +89,14 @@ STUDY = {
     "scales": {
         "smoke": {"dt": 0.01, "run_units": 40.0, "burn_in_fraction": 0.25, "sample_units": 4.0,
                   "time_compression": 400.0, "cutoffs": [1.5, 2.0, 3.0], "map_cutoff": 3.0, "map_bin": 5,
-                  "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "partial_every": 200,
+                  "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "flank_kb": 0, "partial_every": 200,
                   "cases": ["extrusion", "bare"], "replicas": 1, "seed": 3405},
         # Exploratory: fits a cloud session. Extrusion and unloading run 16 times
         # faster than the 1 kb clock allows (processivity unchanged) and dt is
         # 0.01, the engine's upper limit, instead of the baseline's 0.004.
         "pilot": {"dt": 0.01, "run_units": 10000.0, "burn_in_fraction": 0.25, "sample_units": 4.0,
                   "time_compression": 16.0, "cutoffs": [1.5, 2.0, 3.0], "map_cutoff": 3.0, "map_bin": 5,
-                  "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "partial_every": 250,
+                  "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "flank_kb": 0, "partial_every": 250,
                   "cases": ["extrusion", "bare"], "replicas": 4, "seed": 3405},
         # Contact map and distances. Extrusion and unloading run 4 times faster than
         # the clock allows, so a replica spans three cohesin residences while a
@@ -104,7 +104,7 @@ STUDY = {
         # are unaffected by the compression and give the relaxation check.
         "standard": {"dt": 0.01, "run_units": 60000.0, "burn_in_fraction": 0.1, "sample_units": 10.0,
                      "time_compression": 4.0, "cutoffs": [1.5, 2.0, 3.0], "map_cutoff": 3.0, "map_bin": 5,
-                     "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "partial_every": 250,
+                     "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "flank_kb": 0, "partial_every": 250,
                      "cases": ["extrusion", "bare"], "replicas": 8, "seed": 3405},
         # Physical ratio of extrusion to polymer motion (550 bp/s per leg, 273 s
         # residence at 3.40 ms per unit) at the baseline time step: relaxation
@@ -112,7 +112,7 @@ STUDY = {
         # contact map is noisy; use ``standard`` for the map.
         "dynamics": {"dt": 0.004, "run_units": 100000.0, "burn_in_fraction": 0.1, "sample_units": 20.0,
                      "time_compression": 1.0, "cutoffs": [1.5, 2.0, 3.0], "map_cutoff": 3.0, "map_bin": 5,
-                     "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "partial_every": 250,
+                     "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "flank_kb": 0, "partial_every": 250,
                      "cases": ["extrusion", "bare"], "replicas": 6, "seed": 3405},
     },
 }
@@ -129,7 +129,8 @@ def build_config(params, case, seed):
     config = sox2_locus_config(extrusion=case["extrusion"], ep_attraction=case["ep"],
                                seconds_per_unit=KB1_CLOCK["time_s_per_unit"],
                                time_compression=params["time_compression"],
-                               max_capture=params["ctcf_max_capture"], half_signal=params["ctcf_half_signal"])
+                               max_capture=params["ctcf_max_capture"], half_signal=params["ctcf_half_signal"],
+                               flank_kb=params.get("flank_kb", 0))
     config["simulation"]["dt"] = params["dt"]
     config["seed"] = int(seed)
     return validated(config)
@@ -144,7 +145,9 @@ def _label_beads(annotation):
 def simulate(params, case, seed, save_partial):
     annotation = sox2_annotation()
     sim = Simulation(build_config(params, case, seed))
-    n = sim.n_chromatin
+    # With flanks the chain is longer than the annotated window; everything below is measured on the window.
+    flank = int(params.get("flank_kb", 0))
+    n = sim.n_chromatin - 2 * flank
     if case["extrusion"]:
         # 1D steady state of the extruders before mechanics (positions do not enter).
         rate, off = sim.cohesin_config["step_rate"], sim.cohesin_config["off_rate"]
@@ -179,7 +182,7 @@ def simulate(params, case, seed, save_partial):
         return record
 
     def observables():
-        return {"beads": n, "dt": sim.dt, "cutoffs": cutoffs, "map_cutoff": cutoffs[map_index], "map_bin": block,
+        return {"beads": n, "chain_beads": int(sim.n_chromatin), "dt": sim.dt, "cutoffs": cutoffs, "map_cutoff": cutoffs[map_index], "map_bin": block,
                 "samples": samples, "steps_done": int(sim.step_count), "time_done": float(sim.time),
                 "ps": ps.tolist(), "coarse_map": coarse.tolist(), "promoter": promoter, "view": view.tolist(),
                 "r2_separations": R2_SEPARATIONS, "r2_sum": r2.tolist(), "labels": {k: list(v) for k, v in labels.items()},
@@ -194,7 +197,7 @@ def simulate(params, case, seed, save_partial):
     sim.step(burn)
     for index in range((total - burn) // every):
         sim.step(every)
-        x = sim.positions[:n]
+        x = sim.positions[flank:flank + n]
         pairs = cKDTree(x).query_pairs(max(cutoffs), output_type="ndarray")
         i, j = pairs[:, 0], pairs[:, 1]
         d2 = np.sum((x[i] - x[j]) ** 2, axis=1)
@@ -212,7 +215,7 @@ def simulate(params, case, seed, save_partial):
             hist3[name][min(HIST_BINS - 1, int(math.sqrt(float(delta @ delta)) / HIST_WIDTH))] += 1
             hist2[name][min(HIST_BINS - 1, int(math.hypot(delta[0], delta[1]) / HIST_WIDTH))] += 1
             tracks[name].append(delta.copy())
-        for left, right in sim.cohesin:
+        for left, right in sim.cohesin:               # every extruder of the chain, flanks included
             loop_sum += right - left
             loop_count += 1
         samples += 1
@@ -427,8 +430,11 @@ def analyze(params, results):
         seps = records[0]["r2_separations"]
         r2 = np.mean([np.asarray(r["r2_sum"]) / r["samples"] for r in records], axis=0)
         entry["r2_per_kb"] = dict(zip([str(s) for s in seps], np.round(r2 / np.asarray(seps), 3).tolist()))
-        coarse = np.mean([_model_matrix(r) for r in records], axis=0)
+        matrices = [_model_matrix(r) for r in records]
+        coarse = np.mean(matrices, axis=0)
         entry["_coarse"], entry["_curve"] = coarse, curve
+        half = len(matrices) // 2
+        entry["_halves"] = (np.mean(matrices[:half], axis=0), np.mean(matrices[half:], axis=0)) if half else None
         distances = {}
         width = records[0]["hist_width"]
         floors = [_floor_r2(r) for r in records]
@@ -450,6 +456,11 @@ def analyze(params, results):
                                 "excess_mean_square_nm2": excess * nm * nm,
                                 "excess_mean_square_nm2_sem": None if excess_sem is None else excess_sem * nm * nm}
         entry["floor_mean_square_nm2"] = float(np.mean(floors)) * nm * nm
+        # The same quantity averaged over every pair of the window at that separation: far less
+        # noisy than one pair, and blind to where the pair sits.
+        average, average_sem = mean_sem([_chain_r2(r, 125) - _chain_r2(r, 14) for r in records])
+        entry["window_average_added_by_111kb_nm2"] = average * nm * nm
+        entry["window_average_added_by_111kb_nm2_sem"] = None if average_sem is None else average_sem * nm * nm
         entry["floor_from"] = ("the recorded 14 kb pair" if "alexander_short" in records[0]["hist3"]
                                else "the chain-averaged <R^2> at 14 kb (pair not recorded in these runs)")
         curves = [c for c in (_relaxation(r, "alexander_sox2_scr") for r in records) if c is not None]
@@ -501,6 +512,22 @@ def analyze(params, results):
     checks.append(check("insulation_correlation", f"Insulation profile within 500 kb of Sox2 ({main_label})",
                         r_ins, 1.0, evidence=EXPERIMENTAL, low=0.5, high=None, unit="Pearson r",
                         note=prediction + "Mean contact across each position between the 100 kb on either side."))
+    if entry["_halves"]:
+        # How well the model's own map repeats: one half of the replicas against the other.
+        first, second = entry["_halves"]
+        r_map_self, _ = _correlation(_log_ratio(first), _log_ratio(second), region)
+        r_ins_self, _ = _correlation(_insulation(first, width), _insulation(second, width), inside)
+        summary["map_reproducibility"] = {"replicas": entry["replicas"], "map_half_against_half": r_map_self,
+                                          "insulation_half_against_half": r_ins_self}
+        if r_map_self is not None and r_ins_self is not None:
+            limited = [name for name, value, floor in (("map", r_map_self, 0.3), ("insulation profile", r_ins_self, 0.5))
+                       if value < floor]
+            findings.append("Model against itself (half of the replicas against the other half): r = {:.2f} for the "
+                            "distance-normalized map and {:.2f} for the insulation profile.{}".format(
+                                r_map_self, r_ins_self,
+                                " That is below the pass mark of the {} check{}, so at this run length a failure "
+                                "there says the run is too short, not that the model is wrong.".format(
+                                    " and ".join(limited), "s" if len(limited) > 1 else "") if limited else ""))
     kb = (index - centre) * block
     figures.append(figure("insulation", "Insulation around Sox2", x_label="position relative to the Sox2 start (kb)",
                           y_label="log2 insulation (lower = stronger boundary)",
@@ -525,12 +552,19 @@ def analyze(params, results):
         views = np.mean([np.asarray(r["view"][k_main], dtype=float) / r["samples"] for r in records], axis=0)
         expected = case_entry["_curve"][np.abs(scr_beads - promoter)]
         enrichment[name] = float(views[scr_beads].sum() / expected.sum())
+        each = [float((np.asarray(r["view"][k_main], dtype=float) / r["samples"])[scr_beads].sum() / expected.sum())
+                for r in records]
+        case_entry["enrichment_per_replica"] = each
+        summary["cases"][name]["sox2_scr_enrichment_per_replica"] = each
     summary["sox2_scr_contact_enrichment"] = enrichment
+    logs = [math.log2(value / data_enrichment) for value in per_case[main]["enrichment_per_replica"] if value > 0]
+    enrichment_sem = mean_sem(logs)[1] if len(logs) > 1 else None
     checks.append(check("sox2_scr_enrichment", f"Sox2 promoter - SCR contact over expectation ({main_label})",
                         math.log2(enrichment[main] / data_enrichment) if enrichment[main] > 0 else None, 0.0,
-                        evidence=EXPERIMENTAL, low=-0.585, high=0.585, unit="log2(model / Micro-C)",
-                        note=prediction + f"Micro-C enrichment {data_enrichment:.2f}, model {enrichment[main]:.2f}; "
-                                          "window: within a factor 1.5."))
+                        evidence=EXPERIMENTAL, sem=enrichment_sem, low=-0.585, high=0.585, unit="log2(model / Micro-C)",
+                        note=prediction + f"Micro-C enrichment {data_enrichment:.2f}, model {enrichment[main]:.2f} "
+                                          "(pooled replicas; the standard error is over replicas); window: within a "
+                                          "factor 1.5."))
     offsets = np.arange(-300, 301, block)
     view_series = []
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -568,6 +602,19 @@ def analyze(params, results):
                         note=prediction + floor_note + f"Measured ratio {data_ratio_control:.2f} for labels 43 kb and "
                              "164 kb beyond the Sox2 start against the Sox2 - SCR labels, at nearly the same genomic "
                              "separation. Only the direction (above 1) is required; the length scale cancels."))
+    findings.append("Averaged over every pair of the window, 111 kb adds {:.0f} +/- {:.0f} thousand nm^2 of mean square "
+                    "distance ({}); the three measured pairs add {:.0f}, {:.0f} and {:.0f} thousand.".format(
+                        entry["window_average_added_by_111kb_nm2"] / 1000,
+                        (entry["window_average_added_by_111kb_nm2_sem"] or 0) / 1000, main_label,
+                        *(lines[ALEXANDER_LINES[k]]["excess_mean_square_nm2"] / 1000 for k in ALEXANDER_LINES)))
+    if "bare" in per_case and main != "bare":
+        bare = per_case["bare"]["distances"]
+        if "alexander_control" in bare and bare["alexander_sox2_scr"]["excess_mean_square_nm2"] > 0:
+            findings.append("In the bare chain every pair at one separation is equivalent, yet the same ratio of the "
+                            "control pair to the Sox2 - SCR pair comes out at {:.2f} there: that is the scatter between "
+                            "single pairs at this run length, and the ratio with cohesin ({:.2f}) has to be read "
+                            "against it.".format(bare["alexander_control"]["excess_mean_square_nm2"]
+                                                 / bare["alexander_sox2_scr"]["excess_mean_square_nm2"], ratio))
     checks.append(check("distance_platania", f"Median 2D distance of the Platania 2024 labels ({main_label})",
                         d["platania_sox2_scr"]["median_2d_nm"], platania["median_2d_distance_live_nm"],
                         evidence=EXPERIMENTAL, sem=d["platania_sox2_scr"]["median_2d_nm_sem"],
@@ -587,11 +634,14 @@ def analyze(params, results):
     for name in ("extrusion", "bare", "extrusion_ep"):
         if name in per_case:
             dd = per_case[name]["distances"]
+            values = [dd[k]["excess_mean_square_nm2"] / 1000 for k in ALEXANDER_LINES] \
+                + [dd["platania_sox2_scr"]["mean_square_nm2"] / 1000]
+            errors = [(dd[k]["excess_mean_square_nm2_sem"] or 0) / 1000 for k in ALEXANDER_LINES] \
+                + [(dd["platania_sox2_scr"]["mean_square_nm2_sem"] or 0) / 1000]
             distance_series.append(series(
                 {"extrusion": "Model, cohesin and CTCF", "bare": "Model, bare chain",
-                 "extrusion_ep": "Model, with E-P well"}[name], categories,
-                [dd[k]["excess_mean_square_nm2"] / 1000 for k in ALEXANDER_LINES]
-                + [dd["platania_sox2_scr"]["mean_square_nm2"] / 1000], group=name))
+                 "extrusion_ep": "Model, with E-P well"}[name], categories, values, group=name,
+                low=[v - e for v, e in zip(values, errors)], high=[v + e for v, e in zip(values, errors)]))
     figures.append(figure("distances", "Mean square distance of the labelled pairs", x_label="pair",
                           y_label="mean square 3D distance (1,000 nm^2)", categories=categories, series=distance_series,
                           note=f"Model lengths use {nm} nm per bead (needs review). Alexander pairs: above the pair "
@@ -678,12 +728,21 @@ def analyze(params, results):
         findings.append("Extrusion and unloading ran {:g} times faster than the 1 kb clock allows (processivity "
                         "unchanged), with dt {:g}. Loops then turn over faster relative to chain motion than "
                         "they should.".format(params["time_compression"], params["dt"]))
+    wall = 1.2 * sphere_radius(record.get("chain_beads", record["beads"])) ** 2
+    chain = np.mean([_chain_r2(r, 125) for r in pooled[main]])
+    findings.append("Confinement: two random points in the model's sphere are {:.0f} thousand nm^2 apart (mean square); "
+                    "beads 125 kb apart are {:.0f} thousand nm^2 apart on average over the window ({}).{}"
+                    .format(wall * nm * nm / 1000, chain * nm * nm / 1000, main_label,
+                            " At this separation the sphere that stands in for the rest of the nucleus, not the "
+                            "chain, sets the distance." if chain > 0.8 * wall else ""))
+    summary["confinement"] = {"sphere_mean_square_nm2": wall * nm * nm, "chain_mean_square_125kb_nm2": chain * nm * nm}
     tau = 125 ** 2 / (3 * math.pi ** 2 * 0.08)
     findings.append("Each replica sampled {:.0f} reduced time units after burn-in, about {:.1f} relaxation times of a "
                     "125 kb segment.".format(record["time_done"] * (1 - params["burn_in_fraction"]),
                                              record["time_done"] * (1 - params["burn_in_fraction"]) / tau))
     summary["notes"] = ["Micro-C is compared by shape and ratio only; it does not give absolute contact probabilities.",
-                        "One 2 Mb chain in a density-0.3 sphere is confined beyond about 100 kb (docs/JUSUF2026.md).",
+                        "One {:g} Mb chain in a density-0.3 sphere; the 2 Mb chain alone is confined beyond about "
+                        "100 kb (docs/JUSUF2026.md).".format(record.get("chain_beads", record["beads"]) / 1000),
                         "CTCF capture probability = max x s / (s + half), s = peak signal over the genome-wide median "
                         "(an assumption; parameters ctcf_max_capture and ctcf_half_signal)."]
     return {"checks": checks, "findings": findings, "figures": figures, "summary": summary}

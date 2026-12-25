@@ -616,7 +616,7 @@ def cal_sox2():
     specs = {f["id"]: f for f in d.get("figures") or []}
     fig, axes = plt.subplots(2, 2, figsize=(7.4, 6.0))
     draw_report_figure(axes[0, 0], dict(specs["contact_decay"], title="(a) Contact decay"))
-    axes[0, 0].legend(loc="lower left", fontsize=7)
+    axes[0, 0].legend(loc="upper right", fontsize=7)
     draw_report_figure(axes[0, 1], dict(specs["insulation"], title="(b) Insulation around Sox2"))
     axes[0, 1].axvspan(105, 112, color=BAND, zorder=0)
     axes[0, 1].legend(loc="lower left", fontsize=7)
@@ -631,6 +631,10 @@ def cal_sox2():
     for index, s in enumerate(models):
         offset = (index - (len(models) - 1) / 2) * 0.22
         ax.bar([x + offset for x in positions], s["y"], width=0.2, color=HUES[index % 3], label=s["label"], zorder=2)
+        if s.get("low"):
+            ax.errorbar([x + offset for x in positions], s["y"],
+                        yerr=[[v - lo for v, lo in zip(s["y"], s["low"])], [hi - v for v, hi in zip(s["y"], s["high"])]],
+                        fmt="none", ecolor="#333333", elinewidth=0.8, capsize=2, zorder=3)
     for s in spec["series"]:
         if s["role"] == "experiment":
             err = [[(v - lo) if lo is not None else 0 for v, lo in zip(s["y"], s["low"])],
@@ -639,6 +643,14 @@ def cal_sox2():
     ax.set_xticks(positions)
     ax.set_xticklabels(names, fontsize=7)
     ax.set_ylabel("mean square 3D distance (1,000 nm²)")
+    wall = (d.get("summary") or {}).get("confinement")
+    if wall:
+        floor = d["summary"]["cases"][models[0]["group"]]["floor_mean_square_nm2"]
+        # The most any pair can average in the model's sphere; the first three categories are above the 14 kb pair.
+        limit, last = wall["sphere_mean_square_nm2"] / 1000, len(positions) - 1
+        ax.plot([-0.45, last - 0.55], [limit - floor / 1000] * 2, color="#666666", lw=0.8, ls=":", zorder=1)
+        ax.plot([last - 0.45, last + 0.45], [limit] * 2, color="#666666", lw=0.8, ls=":", zorder=1)
+        ax.text(last + 0.45, limit, "sphere limit", fontsize=6.5, ha="right", va="bottom", color="#444444")
     ax.set_title("(d) Labelled pairs", loc="left")
     ax.legend(loc="upper right", fontsize=7)
     fig.tight_layout()

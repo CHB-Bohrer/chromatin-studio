@@ -78,7 +78,7 @@ def _element_beads(annotation, identifier):
 
 def sox2_locus_config(*, extrusion=True, ep_attraction=False, regulation=False, seconds_per_unit=None,
                       time_compression=1.0, max_capture=CTCF_MAX_CAPTURE, half_signal=CTCF_HALF_SIGNAL,
-                      annotation=None):
+                      flank_kb=0, annotation=None):
     """The Sox2 locus at 1 kb per bead (2,000 beads).
 
     extrusion: cohesin at the Jusuf 2026 density (one per 240 kb) and
@@ -92,17 +92,28 @@ def sox2_locus_config(*, extrusion=True, ep_attraction=False, regulation=False, 
         absent, the baseline preset's reduced speed is kept.
     time_compression: multiplies leg speed and unloading together (processivity
         unchanged), for short exploratory runs. 1 is the physical ratio.
+    flank_kb: plain chromatin added on each side of the annotated window, on the
+        same chain and in the same sphere (which grows to keep the density):
+        extruders load there, but no CTCF site or element is placed. It stands
+        in for the neighbouring chromosome, not for its real features. The
+        annotated window then starts at bead ``flank_kb``; 1,000 reaches the
+        engine's limit of 4,000 beads.
     """
     annotation = annotation or sox2_annotation()
-    beads = (annotation["window"][1] - annotation["window"][0]) // annotation["bp_per_bead"]
+    window = (annotation["window"][1] - annotation["window"][0]) // annotation["bp_per_bead"]
     if annotation["bp_per_bead"] != 1000:
         raise ValueError("The Sox2 locus model is defined at 1 kb per bead.")
-    config = jusuf2026_config(0, beads, cohesin=extrusion, ep_attraction=False)
+    flank = int(flank_kb)
+    if flank < 0:
+        raise ValueError("flank_kb cannot be negative.")
+    config = jusuf2026_config(0, window + 2 * flank, cohesin=extrusion, ep_attraction=False)
     chrom = config["chromatin"]
-    config["name"] = "Sox2 locus · mouse ES cells · 2 Mb at 1 kb"
+    config["name"] = "Sox2 locus · mouse ES cells · 2 Mb at 1 kb" + (
+        f" inside {(window + 2 * flank) / 1000:g} Mb" if flank else "")
     config["marks"], chrom["initial_marks"] = [], []
     chrom.pop("state_interactions", None)
-    chrom["barriers"] = ctcf_barriers(annotation, max_capture=max_capture, half_signal=half_signal) if extrusion else []
+    chrom["barriers"] = [dict(barrier, bead=barrier["bead"] + flank) for barrier in
+                         ctcf_barriers(annotation, max_capture=max_capture, half_signal=half_signal)] if extrusion else []
     if extrusion:
         legs = JUSUF2026["processivity_kb"] // 2                      # beads per leg at 1 kb
         speed = config["cohesin"]["step_rate"] if seconds_per_unit is None \
@@ -110,8 +121,8 @@ def sox2_locus_config(*, extrusion=True, ep_attraction=False, regulation=False, 
         speed *= float(time_compression)
         config["cohesin"].update(step_rate=speed, off_rate=speed / legs)
 
-    promoter = bead_of(annotation, _element(annotation, "Sox2")["start"])
-    enhancers = [_element_beads(annotation, name) for name in ("SRR107", "SRR111")]
+    promoter = flank + bead_of(annotation, _element(annotation, "Sox2")["start"])
+    enhancers = [tuple(flank + bead for bead in _element_beads(annotation, name)) for name in ("SRR107", "SRR111")]
     if ep_attraction:
         config["marks"].append({"id": "EP", "name": "Enhancer/promoter element (sticky)", "color": "#d6a34a",
                                 "decay_rate": 0.0, "spread_rate": 0.0, "contact_radius": 1.25})
@@ -119,15 +130,15 @@ def sox2_locus_config(*, extrusion=True, ep_attraction=False, regulation=False, 
         chrom["state_interactions"] = [{"a": "EP", "b": "EP", "strength": JUSUF2026_EP_STRENGTH,
                                         "radius": JUSUF2026["attraction_radius"], "min_separation": 3}]
     if regulation:
-        _add_regulation(config, annotation, promoter, enhancers)
+        _add_regulation(config, annotation, promoter, enhancers, flank)
     return config
 
 
-def _add_regulation(config, annotation, promoter, enhancers):
+def _add_regulation(config, annotation, promoter, enhancers, flank=0):
     """Place the working model's explicit regulation on the Sox2 elements."""
     template = coarse_1kb_config()
     chrom = config["chromatin"]
-    gene_start, gene_end = _element_beads(annotation, "Sox2")
+    gene_start, gene_end = (flank + bead for bead in _element_beads(annotation, "Sox2"))
     chrom["nucleosomes_per_bead"] = NUCLEOSOMES_PER_KB
     chrom["state_interaction_combination"] = "sum"
     config["marks"] += [copy.deepcopy(m) for m in template["marks"] if m["id"] == "H3K27ac"]

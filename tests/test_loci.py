@@ -51,6 +51,25 @@ def test_locus_configurations_are_valid_and_step(options):
     assert bool(simulation.barriers) == options["extrusion"]
 
 
+def test_flanks_shift_the_locus_and_enlarge_the_sphere():
+    plain = sox2_locus_config(regulation=True)
+    config = checked_config(sox2_locus_config(regulation=True, flank_kb=1000))
+    assert config["chromatin"]["beads"] == 4000
+    shifted = [(b["bead"] - 1000, b["direction"], b["stall_probability"]) for b in config["chromatin"]["barriers"]]
+    assert shifted == [(b["bead"], b["direction"], b["stall_probability"]) for b in plain["chromatin"]["barriers"]]
+    assert config["genes"][0]["start"] == plain["genes"][0]["start"] + 1000
+    assert [r["start"] - 1000 for r in config["regulatory_regions"]] == [r["start"] for r in plain["regulatory_regions"]]
+    # Same volume density: the radius grows with the cube root of the chain length.
+    ratio = config["simulation"]["confinement_radius"] / plain["simulation"]["confinement_radius"]
+    assert ratio == pytest.approx(2 ** (1 / 3), rel=1e-3)
+    assert abs(config["cohesin"]["count"] - 2 * plain["cohesin"]["count"]) <= 1     # one per 240 kb, rounded
+    simulation = Simulation(config)
+    simulation.step(2)
+    assert np.all(np.isfinite(simulation.positions))
+    with pytest.raises(ValueError):
+        sox2_locus_config(flank_kb=-1)
+
+
 def test_time_compression_keeps_processivity():
     physical = sox2_locus_config(seconds_per_unit=0.0034)["cohesin"]
     fast = sox2_locus_config(seconds_per_unit=0.0034, time_compression=16)["cohesin"]
