@@ -12,12 +12,14 @@ from chromatin_studio.schema import preset_config
 from tests.test_engine import small_config, protein
 
 
-def dense_pairs(positions, cutoff, tree=None):
-    """Independent all-pairs reference, used only for small test systems."""
+def dense_pairs(positions, cutoff, tree=None, *, ordered=True, distances=False):
+    """Independent all-pairs reference, used only for small test systems (always in sorted order)."""
     left, right = np.triu_indices(len(positions), 1)
     delta = positions[left] - positions[right]
-    inside = np.sum(delta * delta, axis=1) < cutoff * cutoff
-    return np.column_stack((left[inside], right[inside])) if cutoff > 0 else np.empty((0, 2), dtype=int)
+    distance2 = np.sum(delta * delta, axis=1)
+    inside = distance2 < cutoff * cutoff
+    pairs = np.column_stack((left[inside], right[inside])) if cutoff > 0 else np.empty((0, 2), dtype=int)
+    return (pairs, distance2[inside] if cutoff > 0 else np.empty(0)) if distances else pairs
 
 
 class DenseTree:
@@ -37,6 +39,15 @@ class NeighborEquivalenceTests(unittest.TestCase):
         positions[:4] = [[0, 0, 0], [1, 0, 0], [0, 0, 0], [0, 2, 0]]
         for cutoff in (0, 0.2, 1, 2.5):
             np.testing.assert_array_equal(neighbor_pairs(positions, cutoff), dense_pairs(positions, cutoff))
+            # Unsorted pairs with their squared distances: the same pairs, each with its own distance.
+            pairs, distance2 = neighbor_pairs(positions, cutoff, ordered=False, distances=True)
+            order = np.lexsort((pairs[:, 1], pairs[:, 0]))
+            expected, expected2 = dense_pairs(positions, cutoff, distances=True)
+            np.testing.assert_array_equal(pairs[order], expected)
+            np.testing.assert_allclose(distance2[order], expected2, rtol=1e-12, atol=0)
+            sorted_pairs, sorted2 = neighbor_pairs(positions, cutoff, distances=True)
+            np.testing.assert_array_equal(sorted_pairs, expected)
+            np.testing.assert_array_equal(sorted2, distance2[order])
 
     def test_spatial_hash_overlap_checks_and_backtracking_match_dense(self):
         rng = np.random.default_rng(66)

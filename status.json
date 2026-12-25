@@ -37,7 +37,7 @@
       "label": "current release"
     },
     {
-      "value": "487 passed",
+      "value": "485 passed",
       "label": "Python tests on the development branch (25 Dec 2026; 8 platform-dependent skips, no GPU). Browser interface tests: 86 of 86 pass"
     },
     {
@@ -135,7 +135,7 @@
           {
             "name": "Long runs: fast engines and exact restart",
             "state": "partial",
-            "note": "In development, not yet released: a compiled CPU engine for the complete model, exact restart checkpoints and a resumable command-line driver. On one CPU core the default 1 kb model runs about 10 to 25 times faster than the reference engine, depending on how often the reactions are updated, and gives the same statistics in replica comparisons on seven models. A matching engine with all forces in OpenMM passed one force and restart check on a GPU; for a model of this size it is no faster there than the compiled CPU engine. The app itself still uses the reference engine."
+            "note": "In development, not yet released: a compiled CPU engine for the complete model, exact restart checkpoints and a resumable command-line driver. On one CPU core the default 1 kb model runs about 10 to 25 times faster than the reference engine, depending on how often the reactions are updated, With reactions updated at every step it reproduces the reference engine step for step when given the same random numbers, on all 15 supplied models. With reactions updated every 4 steps it agrees with the reference in replica comparisons of protein binding, pairing and pool exchange (a comparison that meets the project's research-grade standard as a numerical check) and of transcription (still preliminary); updating every 16 steps shifts the fastest binding by about 2%. Clusters of many molecules that form and dissolve agree in a first comparison that is still preliminary, and loop size and chain conformation have not yet been compared over the many extruder lifetimes they need. A matching engine with all forces in OpenMM passed force, restart and short replica-statistics checks on one GPU; it is not yet validated for transcription, large clusters or loops, and for a model of this size it is no faster there than the compiled CPU engine. The app itself still uses the reference engine."
           },
           {
             "name": "Narrated tutorial",
@@ -166,7 +166,7 @@
           {
             "name": "4. Validate and speed up GPU and cluster runs",
             "state": "partial",
-            "note": "Done on CPU: native OpenMM forces for the complete model, checked against the reference forces, and a compiled CPU engine with replica comparisons. One GPU check (forces, restart, speed) has run; for the 2,000-bead default the GPU is no faster than the compiled CPU engine. Not done: a statistical comparison on a GPU, larger systems, and running these engines from the app."
+            "note": "Done on CPU: native OpenMM forces for the complete model, checked against the reference forces, and a compiled CPU engine with replica comparisons. Checked on one GPU: forces, restart and replica statistics on two models in short runs; for the 2,000-bead default the GPU is no faster than the compiled CPU engine. Not done: long runs on a GPU, larger systems, and running these engines from the app."
           },
           {
             "name": "5. Larger 1 kb regions with nucleosome-level interiors",
