@@ -144,6 +144,11 @@ class Simulation:
         self.regulatory_regions = copy.deepcopy(config.get("regulatory_regions", []))
         self._enabled_regions = [region for region in self.regulatory_regions if region.get("enabled", True)]
         self._regions_by_gene = {}
+        # Optional contact response "steps" (Zuin et al. 2022): completed regulatory steps per
+        # enhancer region, 0..regulatory_steps. Empty when no region asks for it, and then no
+        # code path below draws a random number for it.
+        self._regulatory_steps = {region["id"]: 0 for region in self._enabled_regions
+                                  if region.get("contact_response", "linear") == "steps"}
         self._region_affinity_multipliers = {}
         # Optional per-region release factor for the region's TF (specific-site residence,
         # e.g. Sox2 12-15 s against 0.8 s nonspecific); absent = 1. Overlaps take the smallest.
@@ -1688,7 +1693,12 @@ class Simulation:
             tf_count, recruited_count = len(tf_sites), len(recruited)
             signal = tf_count + float(region.get("coactivator_gain", 0)) * recruited_count
             enabled = bool(region.get("enabled", True))
-            active = enabled and contact and signal > 0
+            # Optional "steps" response: the region acts while its chain of regulatory steps is
+            # complete, not while it touches the promoter. Contact only drives the steps forward.
+            stepped = region["id"] in self._regulatory_steps
+            completed = self._regulatory_steps.get(region["id"])
+            gate_open = completed == int(region["regulatory_steps"]) if stepped else contact
+            active = enabled and gate_open and signal > 0
             record = {"id": region["id"], "name": region.get("name", region["id"]),
                       "kind": region["kind"], "start": start, "end": end,
                       "target_gene": region["target_gene"], "enabled": enabled,
@@ -1700,6 +1710,9 @@ class Simulation:
                       "recruited_anchors": [{"molecule": molecule, "beads": sorted(recruited[molecule])}
                                             for molecule in sorted(recruited)],
                       "contact": bool(contact), "distance": distance,
+                      "contact_response": "steps" if stepped else "linear",
+                      "regulatory_steps": int(region["regulatory_steps"]) if stepped else None,
+                      "steps_completed": completed,
                       "target_promoter": {"start": target_start, "end": target_end,
                                           "region_id": promoter["id"] if promoter else None},
                       "signal": signal, "active": bool(active),
@@ -1825,6 +1838,23 @@ class Simulation:
         regions = self._regulatory_region_records() if self._enabled_regions else []
         rates = {gene["config"]["id"]: self._gene_regulatory_rates(gene["config"], regions)
                  for gene in self.genes}
+        if self._regulatory_steps:
+            # Rates above use the steps as they stood at the start of the interval; the steps then
+            # advance over it with contact frozen (operator split, like every other reaction family).
+            from .transcription import sample_regulatory_steps
+            contact = {record["id"]: record["contact"] and record["enabled"] for record in regions}
+            for region in self._enabled_regions:
+                if region["id"] in self._regulatory_steps:
+                    before = self._regulatory_steps[region["id"]]
+                    after = sample_regulatory_steps(
+                        self.rng, before, int(region["regulatory_steps"]),
+                        float(region["step_forward_rate"]) if contact.get(region["id"]) else 0.0,
+                        float(region["step_backward_rate"]), dt)
+                    self._regulatory_steps[region["id"]] = after
+                    full = int(region["regulatory_steps"])
+                    if (before == full) != (after == full):
+                        self._event("promoter", region["id"] + (" regulatory steps complete" if after == full
+                                                                else " regulatory steps lost"), time=self.time + dt)
         if self.explicit_transcription is not None:
             self.explicit_transcription.advance(dt, rates)
             return
@@ -1892,6 +1922,7 @@ class Simulation:
         # Restoring a pickled copy (chromatin_studio.checkpoint): barrier outcomes are keyed by
         # the identity of their extruder, which is a new object after loading.
         self.__dict__.update(state)
+        self.__dict__.setdefault("_regulatory_steps", {})      # copies saved before the optional steps response
         self._stall_checks = {(id(entry[0]), key[1]): entry for key, entry in self._stall_checks.items()}
 
     def advance_reactions(self, dt):

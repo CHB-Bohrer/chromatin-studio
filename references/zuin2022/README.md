@@ -64,3 +64,6 @@ What this does and does not show:
   fitted. The noise (CV) column and the RNA-count histograms can, and are in
   the reference for that purpose.
 - The two sigmoidal rules cannot be told apart by these data.
+- Since 2026-12-25 the engine offers the regulatory-steps rule as an option
+  (`contact_response: "steps"` on an enhancer region; the linear rule stays
+  the default). It has not been run against these cell lines yet.

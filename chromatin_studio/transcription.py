@@ -59,6 +59,37 @@ def sample_promoter_interval(rng, initially_on, on_rate, off_rate,
             "initiation_times": initiations}
 
 
+def sample_regulatory_steps(rng, completed, steps, forward_rate, backward_rate, dt, max_events=MAX_TRANSCRIPTION_EVENTS):
+    """Number of completed regulatory steps after dt, for rates frozen over dt.
+
+    A promoter-side chain of ``steps`` reversible steps (Zuin et al. 2022,
+    doi:10.1038/s41586-022-04570-y): a step is gained at ``forward_rate``
+    (nonzero only while the enhancer touches the promoter) and lost at
+    ``backward_rate``. Exact for the frozen rates; with fast contacts of
+    probability p the chain is full with probability
+    a^n (1 - a) / (1 - a^(n + 1)), a = p x forward / backward.
+    """
+    completed, steps = int(completed), int(steps)
+    if not 0 <= completed <= steps:
+        raise ValueError("Completed regulatory steps must lie between 0 and the number of steps.")
+    if any(not math.isfinite(value) or value < 0 for value in (forward_rate, backward_rate, dt)):
+        raise ValueError("Regulatory step rates and interval duration must be finite and nonnegative.")
+    elapsed, events = 0.0, 0
+    while True:
+        up = float(forward_rate) if completed < steps else 0.0
+        down = float(backward_rate) if completed > 0 else 0.0
+        total = up + down
+        if total <= 0:
+            return completed
+        elapsed += float(rng.exponential(1.0 / total))
+        if elapsed >= dt:
+            return completed
+        completed += 1 if rng.random() * total < up else -1
+        events += 1
+        if events > max_events:
+            raise ValueError("Too many regulatory step events in one interval; reduce dt or the step rates.")
+
+
 _TOTAL_KEYS = ("live", "nascent", "unprocessed", "mature", "initiated",
                "completed", "degraded", "blocked_initiations")
 
