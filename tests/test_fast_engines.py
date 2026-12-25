@@ -5,6 +5,7 @@ at the same state. They are numerical checks of one implementation against
 another, not validation against experiments. Engine tests skip when numba or
 OpenMM is not installed; that is a skip, not a pass.
 """
+import contextlib
 import importlib.util
 import io
 import json
@@ -221,6 +222,65 @@ class CompiledEngine(unittest.TestCase):
         other.positions[5, 1] -= 1e-6
         other.rng.random()
         self.assertTrue(any("generators" in item for item in shadow.compare(reference, other, 1e-9)))
+
+    def test_slow_observable_comparison_continues_exactly_and_grades_itself(self):
+        import argparse
+
+        tool = load_tool("slow_observables")
+        config = checked_config(json.loads((Path(tool.MODELS) / "loop_turnover_fast.json").read_text()))
+        arguments = argparse.Namespace(engines=["compiled:2", "compiled:4"], burn_lifetimes=0.5, lifetimes=1.0,
+                                       sample_time=0.4, seed=5, checkpoint_minutes=60.0, device_index=None,
+                                       precision="mixed")
+        plan = tool.make_plan(config, arguments)
+        self.assertEqual(plan["total_steps"] % plan["sample_steps"], 0)
+        self.assertEqual(plan["sample_steps"] % 4, 0)
+        with tempfile.TemporaryDirectory() as whole, tempfile.TemporaryDirectory() as halves:
+            # Replica 1 starts from the second kind of conformation.
+            self.assertIn("finished", tool._replica((whole, config, "compiled:4", 1, plan))[1])
+            task = (halves, config, "compiled:4", 1, plan)
+            self.assertIn("stopped", tool._replica(task, stop_at=plan["total_steps"] // 2)[1])
+            self.assertTrue((Path(halves) / "compiled_4-r01.cschk").exists())
+            self.assertIn("finished", tool._replica(task)[1])
+            self.assertFalse((Path(halves) / "compiled_4-r01.cschk").exists())
+            one, two = (tool._load_arrays(Path(folder) / "compiled_4-r01.npz") for folder in (whole, halves))
+            self.assertEqual(one["meta"]["start"], "territory")
+            self.assertEqual(two["meta"]["resumed"], 1)
+            self.assertEqual(one["series"], two["series"])          # the interrupted run is the uninterrupted one
+            self.assertEqual(one["vectors"], two["vectors"])
+            self.assertGreater(sum(one["series"]["unloads"]), 0)
+        with tempfile.TemporaryDirectory() as folder:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                tool.main(["--model", "loop_turnover_fast", "--engines", "compiled:2", "compiled:4", "--replicas", "2",
+                           "--burn-lifetimes", "0.5", "--lifetimes", "1", "--sample-time", "0.4", "--workers", "1",
+                           "--out", folder])
+            report = json.loads((Path(folder) / "report.json").read_text())
+            entry = report["engine_reports"]["compiled:4"]
+            self.assertEqual(entry["against"], "compiled:2")
+            # Two short replicas are a trial: the report must say so itself.
+            self.assertEqual(entry["sampling"]["label"], "preliminary")
+            self.assertTrue({"burn_in", "production", "replicas"} <= set(entry["sampling"]["unmet"]))
+            self.assertIn("loop_size", entry["observables"])
+            self.assertIn("Fewer than 8 replicas", out.getvalue())
+            # The same command again runs nothing and reports the same numbers.
+            with contextlib.redirect_stdout(io.StringIO()) as again:
+                tool.main(["--model", "loop_turnover_fast", "--engines", "compiled:2", "compiled:4", "--replicas", "2",
+                           "--burn-lifetimes", "0.5", "--lifetimes", "1", "--sample-time", "0.4", "--workers", "1",
+                           "--out", folder])
+            self.assertEqual(again.getvalue().count("already finished"), 4)
+            self.assertEqual(json.loads((Path(folder) / "report.json").read_text())["engine_reports"]["compiled:4"]["observables"],
+                             entry["observables"])
+
+    def test_extruder_rule_alone_does_not_depend_on_the_reaction_interval(self):
+        tool = load_tool("slow_observables")
+        config = checked_config(json.loads((Path(tool.MODELS) / "loop_turnover_fast.json").read_text()))
+        result = tool.extruder_alone(config, [1, 16], 400.0, 4, seed=3)
+        self.assertAlmostEqual(result["expected_unload_rate"], 0.1)
+        for row in result["intervals"].values():
+            # 400 time units x 4 runs: about 160 unloading events, so 8% statistical error.
+            self.assertLess(abs(row["unload_rate"] - 0.1), 4 * max(row["unload_rate_sem"], 0.008))
+        a, b = result["intervals"]["1"], result["intervals"]["16"]
+        self.assertLess(abs(a["loop_size"] - b["loop_size"]), 4 * float(np.hypot(a["loop_size_sem"], b["loop_size_sem"])))
 
     def test_comparison_tool_reports_rates_dynamics_and_resolution(self):
         equivalence = load_tool("equivalence")
