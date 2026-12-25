@@ -34,7 +34,7 @@ from scipy import stats
 from .. import influence, sampling, surroundings
 from ..schema import jusuf2026_config, preset_config
 from .core import NUMERICAL, check, figure, matrix, series, source, validated
-from .run_sizing import (backend, make_engine, precision_ratio, provenance, replica_index, replica_mean_sem,
+from .run_sizing import (RunStore, advance, backend, make_engine, precision_ratio, provenance, replica_index, replica_mean_sem,
                          set_positions, source_hash, worst, z_between)
 
 STUDY = {
@@ -85,7 +85,7 @@ STUDY = {
                             {"id": "domain_coupling_10kT", "core_kT": 10.0, "replicas": 8},
                             {"id": "domain_coupling_double", "particles_factor": 2, "replicas": 8, "run_fraction": 0.5},
                             {"id": "domain_coupling_half_dt", "dt_factor": 0.5, "replicas": 8, "run_fraction": 0.5}]},
-            "fdr": 0.1, "replicas": 16, "seed": 2026},
+            "checkpoint_dir": None, "checkpoint_minutes": 20.0, "fdr": 0.1, "replicas": 16, "seed": 2026},
     },
 }
 
@@ -204,25 +204,40 @@ def _simulate_arms(params, case, seed, save_partial):
     if replica_index(params, seed) >= int(case.get("replicas", params["replicas"])):
         return {"skipped": True}
     layout = domain_layout(settings)
-    base = make_engine(domain_model(params, case, seed), settings)
-    start = (settings.get("starts") or ["walk"])[replica_index(params, seed) % len(settings.get("starts") or ["walk"])]
-    if start == "compact":
-        set_positions(base, 0.6 * np.asarray(base.positions, dtype=float))
-    plan = arms_plan(params, case, float(base.dt))
-    base.step(plan["burn_in_steps"])
-    burn_in_time = float(base.time)
-    origin = np.array(base.positions, dtype=float)
-    n = base.n_chromatin
+    kinds = settings.get("starts") or ["walk"]
+    start = kinds[replica_index(params, seed) % len(kinds)]
+    store = RunStore(params, "region_influence", case, seed)
+    saved = store.load()
+    if saved is None:
+        sim, state = make_engine(domain_model(params, case, seed), settings), {"phase": "burn_in", "done": 0}
+        if start == "compact":
+            set_positions(sim, 0.6 * np.asarray(sim.positions, dtype=float))
+    else:
+        sim, state = saved
+    plan = arms_plan(params, case, float(sim.dt))
+    if state["phase"] == "burn_in":
+        advance(sim, plan["burn_in_steps"], store, plan["sample_every"], state["done"], {"phase": "burn_in"})
+        state = {"phase": "arms", "arm": 0, "index": 0, "record": {}, "burn_in_time": float(sim.time),
+                 "origin": np.array(sim.positions, dtype=float).tolist(), "base": backend(sim),
+                 "surroundings": surroundings.describe(sim.config), "substeps": int(sim.last_substeps)}
+        sim = None
+    origin = np.array(state["origin"], dtype=float)
+    n = int(settings["beads"])
     samples = plan["steps"] // plan["sample_every"]
     cutoff2 = float(settings["contact_radius"]) ** 2
-    members = {name: np.arange(start, end + 1) for name, (start, end) in layout.items()}
-    record = {}
+    members = {name: np.arange(first, last + 1) for name, (first, last) in layout.items()}
+    record = state["record"]
     for number, (arm, erased) in enumerate(ARMS.items()):
-        sim = make_engine(domain_model(params, case, int(seed) + 1000003 * (number + 1), erased), settings)
-        set_positions(sim, origin)
-        contacts = {pair: [] for pair in PAIRS}
-        vectors = []
-        for index in range(samples):
+        if number < state["arm"]:
+            continue
+        resumed_here = number == state["arm"] and state["index"] > 0
+        if resumed_here:
+            contacts, vectors, first_index = state["contacts"], state["vectors"], state["index"]
+        else:
+            sim = make_engine(domain_model(params, case, int(seed) + 1000003 * (number + 1), erased), settings)
+            set_positions(sim, origin)
+            contacts, vectors, first_index = {pair: [] for pair in PAIRS}, [], 0
+        for index in range(first_index, samples):
             sim.step(plan["sample_every"])
             x = sim.positions[:n]
             centers = {name: x[beads].mean(axis=0) for name, beads in members.items()}
@@ -231,12 +246,16 @@ def _simulate_arms(params, case, seed, save_partial):
                 delta = x[members[a]][:, None, :] - x[members[b]][None, :, :]
                 contacts[pair].append(int(np.count_nonzero(np.einsum("ijk,ijk->ij", delta, delta) < cutoff2)))
             vectors.append([np.round(centers[b] - centers[a], 3).tolist() for a, b in (p.split("-") for p in PAIRS)])
+            if store.due():
+                store.save(sim, dict(state, arm=number, index=index + 1, record=record, contacts=contacts, vectors=vectors))
         record[arm] = {"contacts": contacts, "vectors": vectors, "final_time": float(sim.time)}
+        dt = float(sim.dt)
         save_partial({"arms_done": number + 1, "arms": len(ARMS)})
-    return {"arms": record, "start": start, **backend(base), "dt": float(base.dt), "burn_in_time": burn_in_time,
-            "production_time": samples * plan["sample_every"] * float(base.dt),
-            "sample_interval": plan["sample_every"] * float(base.dt), "surroundings": surroundings.describe(base.config),
-            "substeps": int(base.last_substeps), "run_sizing_sha256": source_hash()}
+    store.finish()
+    return {"arms": record, "start": start, **state["base"], "dt": dt, "burn_in_time": state["burn_in_time"],
+            "production_time": samples * plan["sample_every"] * dt,
+            "sample_interval": plan["sample_every"] * dt, "surroundings": state["surroundings"],
+            "substeps": state["substeps"], "run_sizing_sha256": source_hash(), "resumed_from_checkpoint": store.resumed}
 
 
 def simulate(params, case, seed, save_partial):
