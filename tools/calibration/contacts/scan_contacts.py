@@ -21,8 +21,10 @@ layouts, next to the engine's current rule (eps1 0.5, gamma 1).
     python scan_contacts.py --ref <reference dir> --out <dir> --phase validate
 
 The 1 kb chain runs in the same volume (in nm^3) as the reference, read from the
-reference's nucleosome concentration; ``--density 0.3`` reproduces the runs before
-2026-12-25, which used the 1 kb model's own packing whatever the reference's.
+reference's nucleosome concentration, behind the reference's wall (the 1 kb model's own
+wall is soft and lets the chain fill about 1.2 times the nominal volume).
+``--density 0.3 --wall native`` reproduces the runs before 2026-12-25, which used the
+1 kb model's own packing and wall whatever the reference's.
 With CHAIN_BACKEND=cpu the chains run on CPU cores (chain_cpu.py).
 """
 import argparse
@@ -33,7 +35,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from chain_params import matched_coarse_density  # noqa: E402
+from chain_params import COARSE, COARSE_WALLED, matched_coarse_density  # noqa: E402
 from fit_contacts import BACKEND, CUTOFFS_NM, K, Chain, GpuGuard, coarse_run, free_energies, pair_index  # noqa: E402
 
 EPS1 = (0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0)
@@ -77,12 +79,15 @@ def main():
     ap.add_argument("--gamma", type=float, nargs="+", default=list(GAMMA))
     ap.add_argument("--density", type=float, default=None,
                     help="1 kb beads per unit^3 (default: the reference's concentration, same volume)")
+    ap.add_argument("--wall", choices=["matched", "native"], default="matched",
+                    help="confinement wall of the 1 kb chain: the reference's (default) or the 1 kb model's own soft one")
     a = ap.parse_args()
+    coarse = COARSE_WALLED if a.wall == "matched" else COARSE
     os.makedirs(a.out, exist_ok=True)
     ref = np.load(os.path.join(a.ref, "reference.npz"))
     ref_mM = float(json.load(open(os.path.join(a.ref, "reference.json"))).get("mM", 0.34))
     density = a.density or matched_coarse_density(ref_mM)
-    print(f"1 kb chain at {density:.3f} beads per unit^3 (reference {ref_mM:.3f} mM)", flush=True)
+    print(f"1 kb chain at {density:.3f} beads per unit^3 (reference {ref_mM:.3f} mM), wall {coarse['confinement_k']:.1f} kT per unit^2", flush=True)
     counts, eps_of, kinds = ref["bead_counts"], ref["eps"], ref["kinds"]
     Pref = ref["counts"].sum(0)[0] / ref["samples"].sum()
     levels = sorted(set(eps_of.tolist()))
@@ -100,7 +105,7 @@ def main():
             order = np.tile(pool, len(grid))
             groups = np.repeat(np.arange(len(grid)), len(pool))
             P, _, _ = coarse_run(counts[order], [table(*p) for p in grid], groups, seed=7, steps=a.steps,
-                                 warmup=a.warmup, sample_every=a.sample_every, label="scan", density=density)
+                                 warmup=a.warmup, sample_every=a.sample_every, label="scan", density=density, params=coarse)
             np.save(os.path.join(a.out, "scan-P.npy"), P[0].astype(np.float32))
             rows = []
             for k, (e1, g, x) in enumerate(grid):
@@ -137,7 +142,8 @@ def main():
                 print(f"best for eps_nuc {e}: eps1 {e1:.3f}, gamma {g}, cross {x}", flush=True)
             with open(os.path.join(a.out, "scan.json"), "w") as fh:
                 json.dump(dict(grid=rows, best=best, levels=levels, replicas=pool.tolist(), steps=a.steps,
-                               cutoff_nm=CUTOFFS_NM[0], coarse_density=density, reference_mM=ref_mM), fh)
+                               cutoff_nm=CUTOFFS_NM[0], coarse_density=density, reference_mM=ref_mM,
+                               coarse_wall=coarse["confinement_k"]), fh)
         else:
             best = json.load(open(os.path.join(a.out, "scan.json")))["best"]
             cases = [("best", e, (best[str(e)]["eps1"], best[str(e)]["gamma"], best[str(e)].get("cross", 0.0))) for e in levels]
@@ -152,7 +158,7 @@ def main():
             order, groups = np.concatenate(parts), np.array(groups)
             P, _, _ = coarse_run(counts[order], [table(c["eps1"], c["gamma"], c["cross"]) for c in meta], groups,
                                  seed=11, steps=a.steps, warmup=a.warmup, sample_every=a.sample_every, label="validate",
-                                 density=density)
+                                 density=density, params=coarse)
             np.save(os.path.join(a.out, "validate-P.npy"), P[0].astype(np.float32))
             np.save(os.path.join(a.out, "validate-order.npy"), order)
             for k, c in enumerate(meta):

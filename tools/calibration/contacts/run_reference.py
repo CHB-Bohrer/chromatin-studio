@@ -5,7 +5,13 @@ in one batch: each depth has its own marked class (classes never meet across
 replicas, so a diagonal table is exact). Half the replicas of each depth carry
 "blocks" patterns (fitting), half "domains" patterns (held out).
 
-    python run_reference.py --out <dir> [--eps 0.4 0.8 1.2] [--per-eps 16]
+    python run_reference.py --out <dir> [--eps 0.2 0.4 0.8] [--per-eps 16]
+
+On the zigzag chain a mark's depth adds to the baseline attraction between all nucleosomes
+(0.4 kT), so the default depths give marked pairs 0.6, 0.8 and 1.2 kT in total. The run
+refuses a total at or above chain_params.collapse_depth (1.26 kT), where the bounded soft
+core no longer stops marked nucleosomes from collapsing into a point. The legacy chain has
+no baseline: pass ``--eps 0.4 0.8 1.2`` with ``--chain legacy`` for the earlier depths.
 
 ``--layouts blocks:6,scatter:4,large:3,sparse:3`` sets the layout mix per depth
 (default: half blocks, half domains). ``--continue-from DIR --continue-eps E``
@@ -27,7 +33,7 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from chain_params import COARSE_MM, FINE, FINE_LEGACY, confinement_radius  # noqa: E402
+from chain_params import COARSE_MM, FINE, FINE_LEGACY, collapse_depth, confinement_radius  # noqa: E402
 from patterns import bead_counts, fine_classes  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -38,7 +44,7 @@ CUTOFFS_NM = (32.0, 42.6, 64.0)      # 1.5, 2.0 and 3.0 coarse bead units (21.3 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
-    ap.add_argument("--eps", type=float, nargs="+", default=[0.4, 0.8, 1.2])
+    ap.add_argument("--eps", type=float, nargs="+", default=[0.2, 0.4, 0.8])
     ap.add_argument("--per-eps", type=int, default=16)
     ap.add_argument("--beads", type=int, default=400)
     ap.add_argument("--mM", default="0.34", help="nucleosome concentration, or 'matched' (the 1 kb model's packing)")
@@ -59,6 +65,10 @@ def main():
     a = ap.parse_args()
     a.mM = COARSE_MM if a.mM == "matched" else float(a.mM)
     params = FINE if a.chain == "zigzag" else FINE_LEGACY
+    deepest = max(a.eps + list(a.continue_eps)) + params.get("baseline_well", 0.0)
+    if deepest >= collapse_depth(params):
+        sys.exit(f"marked nucleosomes would attract with {deepest:.2f} kT (mark depth plus baseline), at or above the "
+                 f"{collapse_depth(params):.2f} kT at which this soft-core chain collapses; lower --eps")
     os.makedirs(a.out, exist_ok=True)
     rng = np.random.default_rng(a.seed)
     counts, kinds, eps_of = [], [], []

@@ -18,12 +18,15 @@ nm^3) and reports, for every model:
   nucleosome-scale geometry: distances to the next and the second-next
   nucleosome, and the nearest-neighbour distance.
 
-Models (chain_params.py): ``coarse`` (1 kb), ``fine`` (200 bp zigzag reference,
-FINE), ``fine_legacy`` (the stiff reference used until 2026-12-25, FINE_LEGACY).
+* where the chain sits relative to the nominal sphere (a soft wall lets it spill).
+
+Models (chain_params.py): ``coarse`` (1 kb, its own soft wall), ``coarse_walled`` (1 kb
+behind the reference's wall), ``fine`` (200 bp zigzag reference, FINE), ``fine_legacy``
+(the stiff reference used until 2026-12-25, FINE_LEGACY).
 ``--fine key=value ...`` adds a variant of the 200 bp chain, e.g.
 ``--fine bond_length=1.0 zigzag=3``; it is named after its settings.
 
-    python polymer_match.py --out DIR [--models coarse fine fine_legacy] [--replicas 8]
+    python polymer_match.py --out DIR [--models coarse coarse_walled fine fine_legacy] [--replicas 8]
 
 Runs on the CPU (chain_cpu.py, needs numba). Writes DIR/polymer-match.json; with
 ``--paper`` also copies it to docs/paper/data/contacts-polymer-match.json.
@@ -38,12 +41,12 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from chain_params import COARSE, FINE, FINE_LEGACY  # noqa: E402
+from chain_params import COARSE, COARSE_WALLED, FINE, FINE_LEGACY  # noqa: E402
 import chain_cpu  # noqa: E402
 
 CUTOFFS_NM = (32.0, 42.6, 64.0)
 NUCLEOSOME_CUTOFFS_NM = (13.0, 16.5)       # nucleosome centres this close count as touching (11 nm cores)
-MODELS = {"coarse": COARSE, "fine": FINE, "fine_legacy": FINE_LEGACY}
+MODELS = {"coarse": COARSE, "coarse_walled": COARSE_WALLED, "fine": FINE, "fine_legacy": FINE_LEGACY}
 NEAR = 5                                   # separations up to this many kb count as chain neighbours
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
 
@@ -108,6 +111,16 @@ def run_model(name, p, a, log):
     pairs = n_samples * B * (M - np.arange(1, hs.shape[0] + 1))
     out["distance_hist"] = dict(bin_nm=res["far_bin_nm"], separation_kb=list(range(1, hs.shape[0] + 1)),
                                 fraction=(hs / pairs[:, None]).round(6).tolist())
+    # where the beads sit relative to the nominal sphere, from 40 further snapshots
+    radii = []
+    for _ in range(40):
+        chain.step(2000)
+        radii.append(np.linalg.norm(chain.x.reshape(B, M, p["group"], 3).mean(2), axis=-1).ravel() / radius)
+    radii = np.concatenate(radii)
+    rms = float(np.sqrt((radii ** 2).mean()))
+    out["radial"] = dict(rms_over_radius=rms, uniform_sphere=float(np.sqrt(0.6)), outside_fraction=float((radii > 1).mean()),
+                         percentile95_over_radius=float(np.percentile(radii, 95)),
+                         volume_over_nominal=float((rms / np.sqrt(0.6)) ** 3))
     if p["group"] > 1:
         out["nucleosome_contacts"] = {}
         for k, cut in enumerate(NUCLEOSOME_CUTOFFS_NM):
@@ -132,6 +145,8 @@ def summary_line(o):
             + " | R2/s nm2/kb at 5, 10: " + " ".join(f"{r2[s - 1] / s:.0f}" for s in (5, 10))
             + f" | P({CUTOFFS_NM[0]:.0f} nm) " + " ".join(f"{P[s - 1]:.3g}" for s in pick)
             + f" | per bead {c['per_bead']:.2f}, near {c['per_bead_near']:.2f}")
+    if "radial" in o:
+        line += f" | outside the sphere {100 * o['radial']['outside_fraction']:.0f}%, volume x{o['radial']['volume_over_nominal']:.2f}"
     if "nucleosomes" in o:
         m = o["nucleosomes"]
         line += (" | i+1, i+2 nm " + " ".join(f"{np.sqrt(m['r2_nm2_by_separation'][k]):.1f}" for k in (1, 2))
@@ -142,7 +157,7 @@ def summary_line(o):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
-    ap.add_argument("--models", nargs="+", default=["coarse", "fine", "fine_legacy"])
+    ap.add_argument("--models", nargs="+", default=["coarse", "coarse_walled", "fine", "fine_legacy"])
     ap.add_argument("--fine", nargs="+", action="append", default=[], metavar="key=value",
                     help="a variant of the 200 bp chain (repeatable)")
     ap.add_argument("--beads", type=int, default=400, help="chain length in kb")
