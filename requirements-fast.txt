@@ -1,0 +1,3 @@
+# Optional: the compiled CPU engine (chromatin_studio.compiled).
+-r requirements.txt
+numba>=0.59
