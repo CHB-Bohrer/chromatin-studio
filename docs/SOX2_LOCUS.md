@@ -162,7 +162,7 @@ The engine's regulatory regions multiply a promoter's on rate while an enhancer 
 ## Limits
 
 - No parameter is fitted here, and none should be until the contact-distance work on the 1 kb mechanics is settled (thread "Fix 1 kb contact distance mismatch"); contact-map results are provisional until then.
-- Lengths and times rest on `KB1_CLOCK`, which needs review (1.9–4.0 ms per unit between the two halves of its own data) and is preliminary under [RESEARCH_GRADE.md](RESEARCH_GRADE.md): the 515 kb scale it was fitted on had not relaxed in the 70,000-bead run, which could move the time by 5 to 30% (2026-12-25).
+- Lengths and times rest on `KB1_CLOCK`, which needs review (1.9–4.0 ms per unit between the two halves of its own data) and is preliminary under [RESEARCH_GRADE.md](RESEARCH_GRADE.md): the 515 kb scale it was fitted on had not relaxed in the 70,000-bead run, and the same fit on the last quarter of its frames gives a time 14% longer than on the first, so the range reaches 4.7 ms (2026-12-25).
 - Micro-C gives relative contact frequencies; its capture radius is unknown.
 - The deletion-line subtraction assumes the same offset in every cell line.
 - One isolated 2 Mb chain; no neighbouring chromatin, no A/B compartment forces, no transcription-dependent forces.

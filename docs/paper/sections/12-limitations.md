@@ -12,7 +12,7 @@ Sources: AGENTS.md "Scientific distinctions to preserve", README.md "What this v
 
 **Units and calibration.**
 
-- No preset has an accepted physical clock. The 1 kb fit in the source's 70,000-bead geometry gives 3.40 ms per unit within a factor of two, needs review and is preliminary: the 515 kb scale it was fitted on had not relaxed in the run (Section 11).
+- No preset has an accepted physical clock. The 1 kb fit in the source's 70,000-bead geometry gives 3.40 ms per unit with a range of 1.9 to 4.7 ms, needs review and is preliminary: the 515 kb scale it was fitted on had not relaxed in the run, and the fitted time rises 14% from the first to the last quarter of the frames (Section 11).
 - Association inputs are hazards per encounter, not molar $k_\text{on}$ or $K_d$.
 
 **Physics and chemistry.**
