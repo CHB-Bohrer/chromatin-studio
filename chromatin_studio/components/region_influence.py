@@ -29,9 +29,13 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import influence
+from scipy import stats
+
+from .. import influence, sampling, surroundings
 from ..schema import jusuf2026_config, preset_config
 from .core import NUMERICAL, check, figure, matrix, series, source, validated
+from .run_sizing import (backend, make_engine, precision_ratio, provenance, replica_index, replica_mean_sem,
+                         set_positions, source_hash, worst, z_between)
 
 STUDY = {
     "id": "region_influence",
@@ -47,6 +51,7 @@ STUDY = {
     ],
     "scales": {
         "smoke": {
+            "scale_name": "smoke",
             "ctcf": {"sites": 3, "burn_in_steps": 200, "steps": 800, "sample_every": 10, "windows": 2,
                      "reaction_interval": 4.0, "bin_beads": 20},
             "domains": {"beads": 120, "domain_beads": 20, "gap_beads": 15, "strength": 0.8, "burn_in_steps": 300,
@@ -59,12 +64,47 @@ STUDY = {
             "domains": {"beads": 240, "domain_beads": 30, "gap_beads": 20, "strength": 0.6, "burn_in_steps": 60000,
                         "steps": 60000, "sample_every": 50, "windows": 4, "bin_beads": 10},
             "fdr": 0.1, "replicas": 8, "seed": 2026},
+        # For the project's research-grade standard.
+        # CTCF scan (1D, frozen coordinates): burn-in of 5.3 cohesin residence times, 170 per arm,
+        # 16 replicas, and a companion case at half the reaction interval.
+        # Domain test (3D): a shorter chain among filler beads (surroundings sized for the A-C
+        # separation), weaker attraction so that clusters form and dissolve, arms started from one
+        # equilibrated state with independent noise on the compiled engine, run lengths in units of
+        # ``tau_estimate`` (the report grades against the relaxation time it measures). Companion
+        # cases: a 10 kT core (owner's decision of 2026-12-25), doubled surroundings, half the time step.
+        "research": {
+            "scale_name": "research",
+            "ctcf": {"sites": None, "burn_in_steps": 10000, "steps": 320000, "sample_every": 10, "windows": 16,
+                     "reaction_interval": 4.0, "bin_beads": 20},
+            "ctcf_half_interval": True,
+            "domains": {"design": "arms", "beads": 128, "domain_beads": 16, "gap_beads": 8, "strength": 0.45,
+                        "separation_beads": 48, "density": 0.3, "tau_estimate": 5000.0, "burn_in_tau": 5.0,
+                        "production_tau": 10.0, "samples": 1000, "contact_radius": 1.5, "engine": "compiled",
+                        "starts": ["walk", "compact"],
+                        "companions": [
+                            {"id": "domain_coupling_10kT", "core_kT": 10.0, "replicas": 8},
+                            {"id": "domain_coupling_double", "particles_factor": 2, "replicas": 8, "run_fraction": 0.5},
+                            {"id": "domain_coupling_half_dt", "dt_factor": 0.5, "replicas": 8, "run_fraction": 0.5}]},
+            "fdr": 0.1, "replicas": 16, "seed": 2026},
     },
 }
 
+ARMS = {"baseline": (), "null": (), "erase_A": ("A",), "erase_B": ("B",)}
+PAIRS = ("A-B", "B-C", "A-C")
+UNTOUCHED = {"erase_A": "B-C", "erase_B": "A-C"}
+DIRECT = {"erase_A": "A-B", "erase_B": "A-B"}
+
 
 def cases(params):
-    return [{"id": "ctcf_scan"}, {"id": "domain_coupling"}]
+    listed = [{"id": "ctcf_scan"}]
+    if params.get("ctcf_half_interval"):
+        listed.append({"id": "ctcf_scan_half_interval", "interval_factor": 0.5})
+    listed.append({"id": "domain_coupling"})
+    return listed + [dict(case) for case in params["domains"].get("companions", [])]
+
+
+def arms_design(params):
+    return params["domains"].get("design") == "arms"
 
 
 def domain_layout(settings):
@@ -79,8 +119,14 @@ def domain_layout(settings):
 def setup(params, case, seed=None):
     """(model, normalized influence specification) of one case."""
     seed = int(params["seed"] if seed is None else seed)
-    if case["id"] == "ctcf_scan":
-        settings = params["ctcf"]
+    if case["id"].startswith("ctcf_scan"):
+        settings = dict(params["ctcf"])
+        if case.get("interval_factor"):
+            # The same physical times at a shorter reaction interval.
+            factor = float(case["interval_factor"])
+            settings["reaction_interval"] = settings["reaction_interval"] * factor
+            for key in ("burn_in_steps", "steps", "sample_every"):
+                settings[key] = int(round(settings[key] / factor))
         config = preset_config("jusuf2026_1kb")
         perturbations = influence.scan_perturbations(config, "ctcf")
         if settings.get("sites"):
@@ -118,7 +164,84 @@ def _module_hash():
     return hashlib.sha256(Path(influence.__file__).read_bytes()).hexdigest()
 
 
+def domain_model(params, case, seed, erased=()):
+    """The three-domain chain of the ``arms`` design, among filler beads; ``erased`` domains carry no mark."""
+    settings = params["domains"]
+    layout = domain_layout(settings)
+    config = jusuf2026_config(cohesin=False, ep_attraction=False)
+    config["name"] = "three sticky domains on a 1 kb chain among filler beads"
+    config["seed"] = int(seed)
+    config["marks"] = [{"id": "M", "name": "Sticky mark", "color": "#8064b0", "decay_rate": 0.0,
+                        "spread_rate": 0.0, "contact_radius": 1.25}]
+    config["chromatin"].update(
+        beads=int(settings["beads"]), barriers=[],
+        initial_marks=[{"start": start, "end": end, "mark": "M"} for name, (start, end) in layout.items() if name not in erased],
+        state_interactions=[{"a": "M", "b": "M", "strength": float(settings["strength"]), "radius": 2.0,
+                             "min_separation": 3}])
+    if case.get("core_kT"):
+        config["chromatin"]["repulsion"] = 2.0 * float(case["core_kT"])      # U = repulsion / 2 at full overlap
+    if case.get("dt_factor"):
+        config["simulation"]["dt"] = float(config["simulation"]["dt"]) * float(case["dt_factor"])
+    particles = surroundings.particles_for_separation(settings["separation_beads"], settings["density"])
+    config = surroundings.with_surroundings(config, particles * int(case.get("particles_factor", 1)),
+                                            density=settings["density"])
+    return validated(config)
+
+
+def arms_plan(params, case, dt):
+    settings = params["domains"]
+    tau = float(settings["tau_estimate"])
+    burn = int(math.ceil(float(settings["burn_in_tau"]) * tau / dt))
+    steps = int(math.ceil(float(settings["production_tau"]) * tau * float(case.get("run_fraction", 1.0)) / dt))
+    return {"burn_in_steps": burn, "steps": steps, "sample_every": max(1, steps // int(settings["samples"]))}
+
+
+def _simulate_arms(params, case, seed, save_partial):
+    """One replica of the ``arms`` design: equilibrate the intact model, then run every arm from
+    that state with its own noise. Shared noise is not used: arms of a 3D model separate within
+    about 100 time units, far less than these runs."""
+    settings = params["domains"]
+    if replica_index(params, seed) >= int(case.get("replicas", params["replicas"])):
+        return {"skipped": True}
+    layout = domain_layout(settings)
+    base = make_engine(domain_model(params, case, seed), settings)
+    start = (settings.get("starts") or ["walk"])[replica_index(params, seed) % len(settings.get("starts") or ["walk"])]
+    if start == "compact":
+        set_positions(base, 0.6 * np.asarray(base.positions, dtype=float))
+    plan = arms_plan(params, case, float(base.dt))
+    base.step(plan["burn_in_steps"])
+    burn_in_time = float(base.time)
+    origin = np.array(base.positions, dtype=float)
+    n = base.n_chromatin
+    samples = plan["steps"] // plan["sample_every"]
+    cutoff2 = float(settings["contact_radius"]) ** 2
+    members = {name: np.arange(start, end + 1) for name, (start, end) in layout.items()}
+    record = {}
+    for number, (arm, erased) in enumerate(ARMS.items()):
+        sim = make_engine(domain_model(params, case, int(seed) + 1000003 * (number + 1), erased), settings)
+        set_positions(sim, origin)
+        contacts = {pair: [] for pair in PAIRS}
+        vectors = []
+        for index in range(samples):
+            sim.step(plan["sample_every"])
+            x = sim.positions[:n]
+            centers = {name: x[beads].mean(axis=0) for name, beads in members.items()}
+            for pair in PAIRS:
+                a, b = pair.split("-")
+                delta = x[members[a]][:, None, :] - x[members[b]][None, :, :]
+                contacts[pair].append(int(np.count_nonzero(np.einsum("ijk,ijk->ij", delta, delta) < cutoff2)))
+            vectors.append([np.round(centers[b] - centers[a], 3).tolist() for a, b in (p.split("-") for p in PAIRS)])
+        record[arm] = {"contacts": contacts, "vectors": vectors, "final_time": float(sim.time)}
+        save_partial({"arms_done": number + 1, "arms": len(ARMS)})
+    return {"arms": record, "start": start, **backend(base), "dt": float(base.dt), "burn_in_time": burn_in_time,
+            "production_time": samples * plan["sample_every"] * float(base.dt),
+            "sample_interval": plan["sample_every"] * float(base.dt), "surroundings": surroundings.describe(base.config),
+            "substeps": int(base.last_substeps), "run_sizing_sha256": source_hash()}
+
+
 def simulate(params, case, seed, save_partial):
+    if case["id"].startswith("domain_coupling") and arms_design(params):
+        return _simulate_arms(params, case, seed, save_partial)
     config, spec = setup(params, case, seed)
     result = influence.run_replicate(config, spec, 0, progress=save_partial)
     return {"replicate": result, "influence_sha256": _module_hash()}
@@ -321,20 +444,223 @@ def _domains(params, report, out):
         note="Mean over replicates in consecutive time windows."))
 
 
+# --------------------------------------------------------------------------
+# Research scale: grading the CTCF scan, and the independent-arms domain test
+# --------------------------------------------------------------------------
+def _ctcf_sampling(params, case, report, group, companion_report, checks):
+    """Grade of the CTCF scan: a paired design on a 1D lattice whose only memory is the cohesin
+    residence time, which the model fixes exactly."""
+    config, spec = setup(params, case)
+    interval = float(spec["reaction_interval"])
+    residence = 1.0 / float(config["cohesin"]["off_rate"])
+    legs = report["observables"]["cohesin_legs"]["rows"]
+    own = {p["id"]: min(_own_bins(report, p), key=lambda b, p=p: legs[p["id"]]["delta"][b]) for p in report["perturbations"]}
+    drift = []
+    for p in report["perturbations"]:
+        windows = legs[p["id"]].get("by_window")
+        if windows and len(windows) >= 4:
+            values = np.array([w[own[p["id"]]] for w in windows], dtype=float)
+            half = len(values) // 2
+            spread = math.sqrt(values[:half].var(ddof=1) / half + values[half:2 * half].var(ddof=1) / half)
+            drift.append((values[half:2 * half].mean() - values[:half].mean()) / spread if spread > 0 else None)
+    step = []
+    if companion_report is not None:
+        other = companion_report["observables"]["cohesin_legs"]["rows"]
+        for identifier, b in own.items():
+            a, c = legs[identifier], other.get(identifier)
+            if c and a["sem"][b] is not None and c["sem"][b] is not None:
+                step.append(sampling.compare(c["delta"][b], c["sem"][b], a["delta"][b], a["sem"][b])["z"])
+    worst_drift, tests = worst(drift)
+    worst_step, _ = worst(step)
+    control = next((c for c in checks if c["id"] == "ctcf_control_clean"), None)
+    return sampling.grade(
+        kind="paired", scale=params.get("scale_name"), tau=residence, tau_source="analytical",
+        burn_in=spec["burn_in_steps"] * interval, production=spec["steps"] * interval,
+        replicas=len(group), independent_starts=True, drift_z=worst_drift, timestep_z=worst_step, tests=max(1, tests),
+        control_clean=None if control is None else bool(control["passed"]),
+        provenance_clean=bool(group) and all(o.get("influence_sha256") for o in group)
+        and len(group) >= int(params["replicas"]),
+        not_applicable={
+            "starts": "frozen coordinates: the only state is the cohesin lattice, which starts empty and is "
+                      "renewed within one residence time",
+            "system_size": "a 1D process on the lattice with frozen coordinates; no confining wall acts on it",
+            "precision": "the checks are counts of detected sites, without an allowed deviation of a mean"})
+
+
+def _arm_table(group):
+    """Paired differences from the baseline arm, per arm and domain pair, over replicas."""
+    table = {}
+    for arm in ARMS:
+        if arm == "baseline":
+            continue
+        table[arm] = {}
+        for pair in PAIRS:
+            base = [float(np.mean(o["arms"]["baseline"]["contacts"][pair])) for o in group]
+            differences = [float(np.mean(o["arms"][arm]["contacts"][pair])) - b for o, b in zip(group, base)]
+            mean, sem = replica_mean_sem(differences)
+            t = mean / sem if sem else None
+            table[arm][pair] = {"delta": mean, "sem": sem, "baseline": float(np.mean(base)),
+                                "p": None if t is None else float(2.0 * stats.t.sf(abs(t), len(differences) - 1)),
+                                "differences": differences}
+    return table
+
+
+def _headline(table):
+    """The two third-party entries and the direct effect, as lists of per-replica differences."""
+    return {f"{UNTOUCHED[arm]} | {arm}": table[arm][UNTOUCHED[arm]]["differences"] for arm in UNTOUCHED} | \
+           {"A-B | erase_A": table["erase_A"]["A-B"]["differences"]}
+
+
+def _arms_sampling(params, group, table, companions, checks):
+    settings = params["domains"]
+    interval = group[0]["sample_interval"]
+    samples = min(len(o["arms"]["baseline"]["vectors"]) for o in group)
+    vectors = np.array([o["arms"]["baseline"]["vectors"][:samples] for o in group], dtype=float)
+    relaxation = sampling.vector_relaxation(vectors[:, :, 2:3, :], interval)       # the A-C vector, the farthest pair
+    drift, rhats, contact_times = [], [], {}
+    for pair in PAIRS:
+        values = np.array([o["arms"]["baseline"]["contacts"][pair][:samples] for o in group], dtype=float)
+        found = sampling.series_diagnostics(values, interval)
+        drift.append(found["drift_z"])
+        rhats.append(found["rhat"])
+        contact_times[pair] = {"tau_int": found["tau_int"], "resolved": found["tau_int_resolved"], "n_eff": found["n_eff"]}
+    headline = _headline(table)
+    kinds = [o.get("start", "walk") for o in group]
+    start = [z_between([d for d, k in zip(values, kinds) if k == kinds[0]], [d for d, k in zip(values, kinds) if k != kinds[0]])
+             for values in headline.values()] if len(set(kinds)) == 2 else []
+
+    def against(key):
+        runs = companions.get(key)
+        if not runs:
+            return None
+        other = _headline(_arm_table(runs))
+        return worst([z_between(other[name], headline[name]) for name in headline])[0]
+
+    control = next((c for c in checks if c["id"] == "domain_control_clean"), None)
+    tau = relaxation["tau"] if relaxation["tau"] is not None else relaxation["lower_bound"]
+    grade = sampling.grade(
+        kind="paired", scale=params.get("scale_name"), tau=tau, tau_source="measured", tau_resolved=relaxation["resolved"],
+        burn_in=float(np.mean([o["burn_in_time"] for o in group])),
+        production=float(np.mean([o["production_time"] for o in group])),
+        replicas=len(group), independent_starts=True, drift_z=worst(drift)[0],
+        rhat=max((r for r in rhats if r is not None), default=None), start_z=worst(start)[0],
+        timestep_z=against("domain_coupling_half_dt"), size_z=against("domain_coupling_double"), tests=len(headline),
+        largest_separation_kb=float(settings["separation_beads"]),
+        control_clean=None if control is None else bool(control["passed"]),
+        precision_ratio=precision_ratio(checks),
+        provenance_clean=provenance([group] + list(companions.values()), 1) and len(group) >= int(params["replicas"]))
+    grade["relaxation"] = {"pair": "A-C", "tau": relaxation["tau"], "resolved": relaxation["resolved"],
+                           "duration_over_tau": relaxation["duration_over_tau"], "contact_series": contact_times}
+    return grade
+
+
+def _domain_arms(params, groups, out):
+    """Analysis of the independent-arms domain test and its companion cases."""
+    checks, findings, figures, summary = out
+    group = groups.get("domain_coupling")
+    if not group:
+        findings.append("domain_coupling: no finished replicate.")
+        return None
+    table = _arm_table(group)
+    direct = sum(table[arm][DIRECT[arm]]["p"] is not None and table[arm][DIRECT[arm]]["p"] < 0.05
+                 and table[arm][DIRECT[arm]]["delta"] < 0 for arm in DIRECT)
+    checks.append(check("domain_direct_effect", "Erased domains that lose contacts with their neighbour (p < 0.05)",
+                        direct / len(DIRECT), 1.0, evidence=NUMERICAL, low=1.0, high=1.0, unit="fraction of domains",
+                        note=f"Positive control over {len(group)} replicas: A-B contacts after erasing A, and after erasing B."))
+    entry = table["erase_A"]["A-B"]
+    if entry["baseline"]:
+        checks.append(check("domain_direct_effect_size", "Relative change of A-B contacts when the mark of A is erased",
+                            entry["delta"] / entry["baseline"], None, evidence=NUMERICAL, low=-1.0, high=-0.2,
+                            sem=None if entry["sem"] is None else entry["sem"] / entry["baseline"], unit="relative change",
+                            note="Positive control with a size: the attraction between A and B is removed, so at least a "
+                                 "fifth of their contacts must go. Interval stated before the research-scale run."))
+    false = sum(e["p"] is not None and e["p"] < 0.05 / len(PAIRS) for e in table["null"].values())
+    checks.append(check("domain_control_clean", "Control-arm entries that differ from the baseline (p < 0.05 / 3)",
+                        float(false), 0.0, evidence=NUMERICAL, low=0.0, high=0.0, unit="entries",
+                        note="Negative control: the control arm starts from the same state as the baseline and differs "
+                             "only in its noise."))
+    companions = {key: runs for key, runs in groups.items() if key != "domain_coupling"}
+    record = {"design": "arms", "replicates": len(group), "surroundings": group[0].get("surroundings"),
+              "engine": group[0].get("engine"),
+              "pairs": {arm: {pair: {k: v for k, v in e.items() if k != "differences"} for pair, e in rows.items()}
+                        for arm, rows in table.items()},
+              "companions": {}}
+    world = group[0].get("surroundings") or {}
+    findings.append(
+        f"Domain test (research design): three {params['domains']['domain_beads']} kb domains on a "
+        f"{params['domains']['beads']} kb chain among {world.get('filler_beads', 0):,} filler beads (sphere radius "
+        f"{world.get('radius', float('nan')):.1f}); every arm runs {group[0]['production_time']:,.0f} time units from one "
+        f"equilibrated state, {len(group)} replicas, engine {group[0].get('engine')}.")
+    for arm, pair in UNTOUCHED.items():
+        e = table[arm][pair]
+        findings.append(
+            f"Third-party effect, erase the mark of domain {arm[-1]}: contacts between the two untouched domains ({pair}) "
+            f"change by {_number(e['delta'], '+.2f')} ± {_number(e['sem'])} bead pairs from a baseline of "
+            f"{_number(e['baseline'])} (p = {_number(e['p'], '.2g')}, paired over replicas).")
+    main = _headline(table)
+    for key, runs in companions.items():
+        other_table = _arm_table(runs)
+        other = _headline(other_table)
+        record["companions"][key] = {
+            "replicates": len(runs),
+            "pairs": {arm: {pair: {k: v for k, v in e.items() if k != "differences"} for pair, e in rows.items()}
+                      for arm, rows in other_table.items()},
+            "z_against_main": {name: z_between(other[name], main[name]) for name in main}}
+        if key == "domain_coupling_10kT":
+            for arm, pair in UNTOUCHED.items():
+                e, m = other_table[arm][pair], table[arm][pair]
+                findings.append(
+                    f"Same test with a 10 kT core (strands cannot cross), erase {arm[-1]}: {pair} contacts change by "
+                    f"{_number(e['delta'], '+.2f')} ± {_number(e['sem'])} from {_number(e['baseline'])} "
+                    f"(3 kT core: {_number(m['delta'], '+.2f')} ± {_number(m['sem'])} from {_number(m['baseline'])}). "
+                    "The cores differ in chain swelling as well, so compare the relative changes.")
+    grade = _arms_sampling(params, group, table, companions, checks)
+    record["sampling"] = grade
+    summary["domain_coupling"] = record
+    labels = [f"{pair} | {arm.replace('_', ' ')}" for arm in ("erase_A", "erase_B", "null") for pair in PAIRS]
+    entries = [table[arm][pair] for arm in ("erase_A", "erase_B", "null") for pair in PAIRS]
+    if all(e["sem"] is not None for e in entries):
+        figures.append(figure(
+            "pair_contacts", "Contacts between domains: change from the baseline arm", x_label="domain pair | arm",
+            y_label="change in contacting bead pairs",
+            series=[series("Engine: paired difference over replicas", list(range(len(entries))),
+                           [e["delta"] for e in entries], low=[e["delta"] - e["sem"] for e in entries],
+                           high=[e["delta"] + e["sem"] for e in entries], style="points")],
+            note="Entries, left to right: " + "; ".join(labels) + ". Error bars ±1 SEM over replicas. The null arm "
+                 "differs from the baseline only in its noise."))
+    return grade
+
+
 def analyze(params, results):
     out = ([], [], [], {})
     checks, findings, figures, summary = out
+    grades, arm_groups, reports = {}, {}, {}
     for case in cases(params):
-        group = [r["observables"]["replicate"] for r in results if r["case"]["id"] == case["id"] and r.get("complete")]
+        finished = [r["observables"] for r in results if r["case"]["id"] == case["id"] and r.get("complete")
+                    and not r["observables"].get("skipped")]
+        if case["id"].startswith("domain_coupling") and arms_design(params):
+            if finished:
+                arm_groups[case["id"]] = finished
+            continue
+        group = [o["replicate"] for o in finished]
         if not group:
             findings.append(f"{case['id']}: no finished replicate.")
             continue
         config, spec = setup(params, case)
-        report = influence.analyze_replicates(config, spec, group)
-        if case["id"] == "ctcf_scan":
+        reports[case["id"]] = (case, influence.analyze_replicates(config, spec, group), finished)
+    for name, (case, report, finished) in reports.items():
+        if name == "ctcf_scan_half_interval":
+            continue                    # a companion: compared inside the grade of the scan
+        if name == "ctcf_scan":
             _ctcf(params, report, out)
+            companion = reports.get("ctcf_scan_half_interval")
+            grades["ctcf_scan"] = _ctcf_sampling(params, case, report, finished, None if companion is None else companion[1],
+                                                 checks)
         else:
             _domains(params, report, out)
+            # The earlier design recorded no time series: nothing but the replica count can be assessed.
+            grades["domain_coupling"] = sampling.grade(kind="paired", scale=params.get("scale_name"),
+                                                       replicas=len(finished), independent_starts=True)
         summary.setdefault(case["id"], {})["matrix"] = {
             key: {"kind": record["kind"],
                   "rows": {identifier: {name: row[name] for name in ("delta", "sem", "q", "significant")}
@@ -343,6 +669,19 @@ def analyze(params, results):
         summary[case["id"]]["bins_kb"] = report["bins"]["centers_kb"]
         summary[case["id"]]["perturbations"] = report["perturbations"]
         summary[case["id"]]["statistics"] = report["statistics"]
+    if arms_design(params):
+        grade = _domain_arms(params, arm_groups, out)
+        if grade is not None:
+            grades["domain_coupling"] = grade
+    if grades:
+        order = {"smoke": 0, "preliminary": 1, "research_grade": 2}
+        summary["sampling_results"] = grades
+        summary["sampling"] = min(grades.values(), key=lambda g: order[g["label"]])
+        for name, grade in reversed(list(grades.items())):
+            sentence = f"Sampling quality, {name.replace('_', ' ')}: {grade['label'].replace('_', ' ')}"
+            if grade["unmet"]:
+                sentence += " (not met or not assessed: " + ", ".join(grade["unmet"]).replace("_", " ") + ")"
+            findings.insert(0, sentence + ".")
     hashes = {r["observables"].get("influence_sha256") for r in results if r.get("complete")}
     summary["influence_sha256"] = sorted(h for h in hashes if h)
     if any(not r.get("complete") for r in results):

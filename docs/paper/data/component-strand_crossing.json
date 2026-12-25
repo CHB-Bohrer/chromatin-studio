@@ -3,11 +3,15 @@
  "title": "Strand crossing at several soft-core heights",
  "question": "How often do strands of the 1 kb chain pass through each other at the default 3 kT core, and how do mixing of territories, bead motion and structure change when crossing is suppressed?",
  "scale": "standard",
- "analyzed_utc": "2026-12-25T14:09:29+00:00",
+ "analyzed_utc": "2026-12-25T16:06:18+00:00",
  "application_version": "0.10.0",
  "source_matches_current": false,
  "changed_since_run": [
-  "core.py"
+  "core.py",
+  "engine.py",
+  "schema.py",
+  "strand_crossing.py",
+  "transcription.py"
  ],
  "complete_jobs": 8,
  "expected_jobs": 8,
@@ -74,6 +78,8 @@
   }
  ],
  "findings": [
+  "Sampling quality, crossing rate and local structure: preliminary (not met or not assessed: relaxation time, burn in, production, replicas, stationarity, starts, time step, system size, provenance).",
+  "Sampling quality, territory mixing: preliminary (not met or not assessed: relaxation time, replicas, time step, system size, provenance).",
   "At the default 3 kT core, two non-adjacent bonds pass through each other 0.0392 times per bond per reduced time unit (3,756 events counted); 0.00715 of that is between bonds at least 10 kb apart along the chain (685 events). Of the bond pairs that crossed within a counting window, 61% ended the window on the other side (the rest crossed back).",
   "With the provisional 1 kb clock (3.40 ms per unit, needs_review) that is about 12 strand passages per kb per second (10-20 over the clock's range). The model has no topoisomerase: this is thermal passage through a 3 kT core, a property of the chosen potential.",
   "6 kT core (barrier about 5.3 kT): 0.00185 crossings per bond per unit time, 0.047 of the default.",
@@ -2817,7 +2823,339 @@
    "status": "needs_review",
    "scope": "1 kb beads, jusuf2026 mechanics (bond 1, source density), 70,000-bead source geometry"
   },
-  "arrhenius_slope_per_kT": -1.2221967047744613
+  "arrhenius_slope_per_kT": -1.2221967047744613,
+  "arrhenius_slope_sem": null,
+  "sampling": {
+   "standard_version": 1,
+   "label": "preliminary",
+   "kind": "steady_state",
+   "scale": null,
+   "tau": null,
+   "tau_source": null,
+   "equilibrated_to_kb": null,
+   "largest_separation_kb": 16.0,
+   "unmet": [
+    "relaxation_time",
+    "burn_in",
+    "production",
+    "replicas",
+    "stationarity",
+    "starts",
+    "time_step",
+    "system_size",
+    "provenance"
+   ],
+   "summary": "preliminary: relaxation_time not assessed; burn_in not assessed; production not assessed; replicas not met (2 found, 8 required); stationarity not assessed; starts not assessed; time_step not assessed; system_size not assessed; provenance not assessed",
+   "criteria": [
+    {
+     "id": "relaxation_time",
+     "status": "not_assessed",
+     "found": null,
+     "required": "measured",
+     "note": "no relaxation time given"
+    },
+    {
+     "id": "burn_in",
+     "status": "not_assessed",
+     "found": null,
+     "required": ">= 5 tau",
+     "note": "burn-in in relaxation times"
+    },
+    {
+     "id": "production",
+     "status": "not_assessed",
+     "found": null,
+     "required": ">= 10 tau",
+     "note": "production per replica in relaxation times"
+    },
+    {
+     "id": "replicas",
+     "status": "not_met",
+     "found": 2,
+     "required": 8,
+     "note": "too few independent replicas"
+    },
+    {
+     "id": "stationarity",
+     "status": "not_assessed",
+     "found": null,
+     "required": "|z| <= 2",
+     "note": "second half against first half: not run"
+    },
+    {
+     "id": "starts",
+     "status": "not_assessed",
+     "found": null,
+     "required": "|z| <= 2",
+     "note": "two families of starting states: not run"
+    },
+    {
+     "id": "time_step",
+     "status": "not_assessed",
+     "found": null,
+     "required": "|z| <= 2",
+     "note": "half the time step and reaction interval: not run"
+    },
+    {
+     "id": "system_size",
+     "status": "not_assessed",
+     "found": null,
+     "required": "doubled size within 2 SE, or claim below the wall onset",
+     "note": null
+    },
+    {
+     "id": "precision",
+     "status": "met",
+     "found": 0.124,
+     "required": "<= 0.5",
+     "note": "standard error over allowed deviation, worst headline check"
+    },
+    {
+     "id": "control",
+     "status": "not_applicable",
+     "found": null,
+     "required": null,
+     "note": "no paired control arm in this design"
+    },
+    {
+     "id": "provenance",
+     "status": "not_assessed",
+     "found": null,
+     "required": "frozen merged source, seeds, backend",
+     "note": null
+    }
+   ],
+   "relaxation": [],
+   "after_burn_in": null
+  },
+  "sampling_results": {
+   "crossing_rate": {
+    "standard_version": 1,
+    "label": "preliminary",
+    "kind": "steady_state",
+    "scale": null,
+    "tau": null,
+    "tau_source": null,
+    "equilibrated_to_kb": null,
+    "largest_separation_kb": 16.0,
+    "unmet": [
+     "relaxation_time",
+     "burn_in",
+     "production",
+     "replicas",
+     "stationarity",
+     "starts",
+     "time_step",
+     "system_size",
+     "provenance"
+    ],
+    "summary": "preliminary: relaxation_time not assessed; burn_in not assessed; production not assessed; replicas not met (2 found, 8 required); stationarity not assessed; starts not assessed; time_step not assessed; system_size not assessed; provenance not assessed",
+    "criteria": [
+     {
+      "id": "relaxation_time",
+      "status": "not_assessed",
+      "found": null,
+      "required": "measured",
+      "note": "no relaxation time given"
+     },
+     {
+      "id": "burn_in",
+      "status": "not_assessed",
+      "found": null,
+      "required": ">= 5 tau",
+      "note": "burn-in in relaxation times"
+     },
+     {
+      "id": "production",
+      "status": "not_assessed",
+      "found": null,
+      "required": ">= 10 tau",
+      "note": "production per replica in relaxation times"
+     },
+     {
+      "id": "replicas",
+      "status": "not_met",
+      "found": 2,
+      "required": 8,
+      "note": "too few independent replicas"
+     },
+     {
+      "id": "stationarity",
+      "status": "not_assessed",
+      "found": null,
+      "required": "|z| <= 2",
+      "note": "second half against first half: not run"
+     },
+     {
+      "id": "starts",
+      "status": "not_assessed",
+      "found": null,
+      "required": "|z| <= 2",
+      "note": "two families of starting states: not run"
+     },
+     {
+      "id": "time_step",
+      "status": "not_assessed",
+      "found": null,
+      "required": "|z| <= 2",
+      "note": "half the time step and reaction interval: not run"
+     },
+     {
+      "id": "system_size",
+      "status": "not_assessed",
+      "found": null,
+      "required": "doubled size within 2 SE, or claim below the wall onset",
+      "note": null
+     },
+     {
+      "id": "precision",
+      "status": "met",
+      "found": 0.124,
+      "required": "<= 0.5",
+      "note": "standard error over allowed deviation, worst headline check"
+     },
+     {
+      "id": "control",
+      "status": "not_applicable",
+      "found": null,
+      "required": null,
+      "note": "no paired control arm in this design"
+     },
+     {
+      "id": "provenance",
+      "status": "not_assessed",
+      "found": null,
+      "required": "frozen merged source, seeds, backend",
+      "note": null
+     }
+    ],
+    "relaxation": [],
+    "after_burn_in": null
+   },
+   "mixing": {
+    "standard_version": 1,
+    "label": "preliminary",
+    "kind": "relaxation",
+    "scale": null,
+    "tau": 1279.9999999971908,
+    "tau_source": "measured",
+    "equilibrated_to_kb": null,
+    "largest_separation_kb": null,
+    "unmet": [
+     "relaxation_time",
+     "replicas",
+     "time_step",
+     "system_size",
+     "provenance"
+    ],
+    "summary": "preliminary: relaxation_time not met (not resolved found, measured required); replicas not met (2 found, 8 required); time_step not assessed; system_size not assessed; provenance not assessed",
+    "criteria": [
+     {
+      "id": "relaxation_time",
+      "status": "not_met",
+      "found": "not resolved",
+      "required": "measured",
+      "note": "needs a run of at least 10 relaxation times"
+     },
+     {
+      "id": "burn_in",
+      "status": "not_applicable",
+      "found": null,
+      "required": null,
+      "note": "a relaxation is followed from its prepared start"
+     },
+     {
+      "id": "production",
+      "status": "met",
+      "found": 1.0,
+      "required": ">= 1 tau",
+      "note": "production per replica in relaxation times"
+     },
+     {
+      "id": "replicas",
+      "status": "not_met",
+      "found": 2,
+      "required": 8,
+      "note": "too few independent replicas"
+     },
+     {
+      "id": "stationarity",
+      "status": "not_applicable",
+      "found": null,
+      "required": null,
+      "note": "a relaxation is followed from its prepared start"
+     },
+     {
+      "id": "starts",
+      "status": "not_applicable",
+      "found": null,
+      "required": null,
+      "note": "a relaxation is followed from its prepared start"
+     },
+     {
+      "id": "time_step",
+      "status": "not_assessed",
+      "found": null,
+      "required": "|z| <= 2",
+      "note": "half the time step and reaction interval: not run"
+     },
+     {
+      "id": "system_size",
+      "status": "not_assessed",
+      "found": null,
+      "required": "doubled size within 2 SE, or claim below the wall onset",
+      "note": null
+     },
+     {
+      "id": "precision",
+      "status": "not_applicable",
+      "found": null,
+      "required": null,
+      "note": "no check with an allowed deviation rests on the mixing curve"
+     },
+     {
+      "id": "control",
+      "status": "not_applicable",
+      "found": null,
+      "required": null,
+      "note": "no paired control arm in this design"
+     },
+     {
+      "id": "provenance",
+      "status": "not_assessed",
+      "found": null,
+      "required": "frozen merged source, seeds, backend",
+      "note": null
+     }
+    ],
+    "per_height": {
+     "core_3kT": {
+      "mixing_time": null,
+      "run_time": 1279.9999999971908,
+      "lower_bound": 1279.9999999971908,
+      "resolved": false
+     },
+     "core_6kT": {
+      "mixing_time": null,
+      "run_time": 1279.9999999971908,
+      "lower_bound": 1279.9999999971908,
+      "resolved": false
+     },
+     "core_10kT": {
+      "mixing_time": null,
+      "run_time": 1279.9999999971908,
+      "lower_bound": 1279.9999999971908,
+      "resolved": false
+     },
+     "core_30kT": {
+      "mixing_time": null,
+      "run_time": 1279.9999999971908,
+      "lower_bound": 1279.9999999971908,
+      "resolved": false
+     }
+    }
+   }
+  }
  },
  "parameters": {
   "heights_kT": [

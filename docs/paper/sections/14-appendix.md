@@ -19,7 +19,7 @@ This document lives in `docs/paper/` of the repository. Each section is its own 
 | 7 Transcription | `07-transcription.md` | `engine.py` regulation, `transcription.py` |
 | 8 Numerics | `08-numerics.md` | `engine.py` stepping, OpenMM backends, `batch.py` |
 | 9 Interface | `09-interface.md` | `static/`, `server.py`, `studies.py` |
-| 10 Validation | `10-validation.md` | `components/`, `influence.py`, `topology.py`, `benchmarks.py`, `analysis/extra_checks.py` |
+| 10 Validation | `10-validation.md` | `components/` (run sizing and engine choice of the research scales in `components/run_sizing.py`), `influence.py`, `topology.py`, `surroundings.py`, `benchmarks.py`, `analysis/extra_checks.py` |
 | 11 Calibration | `11-calibration.md` | `calibration.py` |
 | 12–13 | `12-limitations.md`, `13-roadmap.md` | `docs/PROJECT_STATUS.md` |
 

@@ -42,4 +42,5 @@ Sources: AGENTS.md "Scientific distinctions to preserve", README.md "What this v
 
 - Each mechanism has been checked on its own. The combined model has been explored with ablations, but its biological predictions have not been validated, and no published figure has been fully reproduced.
 - The cohesin study against Fbn2 data has not been run.
-- Influence matrices are differences between simulated arms of the configured model, in reduced units. The 3D test lasts 240 time units, shorter than the relaxation time of its domains, and no enhancer-to-gene scan has been run.
+- Influence matrices are differences between simulated arms of the configured model, in reduced units. The reported runs are preliminary by the project's sampling standard: the 3D test lasts 240 time units, shorter than the relaxation time of its domains, the strand-crossing and environment-size runs last about 1,200 time units with 2 replicas, and no enhancer-to-gene scan has been run. Research-scale versions exist and have not been run.
+- Filler beads (`surroundings.py`) remove the wall around a region of interest and crowd it, but they are not chromatin: they have no connectivity, so they add no entanglement and no slow polymer relaxation. The evidence that they restore distances is one preliminary case.
