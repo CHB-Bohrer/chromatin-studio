@@ -22,7 +22,7 @@ Order (most important first):
   relax-1kb, relax-200bp     relaxation times tau(s) of the two unmarked chains
   match                      16 replicas of each chain: size and contacts against separation
   match-start, match-halfdt, match-double
-                             the same from a compressed start, at half the time step, at 800 kb
+                             the same from a swollen start, at half the time step, at 800 kb
   grade                      polymer_grade.py: the sampling block of the comparison
   reference, reference-start marked 200 bp reference, 3 mark depths x 16 replicas, two starts
   reference-grade            reference_compare.py: halves and the two starts
@@ -89,7 +89,7 @@ def cases(out, marked_factor=2.0):
                               "--replicas", "8", "--save-frames"], os.path.exists(d("relax", "relaxation-fine.json"))),
         ("match", match("main", ["--replicas", "16", "--coarse-warmup", str(wc), "--coarse-production", str(pc),
                                  "--warmup", str(wf), "--production", str(pf)]), has_models(d("main", "polymer-match.json"), "coarse_walled", "fine")),
-        ("match-start", match("start", ["--replicas", "8", "--seed", "11", "--start-fraction", "0.5", "--coarse-warmup", str(wc),
+        ("match-start", match("start", ["--replicas", "8", "--seed", "11", "--start-fraction", "1.3", "--coarse-warmup", str(wc),
                                         "--coarse-production", str(pc), "--warmup", str(wf), "--production", str(pf)]),
          has_models(d("start", "polymer-match.json"), "coarse_walled", "fine")),
         ("match-halfdt", match("halfdt", ["--replicas", "8", "--seed", "12", "--coarse-dt", "0.004", "--ddt", "0.0005",
@@ -102,7 +102,7 @@ def cases(out, marked_factor=2.0):
         ("grade", py + [os.path.join(HERE, "polymer_grade.py"), d("main"), "--relaxation", d("relax"), "--other-start", d("start"),
                         "--half-dt", d("halfdt"), "--double", d("double")], False),
         ("reference", ref("reference", []), os.path.exists(d("reference", "reference.npz"))),
-        ("reference-start", ref("reference-start", ["--start-fraction", "0.5"]), os.path.exists(d("reference-start", "reference.npz"))),
+        ("reference-start", ref("reference-start", ["--start-fraction", "1.3"]), os.path.exists(d("reference-start", "reference.npz"))),
         ("reference-grade", py + [os.path.join(HERE, "reference_compare.py"), d("reference"), d("reference-start"), "--relaxation", d("relax")], False),
         ("scan", scan("scan"), os.path.exists(d("scan", "scan.json"))),
         ("validate", scan("validate"), os.path.exists(d("scan", "validate.json"))),
