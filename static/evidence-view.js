@@ -97,8 +97,51 @@
     return `<circle cx="${round(x)}" cy="${round(y)}" r="5" fill="${color}" stroke="${SURFACE}" stroke-width="2"/>`;
   }
   let clipCounter=0;
+  // Heat maps (figure.kind "matrix"): signed values on a diverging scale centered on zero.
+  // Blue is a decrease and orange an increase; zero is the chart surface, so only effects stand out.
+  const DIVERGING={negative:[57,135,229],positive:[217,89,38],zero:[23,35,49]};
+  function matrixLimit(figure){let limit=0;(figure.values||[]).forEach(row=>(row||[]).forEach(v=>{if(finite(v)&&Math.abs(v)>limit)limit=Math.abs(v);}));return limit;}
+  function divergingColor(value,limit){
+    if(!finite(value))return null;
+    const t=limit>0?Math.min(1,Math.abs(value)/limit):0,end=value<0?DIVERGING.negative:DIVERGING.positive;
+    return "rgb("+DIVERGING.zero.map((z,i)=>Math.round(z+(end[i]-z)*t)).join(",")+")";
+  }
+  function drawMatrix(figure,{width=640,height=320,escape=value=>String(value)}={}){
+    const rows=(figure.rows||[]).map(String),xs=(figure.x||[]),values=figure.values||[],limit=matrixLimit(figure);
+    const longest=rows.reduce((a,b)=>Math.max(a,b.length),0);
+    const margin={left:Math.min(170,Math.max(66,26+longest*6.4)),right:20,top:34,bottom:50};
+    const x0=margin.left,x1=Math.max(x0+60,width-margin.right),y1=margin.top,y0=Math.max(y1+40,height-margin.bottom);
+    const cw=(x1-x0)/Math.max(1,xs.length),ch=(y0-y1)/Math.max(1,rows.length);
+    const finiteX=xs.filter(finite),step=finiteX.length>1?(finiteX[finiteX.length-1]-finiteX[0])/(finiteX.length-1):1;
+    const low=(finiteX[0]??0)-step/2,high=(finiteX[finiteX.length-1]??1)+step/2;
+    const X=value=>finite(value)&&high>low?x0+(value-low)/(high-low)*(x1-x0):null;
+    const cells=[],marks=[],axis=[],points=[];
+    rows.forEach((name,r)=>{
+      const top=y1+r*ch;
+      axis.push(`<text class="ev-tick" x="${round(x0-8)}" y="${round(top+ch/2+4)}" text-anchor="end">${escape(name)}</text>`);
+      (values[r]||[]).forEach((value,c)=>{
+        const color=divergingColor(value,limit);if(!color)return;
+        cells.push(`<rect x="${round(x0+c*cw)}" y="${round(top)}" width="${round(cw+.4)}" height="${round(Math.max(1,ch-1))}" fill="${color}"/>`);
+        points.push({x:x0+(c+.5)*cw,y:top+ch/2,series:r,label:name,role:"model",color,xv:xs[c],yv:value,lo:null,hi:null,category:null});
+      });
+      const site=X(figure.row_marks?.[r]);
+      if(site!=null)marks.push(`<path d="M${round(site)} ${round(top)}V${round(top+Math.min(ch-1,Math.max(4,ch*.3)))}" stroke="#e8edf3" stroke-width="2"/>`);
+    });
+    (figure.marked||[]).forEach(([r,c])=>{if(r<rows.length&&c<xs.length)marks.push(`<circle cx="${round(x0+(c+.5)*cw)}" cy="${round(y1+(r+.72)*ch)}" r="${round(Math.max(1.2,Math.min(2.4,cw/3)))}" fill="#e8edf3"/>`);});
+    linearTicks(low,high,Math.max(3,Math.round((x1-x0)/110))).forEach(value=>{const x=X(value);if(x==null||x<x0-.5||x>x1+.5)return;axis.push(`<line class="ev-axis" x1="${round(x)}" x2="${round(x)}" y1="${y0}" y2="${y0+5}"/><text class="ev-tick" x="${round(x)}" y="${y0+19}" text-anchor="middle">${escape(fmt(value))}</text>`);});
+    axis.push(`<line class="ev-axis" x1="${x0}" x2="${x1}" y1="${y0}" y2="${y0}"/>`);
+    axis.push(`<text class="ev-axis-title" x="${round((x0+x1)/2)}" y="${height-8}" text-anchor="middle">${escape(figure.x_label||"")}</text>`);
+    axis.push(`<text class="ev-axis-title" transform="translate(15 ${round((y0+y1)/2)}) rotate(-90)" text-anchor="middle">${escape(figure.y_label||"")}</text>`);
+    // Color key above the plot: the scale is symmetric about zero and linear.
+    const id="ev-scale-"+(++clipCounter),kw=Math.min(180,(x1-x0)*.4),kx=x1-kw,rgb=c=>`rgb(${c.join(",")})`;
+    const key=`<defs><linearGradient id="${id}"><stop offset="0" stop-color="${rgb(DIVERGING.negative)}"/><stop offset=".5" stop-color="${rgb(DIVERGING.zero)}"/><stop offset="1" stop-color="${rgb(DIVERGING.positive)}"/></linearGradient></defs><rect x="${round(kx)}" y="6" width="${round(kw)}" height="8" rx="2" fill="url(#${id})" stroke="#3b4c5f"/><text class="ev-tick" x="${round(kx)}" y="27" text-anchor="middle">${escape(fmt(-limit))}</text><text class="ev-tick" x="${round(kx+kw/2)}" y="27" text-anchor="middle">0</text><text class="ev-tick" x="${round(x1)}" y="27" text-anchor="end">+${escape(fmt(limit))}</text><text class="ev-axis-title" x="${round(kx-10)}" y="14" text-anchor="end">${escape(figure.value_label||"value")}</text>`;
+    const label=`${figure.title||"Figure"}. Heat map with ${rows.length} rows and ${xs.length} columns. The values are listed in the table below the chart.`;
+    const svg=`<svg class="ev-svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${escape(label)}">${key}${cells.join("")}${marks.join("")}${axis.join("")}<circle class="ev-focus" r="9" cx="0" cy="0" visibility="hidden"/></svg>`;
+    return {svg,points,hidden:0,colors:[],limit,layout:{width,height,x0,x1,y0,y1,column:0,category:false,categories:[]}};
+  }
   // Pure: figure data + pixel size -> SVG markup and the hover points (in SVG units).
   function drawFigure(figure,{width=640,height=320,escape=value=>String(value)}={}){
+    if(figure.kind==="matrix")return drawMatrix(figure,{width,height,escape});
     const category=figure.kind==="category",categories=category?(figure.categories||[]).map(String):[];
     const margin={left:66,right:20,top:16,bottom:category?60:50};
     const x0=margin.left,x1=Math.max(x0+60,width-margin.right),y1=margin.top,y0=Math.max(y1+60,height-margin.bottom);
@@ -173,12 +216,25 @@
     return line?"model-line":s.style==="connected"&&!category?"model-connected":"model";
   }
   function legendItems(figure){
+    if(figure.kind==="matrix"){
+      const swatch=(inner)=>`<svg class="ev-glyph" viewBox="0 0 24 12" width="24" height="12" aria-hidden="true">${inner}</svg>`,rgb=c=>`rgb(${c.join(",")})`,items=[
+        {label:"Decrease",html:swatch(`<rect x="6" y="1" width="12" height="10" rx="2" fill="${rgb(DIVERGING.negative)}"/>`)},
+        {label:"Increase",html:swatch(`<rect x="6" y="1" width="12" height="10" rx="2" fill="${rgb(DIVERGING.positive)}"/>`)}];
+      if((figure.marked||[]).length)items.push({label:"Entry passes the false-discovery rate",html:swatch(`<circle cx="12" cy="6" r="2.4" fill="#e8edf3"/>`)});
+      if((figure.row_marks||[]).some(finite))items.push({label:"Perturbed site",html:swatch(`<path d="M12 1V11" stroke="#e8edf3" stroke-width="2"/>`)});
+      return items;
+    }
     const list=usableSeries(figure),colors=colorPlan(list),slots=slotPlan(list),items=[],seen=new Set(),category=figure.kind==="category";
     list.forEach((s,i)=>{const key="s"+s.label;if(seen.has(key))return;seen.add(key);items.push({label:s.label,html:glyph(glyphKind(s,category),colors[i],s.role==="model"&&squareSlot(slots[i]))});});
     (figure.bands||[]).forEach(b=>{const key="b"+b.label+b.role;if(seen.has(key))return;seen.add(key);const color=b.role==="experiment"?NEUTRAL.experiment:NEUTRAL.reference;items.push({label:b.label,html:glyph("band-"+(b.role==="experiment"?"experiment":"reference"),color)});});
     return items;
   }
   function tableRows(figure){
+    if(figure.kind==="matrix"){
+      const flagged=new Set((figure.marked||[]).map(([r,c])=>r+":"+c)),rows=[];
+      (figure.rows||[]).forEach((name,r)=>(figure.values?.[r]||[]).forEach((value,c)=>{if(finite(value))rows.push([String(name),fmt(figure.x?.[c]),fmt(value),flagged.has(r+":"+c)?"yes":"—"]);}));
+      return {head:[figure.y_label||"row",figure.x_label||"x",figure.value_label||"value","passes the false-discovery rate"],rows};
+    }
     const list=usableSeries(figure);
     if(figure.kind==="category"){
       const categories=(figure.categories||[]).map(String);
@@ -245,7 +301,7 @@
     for(const r of reports){const s=r.check_summary||{};total+=s.total||0;passed+=s.passed||0;for(const level of LEVELS){const b=s.by_evidence?.[level.id];if(b){levels[level.id].total+=b.total||0;levels[level.id].passed+=b.passed||0;}}}
     return {total,passed,levels};
   }
-  const helpers={finite,fmt,linearTicks,logTicks,domain,slotPlan,colorPlan,drawFigure,legendItems,tableRows,checkGeometry,checkStrip,expectedText,basis,latestByStudy,totals,SLOTS,SAFE_HUES};
+  const helpers={finite,fmt,linearTicks,logTicks,domain,slotPlan,colorPlan,divergingColor,drawFigure,legendItems,tableRows,checkGeometry,checkStrip,expectedText,basis,latestByStudy,totals,SLOTS,SAFE_HUES};
   if(typeof module!=="undefined"&&module.exports)module.exports=helpers;
   if(typeof document==="undefined")return;
 

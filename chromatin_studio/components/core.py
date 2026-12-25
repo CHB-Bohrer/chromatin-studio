@@ -234,6 +234,28 @@ def figure(identifier, title, *, x_label, y_label, series=(), bands=(), x_scale=
             "series": list(series), "bands": list(bands), "note": note}
 
 
+def matrix(identifier, title, *, x_label, y_label, value_label, x, rows, values, marked=(), row_marks=None,
+           note=None):
+    """A heat map: one row per label in ``rows``, one column per number in ``x``.
+
+    ``values[row][column]`` is signed and drawn on a diverging scale centered on
+    zero. ``marked`` lists ``[row, column]`` entries to flag (for example the
+    entries that pass a false-discovery rate); ``row_marks`` gives one x position
+    per row to tick (for example the perturbed site), or None."""
+    xs = [_finite_or_none(value) for value in x]
+    cells = [[_finite_or_none(value) for value in row] for row in values]
+    if len(cells) != len(rows) or any(len(row) != len(xs) for row in cells):
+        raise ValueError(f"Matrix {identifier!r}: values must be len(rows) x len(x).")
+    if row_marks is not None and len(row_marks) != len(rows):
+        raise ValueError(f"Matrix {identifier!r}: row_marks needs one entry per row.")
+    return {"id": identifier, "title": title, "kind": "matrix", "categories": None, "x_label": x_label,
+            "y_label": y_label, "value_label": value_label, "x_scale": "linear", "y_scale": "linear",
+            "x": xs, "rows": [str(label) for label in rows], "values": cells,
+            "marked": [[int(r), int(c)] for r, c in marked],
+            "row_marks": None if row_marks is None else [_finite_or_none(value) for value in row_marks],
+            "series": [], "bands": [], "note": note}
+
+
 def colored_groups(record):
     """Hues a figure needs in the interface: one per group that holds an engine
     series, one per ungrouped engine series. Measurements and references
