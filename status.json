@@ -38,7 +38,7 @@
     },
     {
       "value": "346 passed",
-      "label": "Python tests on the development branch (25 Dec 2026; 8 platform-dependent skips, no GPU). Browser interface tests: 85 of 85 pass"
+      "label": "Python tests on the development branch (25 Dec 2026; 8 platform-dependent skips; the test machine has no GPU). Browser interface tests: 85 of 85 pass"
     },
     {
       "value": "21",
@@ -125,7 +125,7 @@
           {
             "name": "Long runs: fast engines and exact restart",
             "state": "partial",
-            "note": "In development, not yet released: a compiled CPU engine for the complete model, exact restart checkpoints and a resumable command-line driver. On one CPU core the default 1 kb model runs about 10 to 25 times faster than the reference engine, depending on how often the reactions are updated, and gives the same statistics in replica comparisons on seven models. A matching engine with all forces in OpenMM exists but has not been run on a GPU yet. The app itself still uses the reference engine."
+            "note": "In development, not yet released: a compiled CPU engine for the complete model, exact restart checkpoints and a resumable command-line driver. On one CPU core the default 1 kb model runs about 10 to 25 times faster than the reference engine, depending on how often the reactions are updated, and gives the same statistics in replica comparisons on seven models. A matching engine with all forces in OpenMM passed one force and restart check on a GPU; for a model of this size it is no faster there than the compiled CPU engine. The app itself still uses the reference engine."
           },
           {
             "name": "Narrated tutorial",
@@ -156,12 +156,12 @@
           {
             "name": "4. Validate and speed up GPU and cluster runs",
             "state": "partial",
-            "note": "Done on CPU: native OpenMM forces for the complete model, checked against the reference forces, and a compiled CPU engine with replica comparisons. Not done: any measurement on a GPU, and running these engines from the app."
+            "note": "Done on CPU: native OpenMM forces for the complete model, checked against the reference forces, and a compiled CPU engine with replica comparisons. One GPU check (forces, restart, speed) has run; for the 2,000-bead default the GPU is no faster than the compiled CPU engine. Not done: a statistical comparison on a GPU, larger systems, and running these engines from the app."
           },
           {
             "name": "5. Larger 1 kb regions with nucleosome-level interiors",
             "state": "planned",
-            "note": "Model whole regions of tens of Mb at 1 kb per bead, with five nucleosome sites inside each bead, and reach hours of real time. The fast engines bring one hour of polymer time for the 2 Mb default to days on one CPU core (provisional clock). Needs a faster reaction step, GPU measurements and demonstrated memory and speed scaling."
+            "note": "Model whole regions of tens of Mb at 1 kb per bead, with five nucleosome sites inside each bead, and reach hours of real time. The fast engines bring one hour of polymer time for the 2 Mb default to days on one CPU core (provisional clock). Needs a faster reaction step and demonstrated memory and speed scaling on larger systems."
           },
           {
             "name": "6. Extend the biology where it answers a question",

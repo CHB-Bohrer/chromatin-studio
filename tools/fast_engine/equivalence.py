@@ -61,12 +61,12 @@ def _flat(line):
 
 
 def _replica(task):
-    config, engine, steps, burn, every, lag = task
+    config, engine, steps, burn, every, lag, device_index, precision = task
     name, _, rest = engine.partition(":")
     interval, _, platform = rest.partition(":")
     started = time.time()
     simulation = make_simulation(checked_config(config), name, reaction_interval=int(interval) if interval else None,
-                                 platform=platform or "CPU")
+                                 platform=platform or "CPU", device_index=device_index, precision=precision)
     sim = getattr(simulation, "reference", simulation)
     n = sim.n_chromatin
     totals, count = {}, 0
@@ -100,7 +100,10 @@ def _replica(task):
         if values:
             result[key] = float(np.mean(values))
     result["_ms_per_step"] = 1e3 * (time.time() - started) / steps
-    return engine, result
+    backend = getattr(simulation, "backend_metadata", None)
+    backend = {key: value for key, value in backend.items()
+               if isinstance(value, (str, int, float, bool, type(None)))} if isinstance(backend, dict) else {"engine": name}
+    return engine, result, backend
 
 
 def compare(results, reference):
@@ -138,6 +141,8 @@ def main(argv=None):
     parser.add_argument("--replicas", type=int, default=8)
     parser.add_argument("--seed", type=int, default=None, help="base model seed (default: the model's)")
     parser.add_argument("--workers", type=int, default=None)
+    parser.add_argument("--device-index", type=int, default=None, help="GPU for openmm-coupled engines (default: OpenMM's choice)")
+    parser.add_argument("--precision", default="mixed", choices=["single", "mixed", "double"])
     parser.add_argument("--out", default=None, help="write the report here (outside the repository)")
     arguments = parser.parse_args(argv)
     config = json.loads(Path(arguments.config).read_text()) if arguments.config else preset_config(arguments.preset)
@@ -151,11 +156,13 @@ def main(argv=None):
     for engine in arguments.engines:
         for replica in range(arguments.replicas):
             tasks.append(({**config, "seed": base + replica}, engine, arguments.steps, arguments.burn,
-                          arguments.sample_every, arguments.lag))
+                          arguments.sample_every, arguments.lag, arguments.device_index, arguments.precision))
     results = {engine: [] for engine in arguments.engines}
+    backends = {}
     with multiprocessing.get_context("spawn").Pool(arguments.workers) as pool:
-        for engine, result in pool.imap_unordered(_replica, tasks):
+        for engine, result, backend in pool.imap_unordered(_replica, tasks):
             results[engine].append(result)
+            backends[engine] = backend
     reference = arguments.engines[0]
     table = compare(results, reference)
     flagged = []
@@ -179,13 +186,19 @@ def main(argv=None):
             line += f"{cell:>26s}"
         print(line)
     print(f"{'ms per step':28s}" + "".join(f"{table[engine]['_ms_per_step']['mean']:>26.3f}" for engine in arguments.engines))
+    for engine in arguments.engines:
+        backend = backends.get(engine, {})
+        where = ", ".join(f"{key} {backend[key]}" for key in ("engine", "platform", "precision", "device_name") if backend.get(key))
+        print(f"backend {engine}: {where or 'not reported'}")
+    if arguments.replicas < 4:
+        print("fewer than 4 replicas: the standard errors, and so the z values, are unreliable")
     verdict = "consistent" if not flagged else "DIFFERENT: " + ", ".join(f"{e} {k} z={z:+.1f}" for e, k, z in flagged)
     print(f"verdict (|z| <= {THRESHOLD} for every observable): {verdict}")
     if arguments.out:
         report = {"model": config.get("name"), "engines": arguments.engines, "reference": reference,
                   "replicas": arguments.replicas, "steps": arguments.steps, "burn": arguments.burn,
                   "sample_every": arguments.sample_every, "lag_samples": arguments.lag, "base_seed": base,
-                  "threshold": THRESHOLD, "table": table, "flagged": flagged, "consistent": not flagged,
+                  "threshold": THRESHOLD, "backends": backends, "table": table, "flagged": flagged, "consistent": not flagged,
                   "evidence_level": "numerical check of one implementation against another"}
         Path(arguments.out).parent.mkdir(parents=True, exist_ok=True)
         Path(arguments.out).write_text(json.dumps(report, indent=1, sort_keys=True))

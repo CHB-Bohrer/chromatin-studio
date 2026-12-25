@@ -8,7 +8,7 @@ The production presets remain in **reduced units**. No accepted empirical length
 
 ## Fast engines, exact restart and a long-run driver (2026-12-25)
 
-Asked for: 1 kb simulations that reach hours of real time. Cloud session, 4-core CPU, no GPU. Guide: [FAST_ENGINES.md](FAST_ENGINES.md).
+Asked for: 1 kb simulations that reach hours of real time. Cloud session, 4-core CPU, no GPU; one GPU check was run on the home PC by a separate session (below). Guide: [FAST_ENGINES.md](FAST_ENGINES.md).
 
 **Completed behavior**
 - `compiled.py`: the complete model with every force and the integrator in one compiled CPU loop (numba, one thread, double precision). `openmm_coupled.py`: the same with every force as a native OpenMM force. Both keep the reference `advance_reactions` unchanged and call it once every `reaction_interval` (K) mechanics steps for the interval K·dt (`coupled.py`). K = 1 is the reference order; K > 1 is a numerical parameter.
@@ -24,12 +24,12 @@ Asked for: 1 kb simulations that reach hours of real time. Cloud session, 4-core
 - Tests: 21 new (`tests/test_fast_engines.py`). Python suite 346 passed, 8 skipped (GPU devices and polychrom absent). Node interface tests: 85 of 85 pass.
 
 **Not done, not claimed**
-- **No GPU run.** The OpenMM coupled engine ran on OpenMM's Reference and CPU platforms only (CPU platform: 6–10 ms per step, slower than the compiled engine). No GPU speed, GPU force comparison or GPU restart result exists. `tools/fast_engine/gpu_check.py` measures all three; handed to the home-GPU thread.
+- **GPU: one check, no statistical comparison.** One check has run on a GPU (2026-12-25, RTX 2060, CUDA, mixed precision, OpenMM 8.6.1 development build, source commit f83d763; one run of `tools/fast_engine/gpu_check.py` while another job used the second GPU of the same PC), run on the home PC by a separate session and reported here, not run in this session. Forces within 7.9×10⁻⁶ (relative) of the reference on all 15 presets; continuation from a checkpoint identical in one test (`coarse_1kb`, K = 4, 400 steps); `coarse_1kb` total 11.7 / 3.7 / 1.2 / 0.57 ms per step at K = 1 / 4 / 16 / 64 (device 0.33–0.77 ms per step, host reaction step 8–11 ms per call, one run of 3,200 steps each); the link interaction group was slower at every interval. So for ~2,000 particles the GPU is no faster than the compiled CPU engine: the Python reaction step limits both. The statistics of the OpenMM engine have been compared with NumPy only on its CPU platform (6–10 ms per step there). Report: `local_scratch`, `fast-engine/gpu_check_2060.json`.
 - The app still runs the NumPy engine. The compiled engine uses one thread. Checkpoint exactness across different machines is not claimed.
 - The Python reaction step (6–8 ms per call on `coarse_1kb`: marks 3.4, binding 2.1, substep rule 1.3) is now the main cost at small K.
 - K was checked with placeholder rates only. It must be rechecked when rates are calibrated.
 
-**Next concrete step:** run `python tools/fast_engine/gpu_check.py --platform CUDA --out <file>` on the GPU machine, then install numba there and start a resumable `coarse_1kb` run with `longrun` at K = 4.
+**Next concrete step:** make the Python reaction step faster (it now limits the compiled engine and the GPU alike), compare the OpenMM engine's statistics with NumPy on the GPU (`tools/fast_engine/equivalence.py --engines numpy openmm-coupled:1:CUDA openmm-coupled:4:CUDA --device-index N`), and install numba on the PC so a resumable `coarse_1kb` run can start with `longrun`.
 
 ## Two GPUs reported; locations checked (2026-12-24)
 
@@ -583,7 +583,7 @@ This order is a proposed continuation plan. Follow the user's current priority r
 | 1 | Complete the GitHub source release | The source is on the public remote. The first web upload committed the numbered upload folders; the 2026-11-07 layout fix restores the intended flat tree (see below). Remaining: merge the fix, confirm GitHub Actions passes, and select a license. |
 | 2 | Complete baseline physical calibration | First attempt and 96,000-unit extension run 2026-11-07 (`needs_review`, see above; stationarity and dt now largely addressed, holdout fails on between-acquisition variability). Remaining: run the matching model, establish stationarity, constrain length, fit MSD shape/time, evaluate held-out data, and record uncertainty plus timestep dependence. Attach a mapping only after the declared acceptance criteria pass. |
 | 3 | Calibrate and isolate biological mechanisms | Fit protein mobility/residence and transcription independently; compare controlled binding, mark, extrusion and transcription limits before combining all mechanisms. Record which published observables have actually been reproduced. |
-| 4 | Validate and optimize cluster/GPU execution | Run acceptance checks and end-to-end throughput measurements on real hardware. Bottleneck forces now have compiled-CPU and native-OpenMM kernels with parity and convergence checks on CPU (2026-12-25); the GPU measurement (`tools/fast_engine/gpu_check.py`) and a faster reaction step remain before claiming GPU acceleration. |
+| 4 | Validate and optimize cluster/GPU execution | Run acceptance checks and end-to-end throughput measurements on real hardware. Bottleneck forces now have compiled-CPU and native-OpenMM kernels with parity and convergence checks on CPU and one force, restart and speed check on an RTX 2060 (2026-12-25), where the GPU was no faster than the compiled CPU engine at ~2,000 particles; a statistical comparison on the GPU, a faster reaction step and a larger system remain before claiming GPU acceleration. |
 | 5 | Support larger nucleosome-resolution systems | Demonstrate memory, neighbor-search, reaction, rendering and output scaling on increasing workloads; validate physics before raising bounds toward 100,000 beads. |
 | 6 | Extend missing biology when it answers a specified question | Examples include emergent bodies, RNA chains/interactions, polymerase traffic, mechanochemical remodeling and paired spatial alleles. Define the representation and observables before implementation. |
 

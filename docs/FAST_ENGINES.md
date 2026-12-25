@@ -61,7 +61,7 @@ A checkpoint stores positions, every reaction state, event buffers, counters, bo
 | compiled | bit-identical on the same machine and libraries, also when stopped inside a reaction interval | tests, four models; driver test compares a stopped-and-continued run with an uninterrupted one |
 | OpenMM coupled, Reference platform | bit-identical | test |
 | OpenMM coupled, CPU platform | not identical: differs by about 1e-9 after 38 steps (single-precision pair forces and a neighbour list the checkpoint does not hold) | measured, cloud CPU |
-| OpenMM coupled, CUDA | **not yet measured**; `tools/fast_engine/gpu_check.py` reports it | pending on GPU hardware |
+| OpenMM coupled, CUDA | identical in one test: `coarse_1kb`, K = 4, 202 steps, checkpoint, 198 more; position difference 0 and the same bonds. One device and one model, not a guarantee | `tools/fast_engine/gpu_check.py`, RTX 2060, mixed precision, 2026-12-25 |
 
 Save-run exports and cluster bundles remain what they were: fresh starts with recorded seeds, not checkpoints. Load only checkpoint files you wrote yourself; the loader builds only this package's simulation classes, NumPy arrays and plain containers, but a checkpoint is still a program state.
 
@@ -112,17 +112,17 @@ With the placeholder rates of these models, K = 4 and K = 16 cannot be told apar
 | compiled, K = 16 | 1.2 | about 4 days |
 | compiled, K = 64 (not recommended, see above) | 0.8 | about 2.5 days |
 | OpenMM coupled, CPU platform, K = 25 | 6–10 | slower than the compiled engine on a CPU |
-| OpenMM coupled, CUDA | not measured | |
+| OpenMM coupled, CUDA (RTX 2060), K = 1 / 4 / 16 / 64 | 11.7 / 3.7 / 1.2 / 0.57 (one run of 3,200 steps each) | about 36 / 11 / 3.7 / 1.8 days; K = 64 not recommended |
 
 Where the time goes in the compiled engine: the motion costs 0.3–0.7 ms per step (more as H3K9me3 spreads and more beads attract each other); one reaction step costs 6–8 ms in Python (marks 3.4, binding 2.1, the substep rule 1.3, the rest under 1) and is paid once per K steps. The NumPy engine spends about 21 ms per step on the motion and 6 ms on reactions.
 
-The hour estimates use a clock that is not an accepted calibration (range 1.9–4.0 ms per unit) and convert polymer time only; protein and transcription rates are not in seconds. For ~2,000 particles a compiled CPU loop is about as fast as a GPU step; a GPU is expected to matter for much larger systems, which is untested.
+The hour estimates use a clock that is not an accepted calibration (range 1.9–4.0 ms per unit) and convert polymer time only; protein and transcription rates are not in seconds. For ~2,000 particles a compiled CPU loop is as fast as the GPU: the device needs 0.33–0.77 ms per step on the RTX 2060 against 0.3–0.7 ms for the compiled loop on a cloud core, and in both the Python reaction step (8–11 ms per call on that PC, 6–8 ms in the cloud) takes most of the time up to K = 16. A GPU is expected to matter for much larger systems, which is untested.
 
 ## Limits and open items
 
 - The compiled engine uses one CPU thread. Run independent replicas on the other cores.
 - The reaction step is still Python and now takes most of the time at small K. `coarse_1kb`: about 6 ms per reaction step (marks 3.4, binding 2.1, the rest under 1).
 - Exactness of a compiled-engine checkpoint across different machines is not claimed (compiled code and math libraries can differ in the last digit).
-- **GPU:** the OpenMM coupled engine has run only on OpenMM's Reference and CPU platforms. No GPU speed and no GPU result exists yet. Run `python tools/fast_engine/gpu_check.py --platform CUDA --out <file>` on the GPU machine; it compares forces on every preset, tests the restart and times the 1 kb model.
+- **GPU:** One check has run on a GPU (2026-12-25, RTX 2060, CUDA, mixed precision, OpenMM 8.6.1 development build, source commit f83d763; one run of `tools/fast_engine/gpu_check.py` while another job used the second GPU of the same PC). Forces: largest relative difference from the reference forces 7.9×10⁻⁶ over all 15 presets (`phase_separation`; `coarse_1kb` 2.6×10⁻⁶), as expected in mixed precision. Restart: identical in the one test. Speed: the table above; the link interaction group made every interval slower (by 5–27%), so it stays off on CUDA. The report is in the run folders (`local_scratch`, `fast-engine/gpu_check_2060.json`), not in the repository. **Not done on a GPU:** a statistical comparison with the NumPy engine (`equivalence.py --engines numpy openmm-coupled:1:CUDA ... --device-index N`), any run longer than 3,200 steps, any other card.
 - The interactive app still runs the NumPy engine. The fast engines are reached through Python and the long-run driver.
 - Convergence in K has been checked on the models listed above with placeholder rates. Repeat `equivalence.py` (list `compiled:1` first) after the kinetic rates are calibrated, because the admissible K depends on the fastest rate.
