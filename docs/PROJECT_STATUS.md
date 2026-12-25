@@ -23,6 +23,17 @@ The production presets remain in **reduced units**. No accepted empirical length
 
 **Next.** Per-quarter fits on the PC's processor to replace the scaling estimate with measured spreads. The owner has a card: add a second clock fit to a pair 150 kb apart (Mach et al. 2022, Nat Genet 54:1907; about 2.1 million time units per replica on a 4,000-bead chain, roughly 500 to 1,000 core-hours, data deposit not yet checked), rerun 70,000 beads, or leave it.
 
+
+## Collapse limit of chromatin attraction: checked everywhere, engine warns (2026-12-25, evening)
+
+Follow-up to the contact-calibration finding below. No preset value, default or force changed.
+
+- **Limit.** A `state_interactions` well of radius R is balanced by the bounded soft core only up to `repulsion/2 * (bead_diameter/R)^3`: 0.89 kT at R 1.5 and 0.38 kT at R 2 for the 1 kb model, 0.73 kT at R 1.5 for the 200 bp presets. Wells on one pair add their volume integrals. The uniform `self_attraction` (flat inside contact) has a lower limit: 0.33 kT (1 kb) and 0.44 kT (200 bp) at range 1.5.
+- **Check.** `chromatin_studio/stability.py`: `attraction_stability(config)`; one warning sentence per state above the limit in `validate_config` and in `Simulation.warnings`, also raised as `AttractionStabilityWarning`; `python -m chromatin_studio.stability` lists every preset. Static and read-only; attraction mediated by bound proteins is not covered. 9 tests (`tests/test_stability.py`).
+- **Presets (all 16) and saved models (examples, tutorial, benchmark).** Above the limit: the enhancer–promoter stickiness of the Jusuf 2026 model (4.8 kT at R 2, 12.8 times the limit) on 11 beads, in `jusuf2026_1kb` and `coarse_1kb`. Energy minimisation of free beads with that pair energy: two beads sit 0.82 diameters apart at -3 kT; all 11 fit inside one bead's volume at -153 kT. Whether such a hub forms in a run is not tested. Below the limit: H3K9me3 0.5 kT (56% in `coarse_1kb`, 69% in the 200 bp presets), H3K27me3 0.3 kT (41%). `sox2_locus_1kb` has no chromatin wells by default; its `extrusion_ep` case adds the same stickiness to the promoter and two enhancers.
+- **Results in the paper above the limit.** (1) Section 10, `region_influence` case `domain_coupling`: 0.6 kT at R 2 on three 30-bead domains, 1.6 times the limit (the `domains` settings of the other scales, 0.8 and 0.45 kT, are also above 0.38). (2) Section 11, the 1 kb mark-rule fits of 2026-12-07 to 12-13 with ε₁ 1.0, 1.06 and 1.3 (limit 0.89); the reference at 1.2 kT was at 95% of its own limit. Both are already labelled preliminary; the paper now says so at each place. Not affected: the clocks, `environment_size`, `strand_crossing` and the Sox2 cases without stickiness (no chromatin wells); the CTCF scan (it uses `jusuf2026_1kb` with its sticky elements, but with frozen coordinates, so no force acts).
+- **Open, for the owner** ([ask]): whether to keep the Jusuf stickiness as published or cap what a cluster of sticky elements can gain; and how strong heterochromatin attraction should be represented at 1 kb (a harder core for attracting pairs, as protein stickers already have, or explicit bridging proteins), since deeper wells are not available.
+
 ## Research-grade standard; every result graded; relaxation time measured (2026-12-25)
 
 Asked for by the owner: "I dont understand how you can finish simulations so fast when the polymer simulations for the live cell took forever, please make these simulations research grade!" Cloud session, 4 CPU cores, no GPU. Guide: [RESEARCH_GRADE.md](RESEARCH_GRADE.md).

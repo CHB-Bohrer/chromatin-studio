@@ -15,6 +15,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from .neighbors import GrowingNeighbors, neighbor_pairs
+from .stability import warn_if_unstable
 
 
 def _probability(rate, dt):
@@ -76,6 +77,8 @@ class Simulation:
         ]
         if config.get("calibration"):
             self.warnings[0] = "A physical mapping is attached (status: " + config["calibration"]["status"] + "). Coordinates and times remain reduced; inspect its baseline and fit diagnostics before biological interpretation."
+        # Static, read-only check of the chromatin wells against the soft core (stability.py).
+        self.warnings += warn_if_unstable(config)
         self.species = {p["id"]: p for p in config.get("proteins", [])}
         self.mark_config = {m["id"]: m for m in config.get("marks", [])}
         # Bead interior (optional): each chromatin bead holds K nucleosome
