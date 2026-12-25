@@ -51,6 +51,24 @@ checkpoint.save(run, path)
 run = checkpoint.load(path)
 ```
 
+### Before a production run: check the engine for your model
+
+A fast engine's result is only as good as the check behind it for that model and that process. Two commands, both writing their reports outside the repository:
+
+```sh
+# 1. Compiled engine at a reaction interval of 1: the same simulation as the NumPy engine?
+#    Step for step on the same random numbers. Minutes; does not depend on how rare an event is.
+python tools/fast_engine/shadow.py --config <model.json> --steps 4000 --out <report.json>
+
+# 2. The reaction interval you intend to use, and the OpenMM engine: replica statistics.
+#    List the reference first. Run long enough that the processes you care about happen many times;
+#    the report says which observables it resolved to 10% and which it could not.
+python tools/fast_engine/equivalence.py --config <model.json> --engines compiled:1 compiled:4 compiled:16 \
+    --steps 40000 --burn 4000 --sample-every 80 --replicas 32 --out <report.json>
+```
+
+Read the second report in this order: the verdict, the largest \|z\| and its observable, then the "not resolved" list. An observable in that list was not tested to 10%, whatever the verdict says: more replicas or more steps are needed before relying on it. Repeat the second check whenever the kinetic rates change, because the admissible reaction interval depends on the fastest rate.
+
 ## Exact restart
 
 A checkpoint stores positions, every reaction state, event buffers, counters, both random generators and, for the compiled engine, the positions its pair lists were built at. `checkpoint.load` verifies the file's hash and refuses a checkpoint written by different simulation source code or library versions; `allow_changed=True` (`--allow-changed`) continues anyway, records that in `run.json`, and is then a valid run but not the identical one.

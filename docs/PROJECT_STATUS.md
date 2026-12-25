@@ -6,6 +6,19 @@ The application is a functioning local research prototype with a visual model bu
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
 
+## Fast engines: verification beyond short averages (2026-12-25, second pass)
+
+Asked for by the owner the same day: "I dont understand how you can finish simulations so fast when the polymer simulations for the live cell took forever, please make these simulations research grade!" Answer recorded here because it matters for every claim below: nothing long has been run. Every check is short (a 4,000-step run of `coarse_1kb` is about 50 ms of polymer time on the provisional clock; one simulated hour still needs days), and the first-pass comparisons were time averages in which no gene switched on and no condensate formed or dissolved. Guide: [FAST_ENGINES.md](FAST_ENGINES.md), section Evidence.
+
+**Completed behavior**
+- `CompiledSimulation(..., reference_stream=True)`: verification mode, the motion noise comes from the model's own generator in the reference engine's order. Off by default; no run changes unless it is set.
+- `tools/fast_engine/shadow.py`: NumPy engine and compiled engine (K = 1) side by side on the same random numbers, complete state compared after every step (every discrete quantity equal, every real number within 1e-9); `--control` compares the NumPy engine with itself after a one-unit-in-the-last-place change.
+- `tools/fast_engine/equivalence.py`: besides time averages it now compares event rates (binding, unbinding, nucleosome, tether, link formation, gene switches, transcripts), residence times, and the size and persistence of fluctuations; `--windows` compares parts of a run; every comparison reports the smallest difference it could have detected. `--model` runs the validation models in `tools/fast_engine/models/`.
+
+**Evidence (numerical checks of one implementation against another; nothing here is a comparison with experiments)**
+- Step for step, compiled engine at K = 1 against NumPy: identical in every discrete quantity, positions within 5e-11, on 14 of 15 presets over 4,000 steps (up to 2,666 recorded events, gene switches in 10 presets, transcripts in 9); on `nucleosome_transcription`, `nucleosome_locus`, `nucleosome_access` over 20,000 steps and `manuscript_locus` over 16,039 (8–30 gene switches, 43–82 transcripts each); on the hybrid-pool condensate model and the tethered-envelope model over 20,000 steps. `phase_separation`: identical for 662 steps, then rounding passes 1e-9; the NumPy engine against itself lasts 988 steps with the same growth rate (tenfold per 100–130 steps), so the divergence is the model's sensitivity.
+- Condensate through a protein pool, against NumPy, 64 replicas × 40,000 steps, K = 1, 4, 16: largest |z| 2.0, 1.6, 2.4 over 23 observables, all resolved to better than 10% (binding and unbinding rates ±1%, residence time ±2%, link formation ±5%, cluster fluctuation ±5% and persistence ±2%, pool size ±1%). Pool size at K = 16 is 1.5% lower (z −2.4), the same sign as −4% at K = 64 in the first pass. Approach from the initial state in four windows (64 × 4,000): consistent.
+
 ## Fast engines, exact restart and a long-run driver (2026-12-25)
 
 Asked for: 1 kb simulations that reach hours of real time. Cloud session, 4-core CPU, no GPU; one GPU check was run on the home PC by a separate session (below). Guide: [FAST_ENGINES.md](FAST_ENGINES.md).
