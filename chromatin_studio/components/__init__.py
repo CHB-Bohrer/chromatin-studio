@@ -20,6 +20,10 @@ REGISTRY = {
     "hp1_mark_density": "hp1_mark_density",
     "fbn2_cohesin": "fbn2_cohesin",
     "resolution_jusuf2026": "resolution_jusuf2026",
+    "environment_size": "environment_size",
+    "strand_crossing": "strand_crossing",
+    "region_influence": "region_influence",
+    "sox2_locus": "sox2_locus",
 }
 
 REQUIRED_STUDY_KEYS = ("id", "title", "components", "question", "evidence", "sources", "scales")

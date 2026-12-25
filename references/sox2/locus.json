@@ -1,0 +1,648 @@
+{
+ "assembly": "mm10 (GRCm38)",
+ "chromosome": "chr3",
+ "window": [
+  33650000,
+  35650000
+ ],
+ "bp_per_bead": 1000,
+ "cell_type": "mouse embryonic stem cells",
+ "sequence": {
+  "accession": "NC_000069.6",
+  "header": "NC_000069.6:33150001-36150000 Mus musculus strain C57BL/6J chromosome 3, GRCm38.p6 C57BL/6J",
+  "range_0based": [
+   33150000,
+   36150000
+  ],
+  "sha256": "352602f84543c0b6fc7b1a99681bc5d64bf1adaa4a4b319f3873d05de3679407"
+ },
+ "checks": {
+  "sox2_coding_start_1based": 34650416,
+  "sox2_coding_start_inside_annotated_gene": true,
+  "mm9_to_mm10_shift_bp": 101078,
+  "sgrna_shift_bp": [
+   101078
+  ]
+ },
+ "elements": [
+  {
+   "id": "Sox2",
+   "kind": "gene",
+   "start": 34650005,
+   "end": 34652461,
+   "offset_from_tss_kb": [
+    0.0,
+    2.5
+   ],
+   "source": "RefSeq NM_011443 on mm10, plus strand, single exon"
+  },
+  {
+   "id": "SCR",
+   "kind": "enhancer",
+   "start": 34755005,
+   "end": 34762005,
+   "offset_from_tss_kb": [
+    105.0,
+    112.0
+   ],
+   "source": "Alexander et al. 2019 (doi:10.7554/eLife.41769), mm9 chr3:34,653,927-34,660,927 shifted to mm10"
+  },
+  {
+   "id": "SRR107",
+   "kind": "enhancer",
+   "start": 34757005,
+   "end": 34758005,
+   "offset_from_tss_kb": [
+    107.0,
+    108.0
+   ],
+   "source": "Zhou et al. 2014 (doi:10.1101/gad.248526.114): named by distance from the Sox2 start in kb; inside the SCR"
+  },
+  {
+   "id": "SRR111",
+   "kind": "enhancer",
+   "start": 34761005,
+   "end": 34762005,
+   "offset_from_tss_kb": [
+    111.0,
+    112.0
+   ],
+   "source": "Zhou et al. 2014 (doi:10.1101/gad.248526.114): named by distance from the Sox2 start in kb; inside the SCR"
+  },
+  {
+   "id": "SRR18",
+   "kind": "enhancer",
+   "start": 34668005,
+   "end": 34669005,
+   "offset_from_tss_kb": [
+    18.0,
+    19.0
+   ],
+   "source": "Zhou et al. 2014 (doi:10.1101/gad.248526.114): named by distance from the Sox2 start in kb; reporter activity, deletion has no effect on Sox2 in ES cells"
+  }
+ ],
+ "imaging_labels": {
+  "alexander2019_sox2": 34641866,
+  "alexander2019_scr": 34766780,
+  "alexander2019_control_a": 34693923,
+  "alexander2019_control_b": 34813828,
+  "alexander2019_scr_control_b": 34891449,
+  "alexander2019_sox2_plus_14kb": 34655866,
+  "platania2024_promoter": 34644505,
+  "platania2024_scr": 34758505
+ },
+ "ctcf": {
+  "motif": {
+   "id": "MA0139.1",
+   "source": "JASPAR 2022 (pyjaspar)",
+   "pseudocount": 0.25,
+   "flank_bp": 100,
+   "minimum_score_bits": 10.0,
+   "best_possible_score_bits": 26.102,
+   "background_windows": 2000,
+   "background_fraction_reaching_minimum": 0.025,
+   "background_score_percentiles_bits": {
+    "50": 0.24,
+    "99": 13.05
+   },
+   "counts_ACGT": [
+    [
+     87,
+     167,
+     281,
+     56,
+     8,
+     744,
+     40,
+     107,
+     851,
+     5,
+     333,
+     54,
+     12,
+     56,
+     104,
+     372,
+     82,
+     117,
+     402
+    ],
+    [
+     291,
+     145,
+     49,
+     800,
+     903,
+     13,
+     528,
+     433,
+     11,
+     0,
+     3,
+     12,
+     0,
+     8,
+     733,
+     13,
+     482,
+     322,
+     181
+    ],
+    [
+     76,
+     414,
+     449,
+     21,
+     0,
+     65,
+     334,
+     48,
+     32,
+     903,
+     566,
+     504,
+     890,
+     775,
+     5,
+     507,
+     307,
+     73,
+     266
+    ],
+    [
+     459,
+     187,
+     134,
+     36,
+     2,
+     91,
+     11,
+     324,
+     18,
+     3,
+     9,
+     341,
+     8,
+     71,
+     67,
+     17,
+     37,
+     396,
+     59
+    ]
+   ]
+  },
+  "experiments": {
+   "ENCSR362VNF": {
+    "file": "ENCFF347BWU",
+    "url": "https://encode-public.s3.amazonaws.com/2016/12/08/50a95dd3-cd96-4c84-a9f6-a0c0c0630e45/ENCFF347BWU.bed.gz",
+    "sha256": "702e783fb46d4b741f32316e62c9fa7dc02c9ec92d7490339c5f6f38c265e509",
+    "genome_wide_median_signal": 75.291,
+    "peaks_in_window": 32
+   },
+   "ENCSR000CCB": {
+    "file": "ENCFF508CKL",
+    "url": "https://encode-public.s3.amazonaws.com/2016/12/13/668ed962-5c0a-4f80-ab66-c4de8ff64ade/ENCFF508CKL.bed.gz",
+    "sha256": "7de7b6ccbc87f62ba709ced33915bc91038dfb49669ce939ada742afdb9ef3e4",
+    "genome_wide_median_signal": 55.38,
+    "peaks_in_window": 28
+   }
+  },
+  "primary_experiment": "ENCSR362VNF",
+  "sites": [
+   {
+    "position": 33671005,
+    "peak": [
+     33670847,
+     33671163
+    ],
+    "signal": 15.934,
+    "signal_over_median": 0.212,
+    "second_experiment_signal_over_median": null,
+    "motif_strand": null,
+    "motif_start": 33670969,
+    "motif_score_bits": -4.56
+   },
+   {
+    "position": 33824706,
+    "peak": [
+     33824620,
+     33824802
+    ],
+    "signal": 145.573,
+    "signal_over_median": 1.933,
+    "second_experiment_signal_over_median": 2.059,
+    "motif_strand": "+",
+    "motif_start": 33824719,
+    "motif_score_bits": 16.09
+   },
+   {
+    "position": 33914573,
+    "peak": [
+     33914415,
+     33914731
+    ],
+    "signal": 81.121,
+    "signal_over_median": 1.077,
+    "second_experiment_signal_over_median": 2.151,
+    "motif_strand": null,
+    "motif_start": 33914590,
+    "motif_score_bits": 7.59
+   },
+   {
+    "position": 33915959,
+    "peak": [
+     33915801,
+     33916117
+    ],
+    "signal": 60.132,
+    "signal_over_median": 0.799,
+    "second_experiment_signal_over_median": null,
+    "motif_strand": "+",
+    "motif_start": 33915946,
+    "motif_score_bits": 14.16
+   },
+   {
+    "position": 33918975,
+    "peak": [
+     33918875,
+     33919058
+    ],
+    "signal": 128.833,
+    "signal_over_median": 1.711,
+    "second_experiment_signal_over_median": 2.68,
+    "motif_strand": "-",
+    "motif_start": 33918955,
+    "motif_score_bits": 23.93
+   },
+   {
+    "position": 33925285,
+    "peak": [
+     33925234,
+     33925354
+    ],
+    "signal": 101.22,
+    "signal_over_median": 1.344,
+    "second_experiment_signal_over_median": 0.597,
+    "motif_strand": "-",
+    "motif_start": 33925268,
+    "motif_score_bits": 13.57
+   },
+   {
+    "position": 33956431,
+    "peak": [
+     33956348,
+     33956541
+    ],
+    "signal": 167.911,
+    "signal_over_median": 2.23,
+    "second_experiment_signal_over_median": 2.047,
+    "motif_strand": "+",
+    "motif_start": 33956460,
+    "motif_score_bits": 18.19
+   },
+   {
+    "position": 34150284,
+    "peak": [
+     34150126,
+     34150442
+    ],
+    "signal": 45.395,
+    "signal_over_median": 0.603,
+    "second_experiment_signal_over_median": 1.319,
+    "motif_strand": "+",
+    "motif_start": 34150238,
+    "motif_score_bits": 20.0
+   },
+   {
+    "position": 34329038,
+    "peak": [
+     34329000,
+     34329153
+    ],
+    "signal": 103.636,
+    "signal_over_median": 1.376,
+    "second_experiment_signal_over_median": 1.247,
+    "motif_strand": "+",
+    "motif_start": 34329063,
+    "motif_score_bits": 20.92
+   },
+   {
+    "position": 34391497,
+    "peak": [
+     34391382,
+     34391589
+    ],
+    "signal": 149.902,
+    "signal_over_median": 1.991,
+    "second_experiment_signal_over_median": 0.605,
+    "motif_strand": "-",
+    "motif_start": 34391459,
+    "motif_score_bits": 17.52
+   },
+   {
+    "position": 34432639,
+    "peak": [
+     34432481,
+     34432797
+    ],
+    "signal": 32.33,
+    "signal_over_median": 0.429,
+    "second_experiment_signal_over_median": null,
+    "motif_strand": "+",
+    "motif_start": 34432663,
+    "motif_score_bits": 12.91
+   },
+   {
+    "position": 34446797,
+    "peak": [
+     34446639,
+     34446955
+    ],
+    "signal": 24.091,
+    "signal_over_median": 0.32,
+    "second_experiment_signal_over_median": null,
+    "motif_strand": "+",
+    "motif_start": 34446785,
+    "motif_score_bits": 18.22
+   },
+   {
+    "position": 34576325,
+    "peak": [
+     34576284,
+     34576439
+    ],
+    "signal": 122.921,
+    "signal_over_median": 1.633,
+    "second_experiment_signal_over_median": 1.6,
+    "motif_strand": null,
+    "motif_start": 34576376,
+    "motif_score_bits": 3.25
+   },
+   {
+    "position": 34601269,
+    "peak": [
+     34601225,
+     34601340
+    ],
+    "signal": 105.727,
+    "signal_over_median": 1.404,
+    "second_experiment_signal_over_median": 0.541,
+    "motif_strand": "+",
+    "motif_start": 34601297,
+    "motif_score_bits": 18.57
+   },
+   {
+    "position": 34637148,
+    "peak": [
+     34636990,
+     34637306
+    ],
+    "signal": 35.81,
+    "signal_over_median": 0.476,
+    "second_experiment_signal_over_median": 1.04,
+    "motif_strand": null,
+    "motif_start": 34637116,
+    "motif_score_bits": 3.29
+   },
+   {
+    "position": 34639408,
+    "peak": [
+     34639304,
+     34639518
+    ],
+    "signal": 194.456,
+    "signal_over_median": 2.583,
+    "second_experiment_signal_over_median": 2.5,
+    "motif_strand": "-",
+    "motif_start": 34639401,
+    "motif_score_bits": 13.46
+   },
+   {
+    "position": 34640947,
+    "peak": [
+     34640839,
+     34641024
+    ],
+    "signal": 132.623,
+    "signal_over_median": 1.761,
+    "second_experiment_signal_over_median": 2.915,
+    "motif_strand": "-",
+    "motif_start": 34640893,
+    "motif_score_bits": 18.98
+   },
+   {
+    "position": 34647873,
+    "peak": [
+     34647715,
+     34648031
+    ],
+    "signal": 66.362,
+    "signal_over_median": 0.881,
+    "second_experiment_signal_over_median": 1.709,
+    "motif_strand": "+",
+    "motif_start": 34647883,
+    "motif_score_bits": 20.25
+   },
+   {
+    "position": 34666322,
+    "peak": [
+     34666164,
+     34666480
+    ],
+    "signal": 30.65,
+    "signal_over_median": 0.407,
+    "second_experiment_signal_over_median": null,
+    "motif_strand": "+",
+    "motif_start": 34666399,
+    "motif_score_bits": 14.07
+   },
+   {
+    "position": 34671251,
+    "peak": [
+     34671093,
+     34671409
+    ],
+    "signal": 41.051,
+    "signal_over_median": 0.545,
+    "second_experiment_signal_over_median": null,
+    "motif_strand": null,
+    "motif_start": 34671332,
+    "motif_score_bits": 1.32
+   },
+   {
+    "position": 34719314,
+    "peak": [
+     34719156,
+     34719472
+    ],
+    "signal": 20.123,
+    "signal_over_median": 0.267,
+    "second_experiment_signal_over_median": null,
+    "motif_strand": null,
+    "motif_start": 34719242,
+    "motif_score_bits": 1.21
+   },
+   {
+    "position": 34719520,
+    "peak": [
+     34719362,
+     34719678
+    ],
+    "signal": 10.87,
+    "signal_over_median": 0.144,
+    "second_experiment_signal_over_median": null,
+    "motif_strand": null,
+    "motif_start": 34719565,
+    "motif_score_bits": 4.43
+   },
+   {
+    "position": 34760126,
+    "peak": [
+     34760058,
+     34760227
+    ],
+    "signal": 130.25,
+    "signal_over_median": 1.73,
+    "second_experiment_signal_over_median": 2.69,
+    "motif_strand": "-",
+    "motif_start": 34760099,
+    "motif_score_bits": 18.81
+   },
+   {
+    "position": 34772232,
+    "peak": [
+     34772074,
+     34772390
+    ],
+    "signal": 69.068,
+    "signal_over_median": 0.917,
+    "second_experiment_signal_over_median": 1.673,
+    "motif_strand": null,
+    "motif_start": 34772225,
+    "motif_score_bits": 7.23
+   },
+   {
+    "position": 34814549,
+    "peak": [
+     34814391,
+     34814707
+    ],
+    "signal": 70.036,
+    "signal_over_median": 0.93,
+    "second_experiment_signal_over_median": 0.504,
+    "motif_strand": "+",
+    "motif_start": 34814545,
+    "motif_score_bits": 15.98
+   },
+   {
+    "position": 34829555,
+    "peak": [
+     34829397,
+     34829713
+    ],
+    "signal": 25.193,
+    "signal_over_median": 0.335,
+    "second_experiment_signal_over_median": null,
+    "motif_strand": "-",
+    "motif_start": 34829589,
+    "motif_score_bits": 13.82
+   },
+   {
+    "position": 35103434,
+    "peak": [
+     35103276,
+     35103592
+    ],
+    "signal": 98.651,
+    "signal_over_median": 1.31,
+    "second_experiment_signal_over_median": 2.622,
+    "motif_strand": "-",
+    "motif_start": 35103427,
+    "motif_score_bits": 15.01
+   },
+   {
+    "position": 35323918,
+    "peak": [
+     35323833,
+     35324015
+    ],
+    "signal": 138.376,
+    "signal_over_median": 1.838,
+    "second_experiment_signal_over_median": 1.092,
+    "motif_strand": "-",
+    "motif_start": 35323895,
+    "motif_score_bits": 15.2
+   },
+   {
+    "position": 35334726,
+    "peak": [
+     35334568,
+     35334884
+    ],
+    "signal": 27.231,
+    "signal_over_median": 0.362,
+    "second_experiment_signal_over_median": null,
+    "motif_strand": null,
+    "motif_start": 35334761,
+    "motif_score_bits": 1.68
+   },
+   {
+    "position": 35405724,
+    "peak": [
+     35405566,
+     35405882
+    ],
+    "signal": 52.461,
+    "signal_over_median": 0.697,
+    "second_experiment_signal_over_median": 1.51,
+    "motif_strand": "-",
+    "motif_start": 35405696,
+    "motif_score_bits": 13.56
+   },
+   {
+    "position": 35482539,
+    "peak": [
+     35482381,
+     35482697
+    ],
+    "signal": 80.947,
+    "signal_over_median": 1.075,
+    "second_experiment_signal_over_median": 0.844,
+    "motif_strand": "-",
+    "motif_start": 35482513,
+    "motif_score_bits": 22.28
+   },
+   {
+    "position": 35574668,
+    "peak": [
+     35574534,
+     35574782
+    ],
+    "signal": 217.838,
+    "signal_over_median": 2.893,
+    "second_experiment_signal_over_median": 3.142,
+    "motif_strand": null,
+    "motif_start": 35574645,
+    "motif_score_bits": 9.52
+   }
+  ]
+ },
+ "microc": {
+  "file": "4DNFINNZDDXV",
+  "experiment_set": "4DNES14CNC1I",
+  "url": "https://4dn-open-data-public.s3.amazonaws.com/fourfront-webprod/wfoutput/fd951289-11cf-4919-8105-816123555f76/4DNFINNZDDXV.mcool",
+  "resolution_bp": 1000,
+  "balancing": "the file's own 'weight' column (cooler iterative correction)",
+  "genome_wide_contacts": 3175460003,
+  "window_contacts": 1761774,
+  "window_pixels": 346998,
+  "window_bins_without_weight": 42,
+  "neighbourhood": [
+   "chr3",
+   29650000,
+   39650000
+  ],
+  "ps_max_separation_kb": 2000
+ }
+}

@@ -22,11 +22,12 @@ Start with [AGENTS.md](../AGENTS.md) and [PROJECT_STATUS.md](PROJECT_STATUS.md).
 | `chromatin_studio/studies.py`, `benchmarks.py`, `validation.py` | Independent ablations, analytical reference fixtures and numerical backend checks. |
 | `chromatin_studio/cluster.py`, `batch.py` | Portable job plans/bundles and headless per-replica execution. |
 | `chromatin_studio/components/` | Single-mechanism studies against analytical and experimental references. One self-contained file per study; `core.py` holds shared helpers and `runner.py` the study-agnostic runner. See [COMPONENT_STUDIES.md](COMPONENT_STUDIES.md). |
+| `chromatin_studio/influence.py`, `topology.py` | Influence readout: paired runs forked from one equilibrated state (shared thermal noise), perturbation kinds, per-entry statistics with a control arm (`python -m chromatin_studio.influence`). Strand-crossing counter, intermixing index and crossing-barrier estimate. Both only read the engine; `PairedSimulation` subclasses it without changing `engine.py`. |
 | `static/app.js` | Draft model editing, API coordination and integration of the browser views. |
 | `static/genome-view.js`, `genome-live.css` | 1D genomic tracks, binding/occupancy detail and recorded-event display. |
 | `static/interaction-view.js`, `regulation-view.js`, `transcription-view.js` | Protein context, regulatory dependencies and individual RNA inspection. |
 | `static/calibration-view.js`, `cluster-view.js`, `study-view.js` | Calibration, cluster planning and isolated study interfaces. |
-| `static/evidence-view.js`, `evidence-view.css` | Evidence tab: read-only charts of saved component-study reports, drawn from each study's figure data (`chromatin_studio/components/evidence.py` serves the index). Pure helpers are tested in `tests/test_evidence_ui.cjs`. |
+| `static/evidence-view.js`, `evidence-view.css` | Evidence tab: read-only charts (line, category and heat-map figures) of saved component-study reports, drawn from each study's figure data (`chromatin_studio/components/evidence.py` serves the index). Pure helpers are tested in `tests/test_evidence_ui.cjs`. |
 | `static/learn-view.js`, `model-explain.js` | Explanatory illustrations and teaching controls, separate from measured run state. |
 | `examples/` | Complete editable model JSON specifications. |
 | `tests/`, `benchmarks/`, `references/` | Implementation tests and recorded scientific evidence; provenance and scope matter. |

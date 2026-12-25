@@ -1,0 +1,71 @@
+{
+ "note": "Published measurements used by the Sox2 locus calibration. Every value was read on 2026-12-25 from the text named in 'read_from'. A value that could be read only from an abstract, or not at all, says so. Nothing here was taken from a figure by eye.",
+ "sox2_scr_live_distance_alexander2019": {
+  "citation": "Alexander et al. (2019) eLife 8:e41769",
+  "doi": "10.7554/eLife.41769",
+  "read_from": "PubMed Central full text PMC6534382",
+  "cell_type": "mouse ES cells (129/CastEiJ F1 hybrid, labels on the 129 allele)",
+  "labels": "cuO array 8 kb centromeric of the Sox2 start; tetO array 5 kb telomeric of the SCR (about 125 kb apart)",
+  "mean_3d_distance_nm": 339,
+  "distance_uncertainty_nm": [40, 50],
+  "localization_precision_xyz_nm": {"cuO": [12, 10, 36], "tetO": [16, 16, 50]},
+  "frame_interval_s": 20,
+  "controls": "Control-Control (labels 43 kb and 164 kb telomeric of the Sox2 start, across the boundary at the SCR) was significantly farther apart; SCR-Control (SCR label and a label 242 kb telomeric) was not different from Sox2-SCR. Their mean values are given only in Figure 2 and were not read.",
+  "transcription": "Sox2 bursts showed no association with Sox2-SCR proximity."
+ },
+ "sox2_scr_live_distance_platania2024": {
+  "citation": "Platania et al. (2024) Sci. Adv. 10:eadq0987",
+  "doi": "10.1126/sciadv.adq0987",
+  "read_from": "PubMed Central full text PMC11641109",
+  "cell_type": "mouse ES cells",
+  "labels": "ANCHOR arrays 5.5 kb upstream of the Sox2 start and inside the SCR, between its two functional elements (about 114 kb apart)",
+  "median_2d_distance_live_nm": 164,
+  "mad_2d_distance_live_nm": 56,
+  "median_distance_fixed_oligopaint_nm": 160,
+  "mad_distance_fixed_oligopaint_nm": 110,
+  "control_pair_median_2d_nm": 187,
+  "transcribing_alleles_median_2d_nm": 182,
+  "nontranscribing_alleles_median_2d_nm": 175,
+  "ctcf": "Deleting the CTCF site at the Sox2 promoter reduced expression to about 60% of wild type; deleting the SCR site did not reduce it."
+ },
+ "sox2_single_molecule_chen2014": {
+  "citation": "Chen et al. (2014) Cell 156:1274-1285",
+  "doi": "10.1016/j.cell.2014.01.062",
+  "read_from": "abstract only (PubMed Central does not release the full text of PMC4040518 as XML)",
+  "cell_type": "mouse ES cells",
+  "specific_residence_s": [12.0, 14.6],
+  "nonspecific_residence_s": [0.75, 0.9],
+  "free_3d_interval_s": [3.3, 3.7],
+  "trials_before_specific_site": [84, 97],
+  "note": "Ranges cover Sox2 and Oct4 as written in the abstract. The component study tf_binding already uses these values for Sox2."
+ },
+ "enhancer_distance_zuin2022": {
+  "citation": "Zuin et al. (2022) Nature 604:571-577",
+  "doi": "10.1038/s41586-022-04570-y",
+  "read_from": "PubMed Central full text PMC9021019",
+  "cell_type": "mouse ES cells",
+  "what_it_is": "Not the endogenous Sox2 locus. A transgene with the Sox2 promoter driving eGFP and a 4.8 kb SCR (its CTCF site removed) on a piggyBac transposon was placed in a 560 kb domain on chromosome 15 that has no expressed genes or active enhancers; the two CTCF sites inside the domain were deleted. Mobilizing the SCR gave hundreds of cell lines with the enhancer at different distances.",
+  "capture_c_region_mm9": "chr15:10,283,500-13,195,800",
+  "capture_c_resolution_kb": 6.4,
+  "mean_mrna_per_cell_range": [5, 60],
+  "contact_probability": "Normalized to 1 next to the promoter. It falls to about 0.05 near the domain boundaries and by a further factor of about 3 across them.",
+  "contact_scaling_exponent": 0.77,
+  "response": "Mean expression is a sigmoidal (Hill) function of promoter-enhancer contact probability; the fitted threshold and exponent are given only in Extended Data Fig. 3b and were not read.",
+  "other": "A truncated SCR gave about twofold lower expression at comparable distance and was completely insulated by a CTCF site 36 kb downstream of the promoter, which the full SCR was not.",
+  "not_retrieved": "The per-cell-line Source Data tables (enhancer position, eGFP level, contact probability). The publisher's file server answered 503 to this environment on 2026-12-25. The authors' code repository (github.com/zhanyinx/Zuin_Roth_2021) holds pipelines but not these tables."
+ },
+ "region_capture_microc_goel2023": {
+  "citation": "Goel, Huseyin and Hansen (2023) Nat. Genet. 55:1048-1056",
+  "doi": "10.1038/s41588-023-01391-1",
+  "read_from": "PubMed Central full text PMC10424778",
+  "what_it_is": "Region Capture Micro-C of five regions in mouse ES cells, one of them around Sox2, aligned to mm39. It resolves the Sox2-SCR contact into several focal contacts.",
+  "not_retrieved": "The contact files. The paper's text does not print the accession, and the sequence archive was not reachable from this environment. The genome-wide Micro-C map of Hsieh et al. 2020 is used instead."
+ },
+ "microc_hsieh2020": {
+  "citation": "Hsieh et al. (2020) Mol. Cell 78:539-553",
+  "doi": "10.1016/j.molcel.2020.03.002",
+  "read_from": "4DN Data Portal record of experiment set 4DNES14CNC1I (Micro-C on JM8.N4 wild type, Darzacq laboratory)",
+  "file": "4DNFINNZDDXV",
+  "note": "The portal marks the file's quality as WARN: cooler 0.8.3 could write duplicate pixels at a resolution. The 1 kb pixels of the window were checked for duplicates when the reference was built (none)."
+ }
+}

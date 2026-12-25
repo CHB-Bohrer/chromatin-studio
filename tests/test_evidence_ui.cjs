@@ -77,3 +77,18 @@ test("the overview prefers the latest standard report and sums checks by evidenc
   const sum=E.totals([{check_summary:{total:3,passed:2,by_evidence:{numerical_check:{total:2,passed:2},experimental_reference:{total:1,passed:0}}}}]);
   assert.equal(sum.total,3);assert.equal(sum.passed,2);assert.equal(sum.levels.experimental_reference.total,1);
 });
+test("a matrix figure is a heat map: one cell per finite value, zero is neutral, flags and sites are drawn",()=>{
+  const figure={id:"m",title:"Influence",kind:"matrix",x_label:"position (kb)",y_label:"deleted site",value_label:"change",
+    x:[10,30,50,70],rows:["200 kb","724 kb"],values:[[-0.4,0.1,0,null],[0.02,-0.2,0.4,0.05]],marked:[[0,0],[1,2]],row_marks:[10,50],series:[],bands:[]};
+  const model=E.drawFigure(figure,{width:480,height:260,escape:esc});
+  assert.equal((model.svg.match(/<rect x="[\d.]+" y="[\d.]+" width="[\d.]+" height="[\d.]+" fill="rgb/g)||[]).length,7);   // the missing value has no cell
+  assert.equal(model.points.length,7);assert.equal(model.limit,0.4);
+  assert.equal((model.svg.match(/<circle cx="[\d.]+" cy="[\d.]+" r="[\d.]+" fill="#e8edf3"/g)||[]).length,2);
+  assert.equal((model.svg.match(/stroke="#e8edf3" stroke-width="2"/g)||[]).length,2);
+  assert.equal(E.divergingColor(0,0.4),"rgb(23,35,49)");assert.equal(E.divergingColor(-0.4,0.4),"rgb(57,135,229)");
+  assert.equal(E.divergingColor(9,0.4),"rgb(217,89,38)");assert.equal(E.divergingColor(null,0.4),null);
+  const first=model.points[0];assert.equal(first.label,"200 kb");assert.equal(first.xv,10);assert.equal(first.yv,-0.4);
+  assert.deepEqual(E.legendItems(figure).map(item=>item.label),["Decrease","Increase","Entry passes the false-discovery rate","Perturbed site"]);
+  const table=E.tableRows(figure);assert.equal(table.rows.length,7);assert.deepEqual(table.rows[0],["200 kb","10","-0.4","yes"]);
+  assert.deepEqual(table.head,["deleted site","position (kb)","change","passes the false-discovery rate"]);
+});

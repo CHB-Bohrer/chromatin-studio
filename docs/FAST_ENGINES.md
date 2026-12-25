@@ -125,6 +125,7 @@ Against the NumPy engine. "Observables" counts those that vary; "largest \|z\|" 
 | `phase_separation` (IDR chains, attraction wells; includes the number of protein contacts) | compiled K = 1 / 4 | 16 × 2,000 | 5 | 1.3 / 1.2 |
 | `nuclear` with an ellipsoidal envelope and lamina tethers | compiled K = 1 | 16 × 3,000 | 19 | 1.4 |
 | `nuclear` | OpenMM coupled, CPU platform, K = 1 / 4 | 16 × 3,000 | 19 | 2.1 / 1.8 |
+| Sox2 locus (`sox2_locus` study: 2,000 beads, cohesin with CTCF barriers from ChIP-seq, extrusion 16× compressed, dt 0.01) | compiled K = 1 / 16 / 64 | 16 × 20,480 | 4 | 0.7 / 1.2 / 0.9 |
 | `nuclear` with envelope and tethers | OpenMM coupled, CPU platform, K = 1 | 16 × 3,000 | 19 | 1.9 |
 | `coarse_1kb` | OpenMM coupled, CUDA (RTX 2060, mixed precision), K = 1 / 4 / 16 | 8 × 4,000 | 15 | 2.5 / 2.1 / 1.9 |
 | `phase_separation` | OpenMM coupled, CUDA (RTX 2060, mixed precision), K = 1 / 4 | 8 × 2,000 | 5 | 1.6 / 1.2 |

@@ -37,8 +37,8 @@
       "label": "current release"
     },
     {
-      "value": "346 passed",
-      "label": "Python tests on the development branch (25 Dec 2026; 8 platform-dependent skips; the test machine has no GPU). Browser interface tests: 85 of 85 pass"
+      "value": "463 passed",
+      "label": "Python tests on the development branch (25 Dec 2026; 8 platform-dependent skips, no GPU). Browser interface tests: 86 of 86 pass"
     },
     {
       "value": "21",
@@ -60,7 +60,7 @@
           {
             "name": "Chromatin mechanics",
             "state": "built",
-            "note": "Bead-spring polymer with bending stiffness, soft repulsion, state-selective attraction and adjustable confinement. The main model uses 1 kb per bead with the published polymer and loop-extrusion baseline of Jusuf et al. 2026, which this project extends with explicit TFs, coactivators and transcription; 200 bp models are kept as a calibration reference. Soft potentials do not guarantee that topology is preserved."
+            "note": "Bead-spring polymer with bending stiffness, soft repulsion, state-selective attraction and adjustable confinement. The main model uses 1 kb per bead with the published polymer and loop-extrusion baseline of Jusuf et al. 2026, which this project extends with explicit TFs, coactivators and transcription; 200 bp models are kept as a calibration reference. Soft potentials do not preserve topology: with the default settings strands pass through each other freely, and this is now counted directly."
           },
           {
             "name": "Proteins and multivalent assemblies",
@@ -115,7 +115,12 @@
           {
             "name": "Single-mechanism component studies",
             "state": "partial",
-            "note": "In development, not yet released: nine studies that each switch on one mechanism, and an Evidence view in the app that charts every saved check against its reference. Nucleosome turnover, single-gene bursting, single-cohesin extrusion, free diffusion and the bare-DNA chain match their closed-form results. Against published single-molecule experiments: nucleosome effects on transcription-factor binding (Donovan et al.) are reproduced only when nucleosomes also slow factor release, not by blocking access alone; Sox2 search times bracket the measured value but the coarse scan has not yet hit it; rebinding among marked nucleosomes reproduces how HP1α residence grows with H3K9me3 density (Kilic et al.), but not how strongly competing HP1α shortens it, which points to a missing mechanism such as facilitated dissociation. A pass against an experiment is not a calibration."
+            "note": "In development, not yet released: fourteen studies that each isolate one mechanism or one question, and an Evidence view in the app that charts every saved check against its reference. Nucleosome turnover, single-gene bursting, single-cohesin extrusion, free diffusion and the bare-DNA chain match their closed-form results. Against published single-molecule experiments: nucleosome effects on transcription-factor binding (Donovan et al.) are reproduced only when nucleosomes also slow factor release, not by blocking access alone; Sox2 search times bracket the measured value but the coarse scan has not yet hit it; rebinding among marked nucleosomes reproduces how HP1α residence grows with H3K9me3 density (Kilic et al.), but not how strongly competing HP1α shortens it, which points to a missing mechanism such as facilitated dissociation. A pass against an experiment is not a calibration."
+          },
+          {
+            "name": "Influence between regions",
+            "state": "partial",
+            "note": "In development, not yet released: a readout that perturbs one region (delete a CTCF site, erase a mark, switch an enhancer off) and measures the change everywhere else, from runs that start from the same state, with an untouched control. First short runs found 12 of 14 CTCF deletions at their own site with a clean control; two companion tests showed that strands cross freely with the default soft repulsion and that a 2 Mb chain alone in its sphere matches a much larger chain only up to a few tens of kb. These numbers are preliminary: the runs were short, and every report now grades its own sampling. Longer versions sized from measured relaxation times, with the region placed among filler beads, are written and not yet run. All numerical, in reduced units; the gene-and-enhancer scan has not been run."
           },
           {
             "name": "Cluster and headless runs",
@@ -151,7 +156,7 @@
           {
             "name": "3. Calibrate the biological mechanisms",
             "state": "partial",
-            "note": "Started: each mechanism is tested alone against a reference, including nucleosome and histone-mark effects on protein binding. Still to do: finish the cohesin comparison, refine the Sox2 and HP1 scans and test a facilitated-dissociation rule for HP1, then fit protein mobility, residence times and transcription separately before combining mechanisms. Protein mobility in the coarse presets is far below measured values and is not yet on the polymer clock. First bead-interior calibration done (2026-12-06): count-based bead rates match the nucleosome reference within 5%."
+            "note": "Started: each mechanism is tested alone against a reference, including nucleosome and histone-mark effects on protein binding. Still to do: finish the cohesin comparison, refine the Sox2 and HP1 scans and test a facilitated-dissociation rule for HP1, then fit protein mobility, residence times and transcription separately before combining mechanisms. Protein mobility in the coarse presets is far below measured values and is not yet on the polymer clock. First bead-interior calibration done (2026-12-06): count-based bead rates match the nucleosome reference within 5%. A first end-to-end comparison on one real locus (Sox2 in mouse embryonic stem cells) is set up from public data (2026-12-25): contact map, CTCF sites and live-imaging distances, with nothing fitted to the locus. Only a short preliminary trial has run; it shows that the pipeline works and is not a result. Reports now grade themselves as preliminary or converged against stated run-length and set-up criteria, and the production runs that can meet them are pending."
           },
           {
             "name": "4. Validate and speed up GPU and cluster runs",
@@ -181,6 +186,7 @@
   "limits": [
     "Everything is in reduced units. Do not read the simulation clock as seconds.",
     "Mechanisms and parameters are hypotheses. The protein and mark names in the presets are illustrative classes, not fitted molecules.",
+    "Chains can pass through each other, and a small model feels its boundary: separations beyond a few tens of kb in a 2 Mb model are shaped by the confining sphere.",
     "The simulation server runs on your own computer, so this page cannot run the app itself.",
     "No published figure has been fully reproduced yet."
   ],
@@ -198,5 +204,5 @@
       "caption": "A coarse 20 Mb model: 2,000 beads at 10 kb per bead."
     }
   ],
-  "source_note": "Summarised from the project's own status document (docs/PROJECT_STATUS.md, last reviewed 24 Nov 2026). When the status changes, edit status.json in this folder."
+  "source_note": "Summarised from the project's own status document (docs/PROJECT_STATUS.md, last reviewed 25 Dec 2026). When the status changes, edit status.json in this folder."
 }

@@ -1,0 +1,167 @@
+# The Sox2 locus in mouse ES cells: an end-to-end test of the 1 kb model
+
+The owner chose mouse ES cells and Sox2 as the first system to calibrate end to end (2026-12-06); a human cell line follows once the pipeline works. This page describes the pipeline built on 2026-12-25: the public data, what each source turned out to be, the locus model, the comparison study and its first result.
+
+**Nothing in the model is fitted to this locus.** Polymer and extrusion are the Jusuf et al. 2026 baseline ([JUSUF2026.md](JUSUF2026.md)); CTCF sites come from ChIP-seq; lengths and times come from the 1 kb clock fitted on a different locus (Fbn2; `core.KB1_CLOCK`, 21.3 nm and 3.40 ms per unit, **needs review**). Every experimental check here is therefore a **prediction**, and a failed check is information about the baseline, not a fitting error.
+
+## The data
+
+| Source | What it gives | In the repository | Used as |
+| --- | --- | --- | --- |
+| Hsieh et al. 2020, Micro-C, mouse ES cells (4DN `4DNFINNZDDXV`) | Contact map at 1 kb | `references/sox2/microc_window_1kb.npz`, `microc_ps_1kb.csv` | Contact decay, map, insulation, Sox2–SCR contact (shape and ratios only) |
+| ENCODE CTCF ChIP-seq (`ENCSR362VNF`, second opinion `ENCSR000CCB`) + JASPAR `MA0139.1` + GRCm38 sequence | Where CTCF binds, how strongly, which way each motif points | `references/sox2/locus.json` | **Model input** (barriers) |
+| Alexander et al. 2019 (eLife), per-frame 3D tracks of label pairs, 20 s frames | Distance distributions and motion of Sox2–SCR, two control pairs and a deletion line | `references/sox2/alexander2019_tracking.json` | Distances in nm, relaxation in s |
+| Platania et al. 2024 (Sci. Adv.) | Median 2D Sox2–SCR distance, 164 nm | `references/sox2/measurements.json` | Distance in nm |
+| Chen et al. 2014 (Cell) | Sox2 residence and search times | `references/sox2/measurements.json` | Already used by the `tf_binding` study |
+| Zuin et al. 2022 (Nature), 216 cell lines | Expression against enhancer–promoter contact probability | `references/zuin2022/` | Contact-to-activity rule (below) |
+
+Rebuild: `python tools/calibration/sox2-locus/build_reference.py --cache <folder outside the repository>` and `python tools/calibration/zuin2022/build_reference.py --cache <same>`. Provenance, licences and checks: [`references/sox2/README.md`](../references/sox2/README.md), [`references/zuin2022/README.md`](../references/zuin2022/README.md).
+
+### What the sources turned out to be
+
+1. **Zuin 2022 is not a Sox2-locus measurement.** It is a Sox2 promoter reporter with a mobile Sox2 control region (SCR) in a neutral domain on chromosome 15. It does not constrain the Sox2 window. It does constrain how transcription responds to contact probability, and it is used for that.
+2. **Alexander's distances carry a large offset.** Their labels are 253 nm apart on average when only 14 kb of DNA separates them (their line with 1–112 kb deleted) and 339 nm at 125 kb. The stated localization precision (10–50 nm per axis) does not account for 253 nm; label arrays of several kb, and what the offset is made of, are not resolved here. The comparison therefore uses **mean square distance above the deletion line**: 56,600 ± 12,100 nm² added by 111 kb. This subtraction is this repository's choice, not the paper's; the paper uses the deletion line as the picture of a permanent Sox2–SCR contact.
+3. **With that, the two imaging studies agree.** Platania's median 2D distance of 164 nm corresponds, for a Gaussian coil, to 58,200 nm² in 3D for 114 kb. The raw numbers (339 nm mean 3D against 164 nm median 2D) do not agree.
+4. **The control pair is more extended.** Labels 43 and 164 kb beyond the Sox2 start, which straddle the boundary at the SCR, gain 106,000 ± 17,500 nm² over the deletion line, 1.9 times the Sox2–SCR pair at almost the same genomic separation. The SCR–control pair gains 78,600 ± 15,300 nm².
+5. **Every line relaxes on the same slow curve, the 14 kb line included.** The two-point mean squared displacement of the separation vector is 15–22% of its plateau at 20 s and 60–65% at 1,000 s in all five ES lines. A 14 kb pair has no chain relaxation that slow in this model, so the slow part belongs to whatever makes the offset (or to motion of the nucleus), not to the chromatin between the labels. Above the deletion line the Sox2–SCR pair reaches 4% of its plateau at 20 s, 17% at 100 s and 56% at 1,000 s; without the subtraction 15%, 28% and 60%. The true relative motion lies between the two. **This data set constrains distances well and dynamics poorly.**
+6. **Coordinates.** Sox2's coding start occurs once in the downloaded sequence, inside the annotated gene. All seven sgRNA targets of Alexander 2019 were found in the mm10 sequence, each 101,078 bp from its printed mm9 position. The Micro-C window has no duplicate pixels.
+7. Not obtained: Region Capture Micro-C of the Sox2 region (Goel 2023; mm39, files not reachable), H3K27ac or accessibility tracks (enhancer elements are placed from the literature), Platania's deposited tables (CC BY-NC; only the published numbers are used).
+
+## The model
+
+`chromatin_studio/loci.py`, `sox2_locus_config(...)`; preset `sox2_locus_1kb` in the application.
+
+| Part | Value | Status |
+| --- | --- | --- |
+| Window | mm10 chr3:33,650,000–35,650,000; 2,000 beads of 1 kb; Sox2 start at bead 1000; SCR at beads 1105–1112 | From the annotation |
+| Chain | Jusuf 2026 bond, bending, soft core; sphere at volume density 0.3 | Baseline, not fitted here |
+| Extruders | One per 240 kb, 150 kb per leg; legs at 550 bp/s when a clock is given | Baseline |
+| CTCF barriers | 22 of 32 peaks have a motif of at least 10 bits; plus strand stalls legs moving left, minus strand legs moving right | Positions and directions from data |
+| Capture probability | 0.95 × s / (s + 1), s = peak signal over the genome-wide median | **[Assumption]**, two adjustable numbers |
+| E–P attraction (optional) | 3 kT well between the promoter bead and SRR107, SRR111 | Baseline's stand-in; off by default |
+| Flanks (optional, `flank_kb`) | Plain chain on both sides, same sphere density; extruders load there, no CTCF sites or elements. 1,000 kb per side reaches the engine's limit of 4,000 beads | Off by default; stands in for neighbouring chromatin, not for its real features |
+| Regulation layer (optional, on in the preset) | The working model's Sox2-like factor, p300, nucleosome sites and one gene, placed on the promoter and the two SCR elements | Rates illustrative |
+
+**The sphere matters at the separations measured here.** The 2 Mb chain sits alone in a sphere of radius 249 nm (11.7 beads, volume density 0.3). Two random points in that sphere are 74,000 nm² apart in mean square, and that is about the most any pair can average (the wall is soft, so some beads sit outside the nominal radius and a pair can exceed it slightly). The measured control pair adds 106,000 nm² over the deletion line. In the source model the same 2 Mb is one of 35 copies in a much larger sphere, so its surroundings are other chromatin, not a wall. With `flank_kb=1000` the limit rises to 118,000 nm² at about twice the cost per step.
+
+## The comparison study
+
+`chromatin_studio/components/sox2_locus.py` (study `sox2_locus`). Cases: `extrusion` (cohesin and CTCF) and `bare`. Checks, all labelled experimental reference and all predictions:
+
+| Check | Model quantity | Reference | Window |
+| --- | --- | --- | --- |
+| Contact decay exponent, 5–50 kb and 50–500 kb | Slope of P(s) at contact radius 3 beads | Micro-C slope (−1.15, −0.87) | ± 0.15 |
+| Contact decay shape, 2 kb–1 Mb | RMS log₁₀ ratio after setting both to 1 at 10 kb | 0 | ≤ 0.15 |
+| Distance-normalized map | Pearson r of log₂(observed/expected), 5 kb cells, 20–500 kb, within 500 kb of Sox2 | 1 | ≥ 0.3 |
+| Insulation profile | Pearson r within 500 kb of Sox2 | 1 | ≥ 0.5 |
+| Sox2–SCR contact over expectation | log₂(model / Micro-C) | 0 | within a factor 1.5 |
+| Mean square distance added by 111 kb | Sox2–SCR pair minus the 14 kb pair, nm² | 56,600 nm² (Alexander) | ± 2 SE |
+| Control pair against Sox2–SCR | Ratio of added mean square distances | 1.87 (Alexander) | above 1 |
+| Median 2D distance, Platania labels | nm | 164 nm | ± 20% |
+| Relaxation at 100 s | Fraction of the two-point plateau | 0.17 (Alexander) | within a factor 2; needs runs of 100 s or more |
+
+The windows are stated before the runs and are not tuned. Contact radius 3 beads (64 nm) is the reported one; radii 1.5 and 2 are in each report's summary. Each report also says how well the model repeats itself (one half of the replicas against the other) for the map and the insulation profile, and gives the Sox2–SCR contact of every replica: a check is a test only when the model's own scatter is smaller than the window.
+
+| Scale | What it is for | Settings | Cost |
+| --- | --- | --- | --- |
+| `smoke` | Does it run | 40 time units | seconds |
+| `pilot` | Trial: does the pipeline work | dt 0.01, 10,000 units (34 s), 4 replicas, extrusion 16× compressed, reference engine | 8 runs, 48 min each on a cloud core |
+| `standard` | Trial, longer. **Not research grade** (see below); kept for reproducing earlier reports | dt 0.01, 60,000 units (204 s), 8 replicas, extrusion 4× compressed | 16 runs, about 5 h each |
+| `dynamics` | Trial of relaxation with extrusion at its physical speed, chain alone in its sphere | dt 0.004, 100,000 units (340 s), 6 replicas | 12 runs, about 19 h each |
+| **`production`** | **The scale meant for results** | dt 0.004, extrusion at its physical speed, compiled engine, the locus plus 250 kb of chain per side among 10,500 inert filler beads (13,000 particles), 6 replicas, 500,000 units (1,700 s, 680 s of them burn-in) to start, extendable | 2 to 3 ms per step on a cloud core: about 3 to 4 days per replica per core for the first 1,700 s |
+
+## What counts as a result (added 2026-12-25)
+
+The owner asked for research-grade simulations and distrusts runs that finish fast. Every report of this study therefore carries a **grade**, and its first finding states it. The grade is `preliminary` unless all of the following hold (`CONVERGENCE` in `chromatin_studio/components/sox2_locus.py`; working values, to be aligned with the project-wide standard when that exists):
+
+| Criterion | Requirement | Why |
+| --- | --- | --- |
+| Extrusion speed | `time_compression` 1 | Faster extrusion changes how far a loop relaxes before it is released |
+| Time step | dt ≤ 0.004, the baseline | dt 0.01 was compared on a 600-bead chain only (below) |
+| Surroundings | Bare chain's ⟨R²⟩ at 125 kb and at the largest compared separation within 10% of the 70,000-bead chain (`references/large-chain/`) | A chain alone in its sphere is squeezed: the 2,000-bead model reaches 65% at 125 kb and 18% at 500 kb |
+| Replicas | 6 or more per case | Standard errors come from replicas |
+| Burn-in | 5 or more **measured** autocorrelation times of every compared quantity | Starts are not equilibrium configurations |
+| Replica length | 10 or more autocorrelation times sampled | Otherwise the autocorrelation time itself is not measurable |
+| Independent samples | 100 or more per quantity (sampled time over twice the autocorrelation time, all replicas) | About 8% statistical error on a mean square distance |
+| No drift | First half against second half of the sampled time within 3.5 standard errors | Detects incomplete equilibration |
+
+The autocorrelation times are measured from the run itself: every sample records the window-averaged ⟨R²⟩ at ten separations, the squared distance of each label pair, the contact counts at 5–50 kb and beyond 50 kb, the promoter–SCR contact, the window's radius of gyration and the mean loop size; the run file keeps their block means (`series`). Deviations are taken from the mean over all replicas, so replicas that sit at different levels count as unrelaxed. When no autocorrelation time can be resolved the criterion fails; a short run cannot pass by being too short to notice.
+
+**Why the earlier scales fail.** In the trial runs the 120–125 kb pairs still kept 60–85% of their separation vector after 16 s. A free 125 kb segment has a Rouse time of about 45 s with the large chain's statistics, and about 700 s at 500 kb. `standard` gives 20 s of burn-in and 184 s of sampling per replica with extrusion four times too fast, in a sphere that holds the 125 kb distance at 65% of its unconfined value.
+
+**Surroundings.** The owner's decision of 2026-12-25 is to keep the 3 kT core and give a region of interest larger surroundings. The one shared way to do that is `chromatin_studio/surroundings.py` (inert filler beads in a larger sphere; influence-thread work, same day). Its sizing rule gives 12,518 particles for 125 kb; `production` uses 13,000 with a 2,500-bead chain. Filler removes the wall but is not chromatin. The rule's constant comes from preliminary runs, so the size is an estimate, and the surroundings criterion above is the test. **The comparison range of `production` is limited to 125 kb** (`long_range_kb`): the second contact-decay band is 50–125 kb and the map is compared to 125 kb. Reaching 500 kb needs about 25,000 particles or more and relaxation times near 700 s, which is beyond CPU runs of days.
+
+**Engine and continuation.** `engine` is `numpy` (reference), `compiled` or `openmm` ([FAST_ENGINES.md](FAST_ENGINES.md)). On this model the compiled engine agrees with the reference engine: 16 replicas of 20,480 steps each, reaction interval 1, 16 and 64, largest difference 1.2 standard errors over bond length, bead mobility, loop size and radius of gyration (numerical check, extrusion 16× compressed so that the extruders step often; `tools/fast_engine/equivalence.py`). Speed on one cloud core at dt 0.004: 0.26 ms per step for 2,000 beads (reference engine 3.2), 0.66 for 4,000, 2.0 to 2.8 for 13,000 particles. The OpenMM engine runs the bare case only: its links have a cutoff and cannot start from the pre-grown loops; it has not been timed on a GPU for this model. With `checkpoint_dir`, each replica writes an exact engine checkpoint and its running sums every `checkpoint_minutes`; rerunning the command continues it, and a run with a larger `run_units` and the same `checkpoint_dir` extends the replicas. A stopped and continued replica gives the same output as an uninterrupted one (tested for the reference and compiled engines).
+
+```sh
+# first stage: 3 replicas per case, 1,700 s each; analyze at any time, also while it runs
+python -m chromatin_studio.components run sox2_locus --scale production --replicas 3 --jobs 6 \
+    --set checkpoint_dir='"<runs folder>/sox2-production/checkpoints"' --output <runs folder>/sox2-production/stage1
+python -m chromatin_studio.components analyze <runs folder>/sox2-production/stage1
+```
+
+The first stage measures the relaxation times in the production geometry. The final length (`run_units`) and the remaining replicas follow from them; the later stages reuse the checkpoints. The trial commands below remain for reproducing earlier reports.
+
+"Compressed" means leg speed and unloading are multiplied together, so loop sizes are unchanged but loops turn over faster relative to chain motion than the clock allows. At the physical ratio a cohesin stays 273 s (80,000 units), so a contact map needs far longer runs than distances do; that is why the map and the dynamics have separate scales. dt 0.01 against the baseline's 0.004: ⟨R²(s)⟩ of a bare 600-bead chain agrees within its noise at every separation from 1 to 100 beads (2 seeds each, 3,000 units; 1.028 against 1.027 at s = 1, 16.8 ± 0.6 against 17.0 ± 0.9 at s = 10).
+
+```sh
+# trial scales (preliminary by construction)
+python -m chromatin_studio.components run sox2_locus --scale standard --jobs 8 --output <outside the repository>
+python -m chromatin_studio.components analyze <that folder>
+# the same with the locus inside a 4 Mb chain (about twice the cost):
+python -m chromatin_studio.components run sox2_locus --scale standard --jobs 8 --set flank_kb=1000 --output <another folder>
+```
+
+## Preliminary trial run (2026-12-25): not a result
+
+**Preliminary.** This run fails all of the criteria above: 34 s per replica with the first quarter discarded, extrusion 16 times too fast, dt 0.01, 4 replicas, and a sphere that holds the 125 kb distance at 65% of its unconfined value. It shows that the pipeline works and what limits it. None of its numbers is a result, including the checks that pass.
+
+What ran: the `pilot` scale in a cloud session on 4 CPU cores with the NumPy engine (no GPU, no OpenMM). Four replicas with cohesin and CTCF and four of the bare chain, 10,000 time units each (34 s at the 1 kb clock), first quarter discarded, extrusion 16× compressed. 48 and 40 min per run. The runs were made from commit `4bdaedd`; the analysis code changed afterwards (the simulation code did not), which the report records as "source changed since the run". The report is in `docs/paper/data/component-sox2_locus.json`; the raw runs (9 MB) are not in the repository.
+
+**Preliminary: 4 of 9 checks pass, and no check is a converged comparison. The pipeline works end to end; the run is too short and its sphere too small to test anything specific to this locus.**
+
+| Check | Model (cohesin and CTCF) | Reference | Result |
+| --- | --- | --- | --- |
+| Contact decay exponent, 5–50 kb | −1.50 ± 0.10 | −1.15 | Fails, too steep |
+| Contact decay exponent, 50–500 kb | −0.43 ± 0.04 | −0.87 | Fails, too flat |
+| Contact decay shape | 0.21 | ≤ 0.15 | Fails |
+| Distance-normalized map, r | 0.08 | ≥ 0.3 | Fails, but not yet a test |
+| Insulation profile, r | 0.44 | ≥ 0.5 | Fails, but not yet a test |
+| Sox2–SCR contact over expectation | 11.1 | 9.5 | Passes, but not yet a test |
+| Mean square distance added by 111 kb | 35,000 ± 12,400 nm² | 56,600 ± 12,100 nm² | Passes, at the low edge |
+| Control pair against Sox2–SCR | 2.3 | 1.9; above 1 required | Passes, but not yet a test |
+| Median 2D distance, Platania labels | 165 ± 20 nm | 164 nm | Passes |
+| Relaxation at 100 s | not reached (lags to 16 s) | 0.17 | Not tested |
+
+How to read it:
+
+1. **Four checks are not tests at this run length.** One half of the replicas against the other gives r = 0.04 for the map and 0.24 for the insulation profile, below the pass marks. The Sox2–SCR contact of the four replicas is 0, 3.7, 19.5 and 21.2 times expectation. In the bare chain, where the three tracked pairs are equivalent, the control pair still comes out 2.0 times farther than the Sox2–SCR pair, so the 2.3 with cohesin is within the scatter. A replica holds about one relaxation time of a 125 kb segment; the `standard` scale simulates 14 times longer in total.
+2. **The contact decay fails the same way with and without cohesin** (bare chain: −1.53 ± 0.05 and −0.36 ± 0.09). It is a property of the chain and its sphere, not of the extruders. Below 10 kb the 1 kb chain has too many contacts, which is the mismatch already found against the nucleosome-resolution reference. Beyond 50 kb the sphere flattens the curve.
+3. **The sphere sets the distances at 125 kb.** Beads 125 kb apart average 69,000 nm² with cohesin and 73,500 nm² without, against 74,000 nm² for two random points in the sphere. Averaged over every pair of the window, 111 kb adds 57,900 ± 800 nm² (62,500 ± 5,100 bare). The three measured pairs add 56,600, 78,600 and 106,000 nm². The model's average agrees with the Sox2–SCR pair, but it cannot reach the control pair in this sphere, and the agreement is set by the sphere's size: the 70,000-bead bare chain is 113,000 nm² apart at 125 kb, so an unconfined bare chain would add about 100,000 nm² over 111 kb, well above the measured 56,600. The "passes at the low edge" of the table is therefore an artefact of the small sphere. `production` removes the wall with surroundings.
+4. **Cohesin with CTCF sites from ChIP-seq does raise the Sox2–SCR contact**, from 1.4 times expectation (bare, pooled) to 11.1 (Micro-C: 9.5), with no enhancer–promoter attraction. Given the scatter in point 1 this is a direction, not a number. Mean loop size 180 kb.
+5. **Dynamics.** Above its 14 kb pair, the model's Sox2–SCR separation has reached 39% of its plateau at 16 s (bare chain; 45% with compressed extrusion). The measurement at 20 s is 4% above the deletion line and 15% without the subtraction. The model is faster by either reading, but because the 14 kb line shows the same slow curve as the others, the difference cannot be assigned to the clock.
+
+![Preliminary trial run against the data](paper/figures/cal-sox2.svg)
+
+## The contact-to-activity rule (Zuin 2022)
+
+The engine's regulatory regions multiply a promoter's on rate while an enhancer touches it. Averaged over contacts this makes the on rate linear in contact probability (fast contacts) or the mean expression linear in it (slow contacts). Fitted to the 139 full-SCR cell lines of Zuin 2022, both are clearly worse than a sigmoidal rule: AIC 38 and 110 above the best, against 0 and 0.8 for the authors' regulatory-steps model and a Hill function ([`references/zuin2022/README.md`](../references/zuin2022/README.md), `chromatin_studio/contact_response.py`, `tools/calibration/zuin2022/fit_response.py`). This is a mean-field comparison of response functions; no simulation was run for it.
+
+**The regulatory-steps rule is now an option in the engine** (2026-12-25, after the fit): `contact_response: "steps"` on an enhancer region, with `regulatory_steps`, `step_forward_rate` and `step_backward_rate` (see CONTRACT.md and paper Section 7). The linear rule stays the default, so no existing model or seed changes. It was chosen over a Hill function because it has a mechanism (the enhancer drives several reversible steps at the promoter while in contact) and separates contact time from contact frequency; the data do not tell the two apart. The fit gives the number of steps and the ratio of the two rates (published: 5 steps, ratio 13.6), not the absolute rates, and the engine has not yet been run against the Zuin lines. The Sox2 preset still uses the linear rule.
+
+## Limits
+
+- No parameter is fitted here, and none should be until the contact-distance work on the 1 kb mechanics is settled (thread "Fix 1 kb contact distance mismatch"); contact-map results are provisional until then.
+- Lengths and times rest on `KB1_CLOCK`, which needs review (1.9–4.0 ms per unit between the two halves of its own data).
+- Micro-C gives relative contact frequencies; its capture radius is unknown.
+- The deletion-line subtraction assumes the same offset in every cell line.
+- One isolated 2 Mb chain; no neighbouring chromatin, no A/B compartment forces, no transcription-dependent forces.
+- The capture rule for CTCF is an assumption; neither of its two numbers has been varied yet.
+
+## Next
+
+1. **Long runs on the home PC (CPU):** `standard` (16 runs of about 5 h on one core each), then the same with `--set flank_kb=1000` (about 10 h each), then `dynamics`. These decide the map, insulation, Sox2–SCR contact and control-pair checks, and show how much of the distance result is the sphere.
+2. Run the engine with the regulatory-steps rule on a model of the Zuin reporter domain (chromosome 15, SCR at many positions), to test it beyond the mean-field fit and to set its absolute rates.
+3. **Owner's choice:** how to give the locus real surroundings beyond 4 Mb. The engine's limit is 4,000 chromatin beads; the 70,000-bead geometry used for the clock has no cohesin or CTCF in its runner.
+4. After the long runs: vary the two numbers of the CTCF capture rule, add the E–P attraction case, and only then consider fitting anything. No fit before the short-range contact excess of the 1 kb chain is settled.
+5. Data still to get: Region Capture Micro-C of the Sox2 region (Goel 2023, mm39), an H3K27ac track to check the enhancer positions, and a tracking data set with a measured localization error for dynamics (the Fbn2 data of Gabriele 2022 has one; Alexander 2019 does not separate it).
