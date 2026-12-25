@@ -60,6 +60,7 @@ def main():
     ap.add_argument("--cutoff-nm", type=float, default=32.0)
     ap.add_argument("--seed", type=int, default=2026)
     ap.add_argument("--tag", default="")
+    ap.add_argument("--checkpoint-min", type=float, default=10.0, help="minutes between saved states")
     ap.add_argument("--save-frames", action="store_true", help="keep the recorded bead positions (nm, float32) beside the summary")
     a = ap.parse_args()
     p = MODELS[a.model]
@@ -74,17 +75,42 @@ def main():
     chain = chain_cpu.Chain(np.zeros((B, M * g), dtype=int), np.full((1, 1), a.well), p, radius, dt=dt, seed=a.seed,
                             start_fraction=a.start_fraction)
     t0 = time.time()
-    chain.step(a.warmup, max_force=50.0)          # only removes the overlaps of the starting walk
+    stem = f"{a.model}" + (f"-{a.tag}" if a.tag else "")
+    # The record so far and the chain's state are saved every ten minutes; a run started again with the same
+    # arguments continues from there (same trajectory as an uninterrupted run).
+    checkpoint = os.path.join(a.out, f"relaxation-{stem}.checkpoint.npz")
+    key = json.dumps([a.model, sorted((k, v) for k, v in p.items()), a.well, M, B, a.mM, a.steps, a.warmup, every,
+                      a.start_fraction, a.seed])
     X = np.empty((T, B, M, 3), dtype=np.float32)
-    for t in range(T):
+    first, spent = 0, 0.0
+    if os.path.exists(checkpoint):
+        with np.load(checkpoint) as ck:
+            if str(ck["key"]) != key:
+                sys.exit(f"{checkpoint} belongs to a different run; delete it or use another --tag")
+            first, spent = int(ck["frames"]), float(ck["seconds"])
+            X[:first] = ck["X"]
+            chain.x[...] = ck["x"]
+            chain.rng_state[...] = ck["rng_state"]
+        print(f"{a.model} continued from {checkpoint}: frame {first}/{T}", flush=True)
+    else:
+        chain.step(a.warmup, max_force=50.0)          # only removes the overlaps of the starting walk
+    last_save = time.time()
+    for t in range(first, T):
         chain.step(every)
         X[t] = chain.x.reshape(B, M, g, 3).mean(2)
         if (t + 1) % max(1, T // 10) == 0:
-            print(f"{a.model} frame {t + 1}/{T} ({time.time() - t0:.0f}s)", flush=True)
+            print(f"{a.model} frame {t + 1}/{T} ({spent + time.time() - t0:.0f}s)", flush=True)
+        if time.time() - last_save > a.checkpoint_min * 60 and t + 1 < T:
+            tmp = checkpoint + ".tmp.npz"
+            np.savez(tmp, key=key, frames=t + 1, seconds=spent + time.time() - t0, X=X[:t + 1], x=chain.x, rng_state=chain.rng_state)
+            os.replace(tmp, checkpoint)
+            last_save = time.time()
     X *= nm
     if a.save_frames:
         np.save(os.path.join(a.out, f"frames-{a.model}" + (f"-{a.tag}" if a.tag else "") + ".npy"), X)
-    analyse(X, a, p, dt, every, radius * nm, time.time() - t0)
+    analyse(X, a, p, dt, every, radius * nm, spent + time.time() - t0)
+    if os.path.exists(checkpoint):
+        os.remove(checkpoint)
 
 
 def analyse(X, a, p, dt, every, radius_nm, seconds):

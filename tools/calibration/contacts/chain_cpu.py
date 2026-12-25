@@ -243,12 +243,12 @@ def _forces(x, f, cls, table, pairs, npairs, bond_length, bond_k, kappa, repulsi
 
 @njit(cache=True)
 def _advance_one(x, cls, table, nsteps, rng, max_force, dt, diffusion, skin, bond_length, bond_k, kappa,
-                 repulsion, sigma, well_radius, min_sep, has_wells, confinement_k, radius):
+                 repulsion, sigma, well_radius, min_sep, has_wells, confinement_k, radius, list_capacity):
     """Advance one replica ``nsteps`` steps in place. Returns the largest list length used (-1 on overflow)."""
     n = x.shape[0]
     noise = np.empty(3 * n + (3 * n) % 2)
     cut = max(sigma, well_radius if has_wells else 0.0) + skin
-    pairs = np.empty((n * 64, 2), dtype=np.int64)
+    pairs = np.empty((n * list_capacity, 2), dtype=np.int64)
     f = np.empty((n, 3))
     xref = x.copy()
     npairs = _build_pairs(x, cut, pairs)
@@ -286,13 +286,13 @@ def _advance_one(x, cls, table, nsteps, rng, max_force, dt, diffusion, skin, bon
 
 @njit(parallel=True, cache=True)
 def _advance_all(X, cls, tables, table_of, nsteps, rng, max_force, dt, diffusion, skin, bond_length, bond_k,
-                 kappa, repulsion, sigma, well_radius, min_sep, has_wells, confinement_k, radius):
+                 kappa, repulsion, sigma, well_radius, min_sep, has_wells, confinement_k, radius, list_capacity):
     B = X.shape[0]
     worst = np.zeros(B, dtype=np.int64)
     for b in prange(B):
         worst[b] = _advance_one(X[b], cls[b], tables[table_of[b]], nsteps, rng[b], max_force, dt, diffusion,
                                 skin, bond_length, bond_k, kappa, repulsion, sigma, well_radius, min_sep,
-                                has_wells, confinement_k, radius)
+                                has_wells, confinement_k, radius, list_capacity)
     return worst
 
 
@@ -357,7 +357,8 @@ class Chain:
     """B replicas of an N-monomer chain. ``classes``: (B, N) ints; ``table``: one class-by-class depth
     table, or a list of tables with ``table_of`` giving each replica's table."""
 
-    def __init__(self, classes, table, params, radius, dt, seed=0, table_of=None, skin=1.2, start_fraction=0.85):
+    def __init__(self, classes, table, params, radius, dt, seed=0, table_of=None, skin=1.2, start_fraction=0.85,
+                 list_capacity=256):
         self.p = dict(params)
         self.dt, self.radius, self.seed, self.skin = float(dt), float(radius), int(seed), float(skin)
         self.cls = np.ascontiguousarray(classes, dtype=np.int64)
@@ -368,6 +369,9 @@ class Chain:
         self.has_wells = bool(np.any(self.tables != 0))
         self.kappa = self.p["persistence"] / self.p["bond_length"] - self.p.get("zigzag", 0.0)
         self.rng = np.random.default_rng(self.seed)
+        # Neighbour pairs kept per monomer. 256 is about 20 times the mean density of the calibration chains inside the
+        # list radius: a dense marked domain fits, a chain collapsing into a point (chain_params.collapse_depth) does not.
+        self.list_capacity = int(list_capacity)
         self.x = self._grow(start_fraction)
         self.rng_state = np.zeros((self.B, 4), dtype=np.uint64)      # one xoshiro256++ stream per replica
         for b, sd in enumerate(self.rng.integers(1, 2 ** 62, self.B)):
@@ -378,8 +382,9 @@ class Chain:
     def _grow(self, fraction=0.85):
         """Confined random walk (overlaps allowed; the bounded soft core removes them).
 
-        The walk stays within ``fraction`` of the radius: 0.85 is the standard start, a small
-        value (0.5) a compressed one, for checking that results do not depend on the start."""
+        The walk stays within ``fraction`` of the radius: 0.85 is the standard start, which is more
+        compact than the relaxed chain; 1.3 is a swollen one that the wall pushes in, for checking
+        that results do not depend on the start."""
         b, lim = self.p["bond_length"], fraction * self.radius
         x = np.zeros((self.B, self.N, 3))
         for i in range(1, self.N):
@@ -396,9 +401,9 @@ class Chain:
                              float(max_force or 0.0), self.dt, float(p["diffusion"]), self.skin,
                              float(p["bond_length"]), float(p["bond_k"]), float(self.kappa), float(p["repulsion"]),
                              float(p["sigma"]), float(p["well_radius"]), int(p["min_sep"]), self.has_wells,
-                             float(p["confinement_k"]), self.radius)
+                             float(p["confinement_k"]), self.radius, self.list_capacity)
         if (worst < 0).any():
-            raise RuntimeError("neighbour list overflow (more than 64 pairs per monomer): the chain collapsed")
+            raise RuntimeError(f"neighbour list overflow (more than {self.list_capacity} pairs per monomer): the chain collapsed")
         self.list_max = max(self.list_max, int(worst.max()))
         self.steps += int(n)
 
@@ -408,7 +413,7 @@ class Chain:
         out = np.zeros_like(self.x)
         cut = max(p["sigma"], p["well_radius"] if self.has_wells else 0.0) + self.skin
         for b in range(self.B):
-            pairs = np.empty((self.N * 64, 2), dtype=np.int64)
+            pairs = np.empty((self.N * self.list_capacity, 2), dtype=np.int64)
             npairs = _build_pairs(self.x[b], cut, pairs)
             _forces(self.x[b], out[b], self.cls[b], self.tables[self.table_of[b]], pairs, npairs,
                     float(p["bond_length"]), float(p["bond_k"]), float(self.kappa), float(p["repulsion"]),
