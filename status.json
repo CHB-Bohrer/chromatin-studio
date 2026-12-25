@@ -37,7 +37,7 @@
       "label": "current release"
     },
     {
-      "value": "372 passed",
+      "value": "382 passed",
       "label": "Python tests on the development branch (25 Dec 2026; 8 platform-dependent skips, no GPU). Browser interface tests: 86 of 86 pass"
     },
     {
@@ -115,7 +115,7 @@
           {
             "name": "Single-mechanism component studies",
             "state": "partial",
-            "note": "In development, not yet released: thirteen studies that each isolate one mechanism or one question, and an Evidence view in the app that charts every saved check against its reference. Nucleosome turnover, single-gene bursting, single-cohesin extrusion, free diffusion and the bare-DNA chain match their closed-form results. Against published single-molecule experiments: nucleosome effects on transcription-factor binding (Donovan et al.) are reproduced only when nucleosomes also slow factor release, not by blocking access alone; Sox2 search times bracket the measured value but the coarse scan has not yet hit it; rebinding among marked nucleosomes reproduces how HP1α residence grows with H3K9me3 density (Kilic et al.), but not how strongly competing HP1α shortens it, which points to a missing mechanism such as facilitated dissociation. A pass against an experiment is not a calibration."
+            "note": "In development, not yet released: fourteen studies that each isolate one mechanism or one question, and an Evidence view in the app that charts every saved check against its reference. Nucleosome turnover, single-gene bursting, single-cohesin extrusion, free diffusion and the bare-DNA chain match their closed-form results. Against published single-molecule experiments: nucleosome effects on transcription-factor binding (Donovan et al.) are reproduced only when nucleosomes also slow factor release, not by blocking access alone; Sox2 search times bracket the measured value but the coarse scan has not yet hit it; rebinding among marked nucleosomes reproduces how HP1α residence grows with H3K9me3 density (Kilic et al.), but not how strongly competing HP1α shortens it, which points to a missing mechanism such as facilitated dissociation. A pass against an experiment is not a calibration."
           },
           {
             "name": "Influence between regions",
@@ -156,7 +156,7 @@
           {
             "name": "3. Calibrate the biological mechanisms",
             "state": "partial",
-            "note": "Started: each mechanism is tested alone against a reference, including nucleosome and histone-mark effects on protein binding. Still to do: finish the cohesin comparison, refine the Sox2 and HP1 scans and test a facilitated-dissociation rule for HP1, then fit protein mobility, residence times and transcription separately before combining mechanisms. Protein mobility in the coarse presets is far below measured values and is not yet on the polymer clock. First bead-interior calibration done (2026-12-06): count-based bead rates match the nucleosome reference within 5%."
+            "note": "Started: each mechanism is tested alone against a reference, including nucleosome and histone-mark effects on protein binding. Still to do: finish the cohesin comparison, refine the Sox2 and HP1 scans and test a facilitated-dissociation rule for HP1, then fit protein mobility, residence times and transcription separately before combining mechanisms. Protein mobility in the coarse presets is far below measured values and is not yet on the polymer clock. First bead-interior calibration done (2026-12-06): count-based bead rates match the nucleosome reference within 5%. A first end-to-end comparison on one real locus (Sox2 in mouse embryonic stem cells) is set up from public data (2026-12-25): contact map, CTCF sites and live-imaging distances, with nothing fitted to the locus. A first short run works end to end but is too short to test the locus-specific features; longer runs are pending."
           },
           {
             "name": "4. Validate and speed up GPU and cluster runs",

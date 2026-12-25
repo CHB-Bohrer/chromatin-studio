@@ -609,6 +609,83 @@ def cal_200bp():
     save(fig, "cal-200bp")
 
 
+@figure("cal-sox2", ["component-sox2_locus.json"])
+def cal_sox2():
+    """Sox2 locus: the study's own figure descriptions, four panels."""
+    d = data("component-sox2_locus.json")
+    specs = {f["id"]: f for f in d.get("figures") or []}
+    fig, axes = plt.subplots(2, 2, figsize=(7.4, 6.0))
+    draw_report_figure(axes[0, 0], dict(specs["contact_decay"], title="(a) Contact decay"))
+    axes[0, 0].legend(loc="upper right", fontsize=7)
+    draw_report_figure(axes[0, 1], dict(specs["insulation"], title="(b) Insulation around Sox2"))
+    axes[0, 1].axvspan(105, 112, color=BAND, zorder=0)
+    axes[0, 1].legend(loc="lower left", fontsize=7)
+    draw_report_figure(axes[1, 0], dict(specs["promoter_view"], title="(c) Contacts of the Sox2 promoter"))
+    axes[1, 0].axvspan(105, 112, color=BAND, zorder=0)
+    axes[1, 0].legend(loc="upper left", fontsize=7)
+    ax = axes[1, 1]
+    spec = specs["distances"]
+    names = ["Sox2–SCR\n(Alexander)", "control pair\n(Alexander)", "SCR–control\n(Alexander)", "Sox2–SCR\n(Platania)"]
+    positions = list(range(len(spec["categories"])))
+    models = [s for s in spec["series"] if s["role"] == "model"]
+    for index, s in enumerate(models):
+        offset = (index - (len(models) - 1) / 2) * 0.22
+        ax.bar([x + offset for x in positions], s["y"], width=0.2, color=HUES[index % 3], label=s["label"], zorder=2)
+        if s.get("low"):
+            ax.errorbar([x + offset for x in positions], s["y"],
+                        yerr=[[v - lo for v, lo in zip(s["y"], s["low"])], [hi - v for v, hi in zip(s["y"], s["high"])]],
+                        fmt="none", ecolor="#333333", elinewidth=0.8, capsize=2, zorder=3)
+    for s in spec["series"]:
+        if s["role"] == "experiment":
+            err = [[(v - lo) if lo is not None else 0 for v, lo in zip(s["y"], s["low"])],
+                   [(hi - v) if hi is not None else 0 for v, hi in zip(s["y"], s["high"])]]
+            measured(ax, positions, s["y"], err, label=s["label"])
+    ax.set_xticks(positions)
+    ax.set_xticklabels(names, fontsize=7)
+    ax.set_ylabel("mean square 3D distance (1,000 nm²)")
+    wall = (d.get("summary") or {}).get("confinement")
+    if wall:
+        floor = d["summary"]["cases"][models[0]["group"]]["floor_mean_square_nm2"]
+        # The most any pair can average in the model's sphere; the first three categories are above the 14 kb pair.
+        limit, last = wall["sphere_mean_square_nm2"] / 1000, len(positions) - 1
+        ax.plot([-0.45, last - 0.55], [limit - floor / 1000] * 2, color="#666666", lw=0.8, ls=":", zorder=1)
+        ax.plot([last - 0.45, last + 0.45], [limit] * 2, color="#666666", lw=0.8, ls=":", zorder=1)
+        ax.text(last + 0.45, limit, "sphere limit", fontsize=6.5, ha="right", va="bottom", color="#444444")
+    ax.set_title("(d) Labelled pairs", loc="left")
+    ax.legend(loc="upper right", fontsize=7)
+    fig.tight_layout()
+    save(fig, "cal-sox2")
+
+
+@figure("cal-zuin-response", ["zuin-response.json"])
+def cal_zuin_response():
+    d = data("zuin-response.json")
+    grid = d["contact_probability_grid"]
+    fits = {f["model"]: f for f in d["fits"]}
+    fig, axes = plt.subplots(1, 2, figsize=(7.4, 3.2), sharey=True)
+    for ax, scale in zip(axes, ("linear", "log")):
+        ax.plot(d["contact_probability"], d["mean_mrna"], "o", color="#b5b5b5", ms=3.5, mew=0, alpha=0.85,
+                label=f"{len(d['mean_mrna'])} cell lines (Zuin 2022)", zorder=1)
+        ax.plot(grid, fits["steps"]["curve"], "-", color=BLUE, lw=2,
+                label=f"regulatory steps (n = {fits['steps']['steps']})")
+        ax.plot(grid, fits["linear"]["curve"], "-", color=ORANGE, lw=2, label="engine's rule, fast contacts")
+        ax.plot(grid, fits["slow_contact"]["curve"], "--", color=ORANGE, lw=1.6, label="engine's rule, slow contacts")
+        ax.set_xlabel("promoter–enhancer contact probability")
+        if scale == "log":
+            ax.set_xscale("symlog", linthresh=0.02)
+            ax.set_xlim(-0.005, 1.1)
+            ax.set_xticks([0, 0.05, 0.1, 0.2, 0.5, 1])
+            ax.set_xticklabels(["0", "0.05", "0.1", "0.2", "0.5", "1"])
+            ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+            ax.set_title("(b) Same, low contact stretched", loc="left")
+        else:
+            ax.set_title("(a) Expression against contact", loc="left")
+    axes[0].set_ylabel("mean mRNA per cell")
+    axes[0].legend(loc="lower right", fontsize=7)
+    fig.tight_layout()
+    save(fig, "cal-zuin-response")
+
+
 # ---------------------------------------------------------------- driver
 
 # ---------------------------------------------------------------- Section 10: influence and trust tests

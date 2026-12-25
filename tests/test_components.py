@@ -25,6 +25,7 @@ TINY = {
     "environment_size": {"steps": 600, "burn_in_steps": 200},
     "strand_crossing": {"steps": 600, "crossing_steps": 60},
     "region_influence": {"replicas": 2},
+    "sox2_locus": {"run_units": 8.0, "sample_units": 1.0},
 }
 
 
