@@ -20,13 +20,17 @@ Compared with:
    are compared as mean squares above that line: what the genomic separation
    adds. The same subtraction gives the two-point relaxation in time.
 
-Cases: ``extrusion`` (cohesin and CTCF), ``bare`` (neither) and
-``extrusion_ep`` (plus a 3 kT well between the promoter and the SCR elements).
+Cases: ``extrusion`` (cohesin and CTCF) and ``bare`` (neither). A third case,
+``extrusion_ep`` (plus a 3 kT well between the promoter and the SCR elements),
+is defined but in no scale: it costs about eight times more per step. Add it
+with ``--set cases=...`` when wanted.
 
 Limits that bear on the reading: one 2 Mb chain in its own sphere is confined
 beyond about 100 kb (docs/JUSUF2026.md); the contact radius of Micro-C is not
-known, so three radii are reported; the ``pilot`` scale runs extrusion 16
-times faster than the clock allows and uses dt 0.01 instead of 0.004.
+known, so three radii are reported; only the ``dynamics`` scale runs extrusion
+at the clock's own speed (``pilot`` 16 times and ``standard`` 4 times faster,
+processivity unchanged). dt 0.01 gives the same chain statistics as the
+baseline's 0.004 (docs/SOX2_LOCUS.md).
 """
 
 import csv
@@ -94,12 +98,22 @@ STUDY = {
                   "time_compression": 16.0, "cutoffs": [1.5, 2.0, 3.0], "map_cutoff": 3.0, "map_bin": 5,
                   "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "partial_every": 250,
                   "cases": ["extrusion", "bare"], "replicas": 4, "seed": 3405},
-        # Physical ratio of extrusion to polymer motion: 550 bp/s per leg and a
-        # 273 s residence at 3.40 ms per unit; three residences per replica.
-        "standard": {"dt": 0.004, "run_units": 240000.0, "burn_in_fraction": 0.1, "sample_units": 20.0,
+        # Contact map and distances. Extrusion and unloading run 4 times faster than
+        # the clock allows, so a replica spans three cohesin residences while a
+        # 150 kb loop still relaxes about twice per residence. Bare-chain dynamics
+        # are unaffected by the compression and give the relaxation check.
+        "standard": {"dt": 0.01, "run_units": 60000.0, "burn_in_fraction": 0.1, "sample_units": 10.0,
+                     "time_compression": 4.0, "cutoffs": [1.5, 2.0, 3.0], "map_cutoff": 3.0, "map_bin": 5,
+                     "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "partial_every": 250,
+                     "cases": ["extrusion", "bare"], "replicas": 8, "seed": 3405},
+        # Physical ratio of extrusion to polymer motion (550 bp/s per leg, 273 s
+        # residence at 3.40 ms per unit) at the baseline time step: relaxation
+        # with extrusion. One replica is 340 s, about 1.2 residences, so its
+        # contact map is noisy; use ``standard`` for the map.
+        "dynamics": {"dt": 0.004, "run_units": 100000.0, "burn_in_fraction": 0.1, "sample_units": 20.0,
                      "time_compression": 1.0, "cutoffs": [1.5, 2.0, 3.0], "map_cutoff": 3.0, "map_bin": 5,
                      "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "partial_every": 250,
-                     "cases": ["extrusion", "bare", "extrusion_ep"], "replicas": 8, "seed": 3405},
+                     "cases": ["extrusion", "bare"], "replicas": 6, "seed": 3405},
     },
 }
 
@@ -609,11 +623,13 @@ def analyze(params, results):
                  "extrusion_ep": "Model, with E-P well"}[name], times.tolist(), fraction.tolist(), group=name,
                 style="connected", low=None if sem is None else (fraction - sem).tolist(),
                 high=None if sem is None else (fraction + sem).tolist()))
-            if name == main and times[-1] >= 100.0 and params["time_compression"] == 1:
+            tested = main if params["time_compression"] == 1 else "bare"    # compression does not touch a bare chain
+            if name == tested and times[-1] >= 100.0:
                 reached = True
                 at = float(np.interp(100.0, times, fraction))
                 expected = float(np.interp(100.0, lag_s, data_fraction))
-                checks.append(check("relaxation_100s", f"Sox2 - SCR two-point relaxation reached at 100 s ({main_label})",
+                tested_label = main_label if tested == main else "bare chain"
+                checks.append(check("relaxation_100s", f"Sox2 - SCR two-point relaxation reached at 100 s ({tested_label})",
                                     at, expected, evidence=EXPERIMENTAL, low=round(0.5 * expected, 3),
                                     high=round(2.0 * expected, 3), unit="fraction of plateau",
                                     note=prediction + f"Conditional on {KB1_CLOCK['time_s_per_unit'] * 1000:.2f} ms per "
@@ -629,7 +645,7 @@ def analyze(params, results):
                                    "mean square distance. Error bars +/- 1 standard error."))
     if not reached:
         findings.append("Two-point relaxation against Alexander 2019 is not tested at this scale: it needs lags of "
-                        "100 s (about {:.0f} time units) at the physical extrusion speed. Measured fraction of the "
+                        "100 s (about {:.0f} time units). Measured fraction of the "
                         "plateau: {:.2f} at 100 s and {:.2f} at 1,000 s.".format(
                             100.0 / KB1_CLOCK["time_s_per_unit"], float(np.interp(100.0, lag_s, data_fraction)),
                             float(np.interp(1000.0, lag_s, data_fraction))))
@@ -651,10 +667,10 @@ def analyze(params, results):
                         lines[tracking["floor_line"]]["mean_3d_nm"], data["mean_3d_nm"],
                         data["excess_mean_square_nm2"] / 1000, platania_square / 1000))
     record = pooled[main][0]
-    if params["time_compression"] != 1 or params["dt"] != 0.004:
-        findings.append("Exploratory settings: extrusion and unloading ran {:g} times faster than the 1 kb clock "
-                        "allows, with dt {:g} (baseline: 0.004). Treat the numbers as a first look.".format(
-                            params["time_compression"], params["dt"]))
+    if params["time_compression"] != 1:
+        findings.append("Extrusion and unloading ran {:g} times faster than the 1 kb clock allows (processivity "
+                        "unchanged), with dt {:g}. Loops then turn over faster relative to chain motion than "
+                        "they should.".format(params["time_compression"], params["dt"]))
     tau = 125 ** 2 / (3 * math.pi ** 2 * 0.08)
     findings.append("Each replica sampled {:.0f} reduced time units after burn-in, about {:.1f} relaxation times of a "
                     "125 kb segment.".format(record["time_done"] * (1 - params["burn_in_fraction"]),
