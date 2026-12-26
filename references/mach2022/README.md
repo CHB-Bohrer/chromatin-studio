@@ -73,4 +73,17 @@ fitted. `analyze_150k.py --tracks-report FOLDER/tracks-150kb-report.json` then f
 from the **shape** of the vector MSD: `MSD_vector = 2<R²>(1 − C(lag)) + 2<e²>`, so the measured
 `1 − C` is compared with the simulated vector's autocorrelation and no bead length or
 distance distribution enters. On synthetic data it recovers a known time within 10%
-(`tests/test_clock_150k.py`, `tests/test_mach2022_tracks.py`). Not yet run on the real tracks.
+(`tests/test_clock_150k.py`, `tests/test_mach2022_tracks.py`).
+
+**What the tracks show (owner's PC, 2026-12-26, code f2a37b2; a description, preliminary).**
+Groups: 1A2 = no CTCF sites, 1B1 = CTCF sites (matched to the published conditions by frame
+count and mean distance after 120 min of dTAG; the deposit has 4% to 6% more frames), and a
+third clone 1F4. The vector is 2.0 to 2.7 times wider along z than along x or y in mean
+square (4.9 times in untreated 1B1); the z excess (0.036 to 0.068 µm²) is larger than the
+whole same-locus control (0.023 µm²). **Use x and y for anything quantitative.** In-plane
+length, isotropic pair assumed, no error removed: 21.9 nm (1A2), 19.8 nm (1B1), 22.9 nm
+(1F4), against 23.9 and 22.7 nm from all three axes minus the control and 21.2 nm from the
+515 kb pair. A Gaussian vector with the measured axis variances has 2 Var(d) = 0.066 and
+0.064 µm², close to the 0.072 and 0.066 µm² measured within tracks: the "extra spread" above
+was mostly this anisotropy. The shape fit has an in-plane reading for that reason
+(`--shape-groups 1A2_120min,1B1_120min,1F4_120min`); not yet run on the real tracks.
