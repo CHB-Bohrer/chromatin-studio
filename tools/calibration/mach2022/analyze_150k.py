@@ -113,12 +113,14 @@ def segment_slices(starts, seg):
 
 
 def radial_msd(vectors, offsets, error_sd, rng):
-    """Mean over pairs and time of (d(t + lag) - d(t))^2, d = |R + e|, e Gaussian with ``error_sd`` per axis."""
+    """Mean over pairs and time of (d(t + lag) - d(t))^2, d = |R + e|, e Gaussian with ``error_sd`` per axis.
+
+    Returned with the mean and the mean square of d, which give the level the curve ends at, 2 Var(d)."""
     noisy = vectors.astype(np.float64)
     if error_sd > 0:
         noisy = noisy + rng.normal(0.0, error_sd, noisy.shape)
     distance = np.sqrt(np.sum(noisy * noisy, axis=2))
-    return np.array([np.mean((distance[o:] - distance[:-o]) ** 2) for o in offsets])
+    return np.array([np.mean((distance[o:] - distance[:-o]) ** 2) for o in offsets]), float(distance.mean()), float(np.mean(distance ** 2))
 
 
 def fit_time(lag_units, msd_um2, lag_s, target_um2, window):
@@ -221,14 +223,14 @@ def main(argv=None):
               "R2_all": float(seg_r2.mean()), "R2_sem_over_segments": float(seg_r2.std(ddof=1) / math.sqrt(len(seg_r2))) if len(seg_r2) > 1 else None,
               "fits": []}
 
-    curves = {}                                       # (condition, scale) -> per-segment radial MSD in bead units, at the central length
+    curves = {}                                       # (condition, scale) -> per segment: radial MSD, mean and mean square of d (bead units)
 
     def curves_for(condition, scale, length_um):
         key = (condition, scale)
         if key not in curves:
             sd = math.sqrt(error_ms * scale / 3.0) / length_um
-            curves[key] = np.concatenate([np.array([radial_msd(run["vectors"][:, s], offsets, sd, rng) for s in run["segments"]])
-                                          for run in runs])
+            rows = [radial_msd(run["vectors"][:, s], offsets, sd, rng) for run in runs for s in run["segments"]]
+            curves[key] = (np.array([r[0] for r in rows]), np.array([r[1] for r in rows]), np.array([r[2] for r in rows]))
         return curves[key]
 
     for label, condition, source in ANALYSES:
@@ -241,7 +243,17 @@ def main(argv=None):
             groups = [("all", np.arange(len(seg_r2)))] + ([(run["name"], np.flatnonzero(owner == i)) for i, run in enumerate(runs)]
                                                           if len(runs) > 1 and scale == scales[0] else [])
             length_all = math.sqrt(corrected / seg_r2.mean())           # micrometres per bead unit
-            seg_msd = curves_for(condition, scale, length_all)
+            seg_msd, seg_mean, seg_square = curves_for(condition, scale, length_all)
+            # Where the curve ends: twice the variance of the distance. A fit by amplitude has a meaning only if the model's
+            # distance, seen with the same error, spreads as widely as the measured one.
+            simulated_plateau = 2.0 * (seg_square.mean() - seg_mean.mean() ** 2) * length_all ** 2
+            measured_mean = reference["distance_by_condition"][condition].get("mean_um")
+            measured_plateau = None if measured_mean is None else 2.0 * (measured_ms - float(measured_mean) ** 2)
+            over = [float(t) for t, v in zip(lag_s, target) if v > 1.1 * simulated_plateau]      # 10%: the end of a curve is noisy
+            entry["plateau"] = {"simulated_um2": float(simulated_plateau), "measured_twice_variance_um2": measured_plateau,
+                                "measured_over_simulated": None if measured_plateau is None else float(measured_plateau / simulated_plateau),
+                                "measured_curve_max_um2": float(max(target)),
+                                "measured_curve_10pct_above_simulated_plateau_from_s": min(over) if over else None}
             for name, index in groups:
                 length = math.sqrt(corrected / seg_r2[index].mean())
                 result = {"length_nm": 1000 * length}
@@ -284,6 +296,16 @@ def main(argv=None):
                 line += f"; 95% length {boot['length_nm'][0]:.2f}-{boot['length_nm'][2]:.2f}"
                 if boot["time_s"]:
                     line += f", time {1000 * boot['time_s'][0]:.2f}-{1000 * boot['time_s'][2]:.2f} ms"
+            print(line)
+    for entry in report["fits"]:
+        if entry["error_scale"] == scales[0]:
+            plateau = entry["plateau"]
+            line = f"[{entry['label']}] level the curve ends at, 2 Var(d): simulation {plateau['simulated_um2']:.4f} um2"
+            if plateau["measured_twice_variance_um2"] is not None:
+                line += f", measurement {plateau['measured_twice_variance_um2']:.4f} (ratio {plateau['measured_over_simulated']:.2f})"
+            if plateau["measured_curve_10pct_above_simulated_plateau_from_s"] is not None:
+                line += (f"; the measured curve lies more than 10% above the simulation's level from {plateau['measured_curve_10pct_above_simulated_plateau_from_s']:g} s on: "
+                         "no time per unit can match its amplitude, read the fitted time as a symptom")
             print(line)
     print("PRELIMINARY unless the sampling check at this separation says otherwise.")
     print(os.path.join(args.out, "clock-150k-report.json"))
