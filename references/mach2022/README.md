@@ -55,4 +55,22 @@ script's report). Next step that
 can separate the causes: the deposited trajectories with one estimator for data and model.
 The deposit is one file, `Mach_et_al_NG_2022.zip` (139,210,096 bytes);
 `tools/calibration/mach2022/inspect_tracks.py --zip PATH --download` fetches it with a
-checksum and lists its contents (not in the repository, not yet inspected).
+checksum and lists its contents (not in the repository).
+
+**The deposited tracks (listed on the owner's PC, 2026-12-26).** 564 files, 434 MB unpacked.
+`two_colors/` holds 108 tables of the two-label pair, one row per frame: `x, y, z` (the vector
+between the labels, µm), `frame`, `cell`, `track`, `uniqueid`, `distance`, `sigma_x, sigma_y,
+sigma_z, sigma_d`, `chromatic_correction`, `filename`; clone and minutes of dTAG treatment are
+in the file name (`..._two_colour_1B1_0min_1_...`). `multi-operators/` holds single-label
+tracks with and without correction for cell motion (227 files each), not used here.
+
+`tools/calibration/mach2022/analyze_tracks.py --zip PATH --out FOLDER` reads the two-colour
+tables straight from the zip and describes each clone and treatment: which published
+condition it reproduces (frame count and mean distance), the variance of the distance split
+into within and between tracks, how non-Gaussian the vector is, the mean square by half hour
+of the movie, and the vector and radial MSD, pooled and as a mean over tracks. Nothing is
+fitted. `analyze_150k.py --tracks-report FOLDER/tracks-150kb-report.json` then fits a time
+from the **shape** of the vector MSD: `MSD_vector = 2<R²>(1 − C(lag)) + 2<e²>`, so the measured
+`1 − C` is compared with the simulated vector's autocorrelation and no bead length or
+distance distribution enters. On synthetic data it recovers a known time within 10%
+(`tests/test_clock_150k.py`, `tests/test_mach2022_tracks.py`). Not yet run on the real tracks.

@@ -59,6 +59,12 @@ class Clock150kb(unittest.TestCase):
         row = {"n_frames": int(distance.size), "mean_um": float(distance.mean()), "median_um": float(np.median(distance)),
                "mean_square_um2": float(np.mean(distance ** 2))}
         per_track = {"lag_s": lag_s, "mean_um2": curve}
+        # the same "measurement" as analyze_tracks.py would report it: the vector MSD, pooled
+        self.tracks = os.path.join(self.folder.name, "tracks-150kb-report.json")
+        with open(self.tracks, "w", encoding="utf-8") as handle:
+            json.dump({"conditions": {"-CTCF-RAD21": "clone_120min"},
+                       "groups": {"clone_120min": {"lag_s": lag_s, "mean_square_um2": row["mean_square_um2"],
+                                                   "vector_msd_um2": [float(np.mean(np.sum((noisy[o:] - noisy[:-o]) ** 2, axis=2))) for o in steps]}}}, handle)
         self.reference = os.path.join(self.folder.name, "reference.json")
         with open(self.reference, "w", encoding="utf-8") as handle:
             json.dump({"control_same_locus": {"mean_square_um2": self.error_ms},
@@ -114,6 +120,22 @@ class Clock150kb(unittest.TestCase):
         plateau = self.run_fit()["fits"][0]["plateau"]
         self.assertGreater(plateau["measured_over_simulated"], 1.3)
         self.assertIsNotNone(plateau["measured_curve_10pct_above_simulated_plateau_from_s"])
+
+    def test_shape_fit_recovers_the_time_without_a_length(self):
+        report = self.run_fit("--tracks-report", self.tracks, "--shape-window", "2.5,60")
+        self.assertAlmostEqual(report["vector_autocorrelation"]["acf"][0], math.exp(-self.INTERVAL / 300.0), delta=0.01)
+        fits = {(entry["condition"], entry.get("error_scale")): entry for entry in report["shape_fits"]}
+        fit = fits[("-CTCF-RAD21", 1.0)]
+        self.assertEqual(fit["error_from"], "published summary")
+        self.assertAlmostEqual(fit["time_s"], self.TIME_S, delta=0.1 * self.TIME_S)
+        self.assertFalse(fit["boundary_optimum"])
+        self.assertLess(fit["log_rmse"], 0.05)
+        self.assertIn("skipped", fits[("+CTCF-RAD21", None)])                     # no group for it in the tracks report
+        two = self.run_fit("--tracks-report", self.tracks, "--shape-window", "2.5,60;2.5,30")
+        self.assertEqual(sorted({tuple(e["window_s"]) for e in two["shape_fits"] if "window_s" in e}), [(2.5, 30.0), (2.5, 60.0)])
+        # less error assumed: more of the measured change is read as motion, so the clock comes out faster
+        self.assertLess(fits[("-CTCF-RAD21", 0.75)]["time_s"], fit["time_s"])
+        self.assertEqual(self.run_fit()["shape_fits"], [])                         # without the tracks report nothing is fitted by shape
 
     def test_error_scale_moves_the_length_the_expected_way(self):
         report = self.run_fit()
