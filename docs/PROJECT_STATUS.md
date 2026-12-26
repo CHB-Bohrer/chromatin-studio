@@ -6,6 +6,14 @@ The application is a functioning local research prototype with a visual model bu
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
 
+## Clock at 150 kb: the owner chose the long run; driver for it written (2026-12-26, night)
+
+**Decision.** The owner picked "Long GPU run, then decide" on 2026-12-26 (card: long run and then decide / keep 3.40 ms and no run / switch to about 4.7 ms now). `KB1_CLOCK` stays as it is until they have seen the result.
+
+**Built.** `tools/calibration/jusuf2026-clock/long_70k.py`: continues the saved 70,000-bead trajectories in chunks through the unchanged runner (`run_70k.py --mode prodcont`, same frozen source and model), one GPU process at a time, restartable by the same command, with the GPU lock, heat pause and memory-clock stop of `tools/calibration/gpu_guard.py`, a disk check and a stop file. Checked in the cloud only against a stand-in runner (`tests/test_long_70k.py`, 10 tests): time bookkeeping identical to the runner's rule, alternating chunks, failed and interrupted segments, heat pause, memory clock, lock, disk. **Not run on a GPU**; the first chunk on the owner's PC is that test.
+
+**Plan.** Stage 1: both saved runs from 250,000 to 1,000,000 production units (750,000 more each; 12.6 GB of frames; about 2.2 days at 2,000 steps per second, a lower bound). Then: relaxation time at 150 kb from `sampling_70k.py --sep 150`, the free-error fit with every lag the longer run covers, and from the measured relaxation time the final length (15 relaxation times in all) and a third trajectory from a different kind of starting state, whose design is still open.
+
 ## Clock at 150 kb: with the in-plane error fitted, 4.6 to 6.2 ms per unit in all three clones (2026-12-26, evening)
 
 **What ran.** On the owner's PC: `analyze_150k.py ... --shape-groups 1A2_120min,1B1_120min,1F4_120min --shape-window "30,300;30,150;30,420"` at main ee74c4c (analysis of saved frames, exit 0, output `<runs_dir>/1kb-clock/mach150-shape-free`). No simulation, no GPU. Preliminary.
