@@ -64,6 +64,10 @@ class Clock150kb(unittest.TestCase):
         with open(self.tracks, "w", encoding="utf-8") as handle:
             json.dump({"conditions": {"-CTCF-RAD21": "clone_120min"},
                        "groups": {"clone_120min": {"lag_s": lag_s, "mean_square_um2": row["mean_square_um2"],
+                                                   "mean_square_by_axis_um2": np.mean(noisy ** 2, axis=(0, 1)).tolist(),
+                                                   "mean_sigma_x_y_z_d_um": [math.sqrt(self.error_ms / 3)] * 4,
+                                                   "vector_msd_by_axis_um2": [[float(np.mean((noisy[o:, :, a] - noisy[:-o, :, a]) ** 2)) for o in steps]
+                                                                              for a in range(3)],
                                                    "vector_msd_um2": [float(np.mean(np.sum((noisy[o:] - noisy[:-o]) ** 2, axis=2))) for o in steps]}}}, handle)
         self.reference = os.path.join(self.folder.name, "reference.json")
         with open(self.reference, "w", encoding="utf-8") as handle:
@@ -124,17 +128,24 @@ class Clock150kb(unittest.TestCase):
     def test_shape_fit_recovers_the_time_without_a_length(self):
         report = self.run_fit("--tracks-report", self.tracks, "--shape-window", "2.5,60")
         self.assertAlmostEqual(report["vector_autocorrelation"]["acf"][0], math.exp(-self.INTERVAL / 300.0), delta=0.01)
-        fits = {(entry["condition"], entry.get("error_scale")): entry for entry in report["shape_fits"]}
-        fit = fits[("-CTCF-RAD21", 1.0)]
-        self.assertEqual(fit["error_from"], "published summary")
+        fits = {(entry["condition"], entry.get("axes"), entry.get("error_assumed")): entry for entry in report["shape_fits"]}
+        fit = fits[("-CTCF-RAD21", "xyz", "control x1")]
         self.assertAlmostEqual(fit["time_s"], self.TIME_S, delta=0.1 * self.TIME_S)
         self.assertFalse(fit["boundary_optimum"])
         self.assertLess(fit["log_rmse"], 0.05)
-        self.assertIn("skipped", fits[("+CTCF-RAD21", None)])                     # no group for it in the tracks report
-        two = self.run_fit("--tracks-report", self.tracks, "--shape-window", "2.5,60;2.5,30")
-        self.assertEqual(sorted({tuple(e["window_s"]) for e in two["shape_fits"] if "window_s" in e}), [(2.5, 30.0), (2.5, 60.0)])
+        self.assertNotIn("length_nm", fit)
+        self.assertIn("skipped", fits[("+CTCF-RAD21", None, None)])               # no group for it in the tracks report
         # less error assumed: more of the measured change is read as motion, so the clock comes out faster
-        self.assertLess(fits[("-CTCF-RAD21", 0.75)]["time_s"], fit["time_s"])
+        self.assertLess(fits[("-CTCF-RAD21", "xyz", "control x0.75")]["time_s"], fit["time_s"])
+        # the two axes of the image plane alone give the same time, and a length under the assumption of an isotropic pair
+        plane = fits[("-CTCF-RAD21", "xy", "(sigma_x^2 + sigma_y^2) x1")]
+        self.assertAlmostEqual(plane["time_s"], self.TIME_S, delta=0.1 * self.TIME_S)
+        self.assertAlmostEqual(plane["length_nm"], 1000 * self.LENGTH_UM, delta=0.6)          # within 3%
+        self.assertGreater(fits[("-CTCF-RAD21", "xy", "(sigma_x^2 + sigma_y^2) x0")]["length_nm"], plane["length_nm"])
+        self.assertAlmostEqual(plane["z_over_mean_xy"], 1.0, delta=0.1)
+        two = self.run_fit("--tracks-report", self.tracks, "--shape-window", "2.5,60;2.5,30", "--shape-groups", "clone_120min,absent")
+        self.assertEqual(sorted({tuple(e["window_s"]) for e in two["shape_fits"] if "window_s" in e}), [(2.5, 30.0), (2.5, 60.0)])
+        self.assertEqual([e["condition"] for e in two["shape_fits"] if "skipped" in e], ["absent"])
         self.assertEqual(self.run_fit()["shape_fits"], [])                         # without the tracks report nothing is fitted by shape
 
     def test_error_scale_moves_the_length_the_expected_way(self):
