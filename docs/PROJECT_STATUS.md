@@ -6,6 +6,18 @@ The application is a functioning local research prototype with a visual model bu
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
 
+## Clock at 150 kb: with the in-plane error fitted, 4.6 to 6.2 ms per unit in all three clones (2026-12-26, evening)
+
+**What ran.** On the owner's PC: `analyze_150k.py ... --shape-groups 1A2_120min,1B1_120min,1F4_120min --shape-window "30,300;30,150;30,420"` at main ee74c4c (analysis of saved frames, exit 0, output `<runs_dir>/1kb-clock/mach150-shape-free`). No simulation, no GPU. Preliminary.
+
+**Numbers (`error free` lines; windows 30 to 150 / 300 / 420 s; 5 / 10 / 14 lags).** Time per unit: 1A2 4.635 / 4.931 / 5.346 ms; 1B1 4.717 / 5.715 / 6.178 ms; 1F4 5.023 / 5.322 / 5.519 ms. Fitted in-plane error: 0.0100 / 0.0106 / 0.0114; 0.0114 / 0.0127 / 0.0132; 0.0111 / 0.0117 / 0.0120 µm² (71 to 81 nm per axis). Bead length: 20.68 / 20.61 / 20.51; 18.32 / 18.14 / 18.07; 21.60 / 21.54 / 21.50 nm. Log RMSE 0.003 to 0.041; slopes simulated 0.479 to 0.496, measured 0.464 to 0.496. Errors fitting almost as well (within 0.01 log RMSE) give times from 4.13 to 6.77 ms over all nine fits. No optimum at an edge.
+
+**Against the 515 kb pair (same frames, earlier entries).** 4.41 ms on all frames (window 20 to 80 s), 4.11 to 4.70 ms by quarter; working value 3.40 ms (all acquisitions); 1.9 and 4.0 ms for the two acquisition sets. The data sets meet near 4.5 to 5 ms. Every 150 kb fit is 36% to 82% above 3.40 ms.
+
+**Limits.** Time grows with the window (+15%, +31%, +10% from 150 s to 420 s). The fitted error term also absorbs any fast motion the chain lacks. Clones differ by up to 16%. Simulated side: two trajectories, 150-bead vector at 0.44 of its correlation at the longest lag; only the first 420 s of 1,980 measured seconds are covered.
+
+**Not changed.** `KB1_CLOCK` (21.3 nm, 3.40 ms, needs review). The owner was asked on 2026-12-26 how to proceed (long run, keep, or move the working value).
+
 ## Clock at 150 kb: in-plane shape fit gives 2 to 6 ms per unit, limited by an unknown in-plane error (2026-12-26, later)
 
 **What ran.** On the owner's PC (analysis of saved frames, one core, about 6 min each, exit 0): `analyze_150k.py --tracks-report` at f2a37b2 (all three axes) and at 4f0e060 with `--shape-groups 1A2_120min,1B1_120min,1F4_120min` (in-plane). In the cloud: arithmetic on the printed values. No simulation, no GPU. Preliminary (150-bead vector keeps 0.44 of its correlation at the longest lag, 125,000 units).
