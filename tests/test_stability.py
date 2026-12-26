@@ -80,13 +80,14 @@ class CollapseLimit(unittest.TestCase):
 
 class Reporting(unittest.TestCase):
     def test_presets(self):
-        """Only the published enhancer-promoter stickiness of the Jusuf 2026 model is above the limit."""
+        """Only the published enhancer-promoter stickiness of the Jusuf 2026 model is above the limit,
+        and since 2026-12-26 only the preset that is named after it carries that well."""
         flagged = {}
         for preset in PRESETS:
             report = stability.attraction_stability(preset_config(preset["id"]))
             if report["unstable"]:
                 flagged[preset["id"]] = [row["states"] for row in report["unstable"]]
-        self.assertEqual(flagged, {"coarse_1kb": [["EP"]], "jusuf2026_1kb": [["EP"]]})
+        self.assertEqual(flagged, {"jusuf2026_1kb_published": [["EP"]]})
 
     def test_validation_and_engine_warn_without_changing_anything(self):
         config = small_model(1.5)
@@ -112,7 +113,8 @@ class Reporting(unittest.TestCase):
 
     def test_command_line_reports_and_signals(self):
         self.assertEqual(stability.main(["--preset", "nuclear"]), 0)
-        self.assertEqual(stability.main(["--preset", "jusuf2026_1kb"]), 1)
+        self.assertEqual(stability.main(["--preset", "jusuf2026_1kb"]), 0)
+        self.assertEqual(stability.main(["--preset", "jusuf2026_1kb_published"]), 1)
 
 
 if __name__ == "__main__":

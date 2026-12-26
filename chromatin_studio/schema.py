@@ -108,7 +108,8 @@ def default_config():
 # replaying earlier results; they are not the scale of new work (owner, 2026-12-05).
 PRESETS = [
     {"id": "coarse_1kb", "group": "main", "name": "1 kb working model · 2 Mb", "description": "The main model: Jusuf et al. 2026 polymer and loop extrusion at 1 kb per bead, with five nucleosome sites inside every bead (occupancy, marks and bound factors per site), a TF, a coactivator that writes H3K27ac, an HP1 reader on an H3K9me3 domain and one transcribed gene. Rates are illustrative; no fitted clock."},
-    {"id": "jusuf2026_1kb", "group": "main", "name": "Jusuf 2026 polymer · 2 Mb at 1 kb", "description": "One 2 Mb unit of the Jusuf et al. 2026 loop-extrusion model: 1 kb beads, their bond, angle and soft-core forces, 14 CTCF sites with capture probabilities, 11 sticky enhancer/promoter elements (3 kT) and 300 kb / 240 kb extruders. Reduced time; no fitted clock."},
+    {"id": "jusuf2026_1kb", "group": "main", "name": "Jusuf 2026 polymer · 2 Mb at 1 kb", "description": "One 2 Mb unit of the Jusuf et al. 2026 loop-extrusion model: 1 kb beads, their bond, angle and soft-core forces, 14 CTCF sites with capture probabilities, 11 enhancer/promoter elements with a weak mutual attraction (0.3 kT, capped below the soft core's collapse depth; the published 3 kT is the preset below) and 300 kb / 240 kb extruders. Reduced time; no fitted clock."},
+    {"id": "jusuf2026_1kb_published", "group": "reference", "name": "Jusuf 2026 polymer · published E-P stickiness", "description": "The Jusuf 2026 polymer with its 11 sticky enhancer/promoter elements at the published strength (pair minimum 3 kT). On this engine's soft core that well is far above the collapse depth: once the elements are together in one cluster they do not separate again, and the cluster sits inside one bead's volume. Kept for comparison with the published model."},
     {"id": "sox2_locus_1kb", "group": "main", "name": "Sox2 locus · mouse ES cells · 2 Mb at 1 kb", "description": "mm10 chr3:33.65-35.65 Mb with the Sox2 start at bead 1000: the Jusuf 2026 polymer and extruders, 22 CTCF sites placed and oriented from ChIP-seq peaks and motif strand, and the working model's TF, coactivator, nucleosome sites and gene placed on the Sox2 promoter and its control region 105-112 kb away. Positions are from public data; protein, mark and gene rates are illustrative; no fitted clock."},
     {"id": "nuclear", "group": "reference", "name": "Nuclear neighborhood", "description": "96 kb at 200 bp per bead (480 nucleosome units): six species, two nuclear landmarks, writers, IDRs and cohesin."},
     {"id": "assembly", "group": "reference", "name": "Multivalent assembly", "description": "Explicit flexible sticker chains with higher-order binding on 64 kb at 200 bp per bead; no imposed bodies."},
@@ -357,7 +358,10 @@ def preset_config(identifier):
         c["chromatin"]["state_interactions"].append(
             dict(a="H3K27me3", b="H3K27me3", strength=.3, radius=1.5, min_separation=3))
     elif identifier == "jusuf2026_1kb":
-        c = jusuf2026_config()
+        c = jusuf2026_config(ep_attraction="default")
+    elif identifier == "jusuf2026_1kb_published":
+        c = jusuf2026_config(ep_attraction="published")
+        c["name"] = "Jusuf 2026 polymer · published E-P stickiness"
     elif identifier == "coarse_1kb":
         c = coarse_1kb_config()
     elif identifier == "sox2_locus_1kb":
@@ -414,11 +418,63 @@ NUCLEOSOMES_PER_KB = 5
 # Pair-well depth that makes the combined E-P pair minimum -3 kT with
 # repulsion 6 (peak 3 kT) and radius 2: solved numerically (minimum at r = 0.82).
 JUSUF2026_EP_STRENGTH = 4.8
+# Capped depth, as a share of the depth the bounded soft core can balance at the well's radius
+# (repulsion/2 * (bead diameter/radius)^3, see stability.py): 0.3 kT at radius 2 on the 1 kb chain.
+JUSUF2026_EP_CAP_FRACTION = 0.8
+JUSUF2026_EP_MODES = ("published", "capped")
+# What the presets ``jusuf2026_1kb`` and ``coarse_1kb`` use. Changed from "published" to "capped"
+# on 2026-12-26 (hub test in tools/calibration/ep-stickiness); set it back to restore the earlier
+# presets exactly. ``jusuf2026_1kb_published`` keeps the published well under its own name.
+JUSUF2026_EP_DEFAULT = "capped"
+
+
+def jusuf2026_ep_rule(mode="published", *, bond_length=1.0, repulsion=None, bead_diameter=None):
+    """The well between sticky enhancer/promoter beads of the Jusuf 2026 layout.
+
+    ``published``: 4.8 kT at radius 2, the depth that reproduces the published pair minimum of
+    -3 kT on this engine's soft core. It is 12.8 times the depth that core can balance: the 11
+    beads, once together, did not separate in any test run (tools/calibration/ep-stickiness).
+
+    ``capped``: ``JUSUF2026_EP_CAP_FRACTION`` of the collapse depth at the same radius (0.3 kT on
+    the 1 kb chain; pair minimum about -0.17 kT). Bounded for any number of beads, and far weaker
+    than the published stickiness.
+    """
+    if mode not in JUSUF2026_EP_MODES:
+        raise ValueError(f"E-P attraction mode must be one of {JUSUF2026_EP_MODES}.")
+    radius = JUSUF2026["attraction_radius"] * float(bond_length)
+    strength = JUSUF2026_EP_STRENGTH
+    if mode == "capped":
+        core = 2.0 * JUSUF2026["repulsion_kT"] if repulsion is None else float(repulsion)
+        diameter = float(bond_length) if bead_diameter is None else float(bead_diameter)
+        strength = round(JUSUF2026_EP_CAP_FRACTION * core / 2.0 * (diameter / radius) ** 3, 6)
+    return {"a": "EP", "b": "EP", "strength": strength, "radius": radius, "min_separation": 3}
+
+
+def jusuf2026_ep_mode(ep_attraction):
+    """``ep_attraction`` as given to the model builders -> "published", "capped" or None (no well).
+
+    ``True`` keeps its earlier meaning, the published well, so that existing callers and recorded
+    studies are unchanged. ``"default"`` is the presets' choice (``JUSUF2026_EP_DEFAULT``).
+    """
+    if ep_attraction is True:
+        return "published"
+    if ep_attraction in (False, None, "none"):
+        return None
+    if ep_attraction == "default":
+        return JUSUF2026_EP_DEFAULT
+    if ep_attraction in JUSUF2026_EP_MODES:
+        return ep_attraction
+    raise ValueError(f"ep_attraction must be True, False, 'default' or one of {JUSUF2026_EP_MODES}.")
 
 
 def jusuf2026_config(start=0, end=2000, bp_per_bead=1000, mechanics="jusuf2026",
                      step_rate=None, cohesin=True, ep_attraction=True):
     """The Jusuf 2026 genomic layout on beads [start, end) of the 2 Mb unit.
+
+    ep_attraction: the well between the sticky elements, see ``jusuf2026_ep_rule``. ``True`` or
+    ``"published"`` (4.8 kT, pair minimum -3 kT), ``"capped"`` (below the soft core's collapse
+    depth), ``"default"`` (what the presets use) or ``False``.
+
 
     mechanics="jusuf2026" maps the source polymer forces (1 kb beads).
     mechanics="nucleosome_unit" keeps this repository's 200 bp default
@@ -479,10 +535,11 @@ def jusuf2026_config(start=0, end=2000, bp_per_bead=1000, mechanics="jusuf2026",
         speed = 0.02 if step_rate is None else step_rate
     else:
         raise ValueError("mechanics must be jusuf2026 or nucleosome_unit.")
-    if ep_attraction:
-        chrom["state_interactions"] = [{"a": "EP", "b": "EP", "strength": JUSUF2026_EP_STRENGTH,
-                                        "radius": src["attraction_radius"] * chrom["bond_length"],
-                                        "min_separation": 3}]
+    mode = jusuf2026_ep_mode(ep_attraction)
+    if mode:
+        chrom["state_interactions"] = [jusuf2026_ep_rule(mode, bond_length=chrom["bond_length"],
+                                                         repulsion=chrom["repulsion"],
+                                                         bead_diameter=chrom.get("bead_diameter"))]
     # Processivity is the mean loop (both legs): each leg moves processivity/2
     # on average before unloading, so off_rate = step_rate / (processivity/2 in beads).
     legs = src["processivity_kb"] * 1000 // 2 // bp_per_bead
@@ -515,19 +572,23 @@ P300_BEAD_RATES_K5 = {"kinds": ["unmodified", "H3K27ac"], "classes": {k: {"on": 
 INTERIOR_SPREAD_FACTOR_K5 = 1.72
 
 
-def coarse_1kb_config():
+def coarse_1kb_config(ep_attraction="default"):
     """The main 1 kb model: Jusuf 2026 baseline plus explicit regulation.
+
+    ep_attraction: as in ``jusuf2026_config``; ``"published"`` restores the 4.8 kT well this
+    model had until 2026-12-26.
 
     Every bead holds NUCLEOSOMES_PER_KB nucleosome sites (200 bp repeat).
     Marks, occupancy and factor binding are per site; forces are per bead and
     attraction wells are weighted by the marked fraction and summed. Protein,
     mark and gene rates are illustrative placeholders, not calibrated values.
     """
-    c = jusuf2026_config()
+    c = jusuf2026_config(ep_attraction=ep_attraction)
     c["name"] = "1 kb working model · 2 Mb"
     chrom = c["chromatin"]
     chrom["nucleosomes_per_bead"] = NUCLEOSOMES_PER_KB
     chrom["state_interaction_combination"] = "sum"
+    chrom.setdefault("state_interactions", [])
     gene = {"id": "gene_a", "name": "Gene A", "start": 776, "end": 800,
             "on_rate": 0.3, "off_rate": 0.2, "initiation_rate": 1.0, "elongation_rate": 3.0,
             "processing_rate": 0.5, "rna_decay_rate": 0.03, "activator_species": "activator",

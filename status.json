@@ -60,7 +60,7 @@
           {
             "name": "Chromatin mechanics",
             "state": "built",
-            "note": "Bead-spring polymer with bending stiffness, soft repulsion, state-selective attraction and adjustable confinement. The main model uses 1 kb per bead with the published polymer and loop-extrusion baseline of Jusuf et al. 2026, which this project extends with explicit TFs, coactivators and transcription; 200 bp models are kept as a calibration reference. Soft potentials do not preserve topology: with the default settings strands pass through each other freely, and this is now counted directly. Because the repulsion is bounded, attraction between beads has a ceiling above which large groups of attracting beads pack without limit; the simulator now reports any model above it."
+            "note": "Bead-spring polymer with bending stiffness, soft repulsion, state-selective attraction and adjustable confinement. The main model uses 1 kb per bead with the published polymer and loop-extrusion baseline of Jusuf et al. 2026, which this project extends with explicit TFs, coactivators and transcription; 200 bp models are kept as a calibration reference. Soft potentials do not preserve topology: with the default settings strands pass through each other freely, and this is now counted directly. Because the repulsion is bounded, attraction between beads has a ceiling above which large groups of attracting beads pack without limit; the simulator now reports any model above it. The generic enhancer-promoter stickiness of the baseline model was above that ceiling; the supplied 1 kb models now use a capped version, and the published strength is kept as a separate preset."
           },
           {
             "name": "Proteins and multivalent assemblies",
