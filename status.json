@@ -4,7 +4,7 @@
   "tagline": "A visual builder and simulator for chromatin, reacting proteins, histone marks, cohesin and transcription.",
   "kind": "Research software",
   "stage": "Research prototype",
-  "as_of": "2026-12-25",
+  "as_of": "2026-12-26",
   "repo": "CHB-Bohrer/chromatin-studio",
   "links": [
     {
@@ -37,8 +37,8 @@
       "label": "current release"
     },
     {
-      "value": "485 passed",
-      "label": "Python tests on the development branch (25 Dec 2026; 8 platform-dependent skips, no GPU). Browser interface tests: 86 of 86 pass"
+      "value": "498 passed",
+      "label": "Python tests on the development branch (26 Dec 2026; 8 platform-dependent skips, no GPU). Browser interface tests: 86 of 86 pass"
     },
     {
       "value": "21",
@@ -125,7 +125,7 @@
           {
             "name": "Influence between regions",
             "state": "partial",
-            "note": "In development, not yet released: a readout that perturbs one region (delete a CTCF site, erase a mark, switch an enhancer off) and measures the change everywhere else, from runs that start from the same state, with an untouched control. First short runs found 12 of 14 CTCF deletions at their own site with a clean control; two companion tests showed that strands cross freely with the default soft repulsion and that a 2 Mb chain alone in its sphere matches a much larger chain only up to a few tens of kb. These numbers are preliminary: the runs were short, and every report now grades its own sampling. Longer versions sized from measured relaxation times, with the region placed among filler beads, are written and not yet run. All numerical, in reduced units; the gene-and-enhancer scan has not been run."
+            "note": "In development, not yet released: a readout that perturbs one region (delete a CTCF site, erase a mark, switch an enhancer off) and measures the change everywhere else, from runs that start from the same state, with an untouched control. First short runs found 12 of 14 CTCF deletions at their own site with a clean control; two companion tests showed that strands cross freely with the default soft repulsion and that a 2 Mb chain alone in its sphere matches a much larger chain only up to a few tens of kb. These numbers are preliminary: the runs were short, and every report now grades its own sampling. Longer versions sized from measured relaxation times, with the region placed among filler beads, are written and not yet run. In the longer domain test the marked domains are held together by explicit reader proteins that bind marked chromatin at several sites and so bridge it, instead of a direct attraction between beads; only short design trials of this have run, and the reader is not calibrated to a real protein. All numerical, in reduced units; the gene-and-enhancer scan has not been run."
           },
           {
             "name": "Cluster and headless runs",
