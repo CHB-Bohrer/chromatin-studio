@@ -1,10 +1,14 @@
 # Chromatin Studio project status
 
-Last reviewed: **2026-12-25**. Application: **0.10.0**. Configuration format: **0.1**.
+Last reviewed: **2026-12-26**. Application: **0.10.0**. Configuration format: **0.1**.
 
 The application is a functioning local research prototype with a visual model builder, coupled simulation, live inspection, tests and an editable tutorial. The latest completed feature work is the 1 kb bead interior: nucleosome sites inside each 1 kb bead, with the 1 kb model as the default. The current development task is preparing the project for sharing and making its state understandable to future contributors.
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
+
+## Clock at 150 kb: deposited tracks listed; track analysis and a shape fit written (2026-12-26)
+
+The deposit of Mach et al. 2022 is on the owner's PC (139,210,096 bytes, MD5 matches the record; `<runs_dir>/1kb-clock/mach2022-tracks`). Listing: 564 files; `two_colors/` has 108 tables with the vector between the two labels per frame (columns in `references/mach2022/README.md`). Written and tested on synthetic data in the cloud, **not yet run on the real tracks**: `tools/calibration/mach2022/analyze_tracks.py` (describes each clone and treatment: published condition it reproduces, variance of the distance within and between tracks, non-Gaussianity, mean square by half hour, vector and radial MSD) and `analyze_150k.py --tracks-report` (time from the shape of the vector MSD against the simulated vector's autocorrelation; no bead length enters; recovers a known time within 10% on synthetic data, and the error scale moves it by about 10% where the radial fit moved by 20% to 40%). `inspect_tracks.py` now sets UTF-8 output itself (the Windows console could not print some bytes). Checks: `tests.test_mach2022_tracks` (new), `tests.test_clock_150k` (6), `tests.test_mach2022_inspect_tracks` pass. No simulation, no GPU. Next: run both on the PC, one core, under 1 GB.
 
 ## Clock at 150 kb, preliminary fit on the saved frames: a length, no usable time (2026-12-25, late night)
 

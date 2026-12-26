@@ -104,6 +104,12 @@ def separation_vectors(folder, sep, edge, stride, frames_option, allow_partial):
                              "status": manifest["status"], "pairs": int(len(starts))}
 
 
+def vector_products(vectors, offsets):
+    """Mean over pairs and time of R(t) . R(t + lag) for each lag; divided by <R^2> it is the vector's autocorrelation."""
+    v = vectors.astype(np.float64)
+    return np.array([np.mean(np.sum(v[o:] * v[:-o], axis=2)) for o in offsets])
+
+
 def segment_slices(starts, seg):
     """Groups of pairs whose first beads lie in the same stretch of ``seg`` beads."""
     keys = (starts - starts[0]) // seg
@@ -187,6 +193,8 @@ def main(argv=None):
     parser.add_argument("--error-scales", default="1,0.75,1.25", help="multiples of the measured mean-square error; the first is the fit")
     parser.add_argument("--allow-partial", action="store_true")
     parser.add_argument("--seed", type=int, default=11, help="seed of the added localization error and of the resampling")
+    parser.add_argument("--tracks-report", default=None, help="tracks-150kb-report.json of analyze_tracks.py: also fit the time from the SHAPE of the vector MSD")
+    parser.add_argument("--shape-window", default="30,300;30,150", help="fit windows of the shape fit, seconds; several separated by ;")
     args = parser.parse_args(argv)
 
     with open(args.reference, encoding="utf-8") as handle:
@@ -232,6 +240,50 @@ def main(argv=None):
             rows = [radial_msd(run["vectors"][:, s], offsets, sd, rng) for run in runs for s in run["segments"]]
             curves[key] = (np.array([r[0] for r in rows]), np.array([r[1] for r in rows]), np.array([r[2] for r in rows]))
         return curves[key]
+
+    # The vector's autocorrelation C(lag): what the measured vector MSD can be compared with by shape alone.
+    seg_dot = np.concatenate([np.array([vector_products(run["vectors"][:, s], offsets) for s in run["segments"]]) for run in runs])
+    acf = seg_dot.mean(0) / seg_r2.mean()
+    report["vector_autocorrelation"] = {"lag_units": [float(v) for v in lag_units], "acf": [float(v) for v in acf],
+                                        "note": "no mean removed; pairs pooled over chain segments of all trajectories"}
+    report["shape_fits"] = []
+    if args.tracks_report:
+        with open(args.tracks_report, encoding="utf-8") as handle:
+            tracks = json.load(handle)
+        shape_windows = [tuple(float(v) for v in part.split(",")) for part in args.shape_window.split(";")]
+        shape_rng = np.random.default_rng(args.seed + 1)             # its own stream: the fits below keep their numbers
+        control_group = tracks["conditions"].get("control")
+        track_error = float(tracks["groups"][control_group]["mean_square_um2"]) if control_group else error_ms
+        for condition in ("-CTCF-RAD21", "+CTCF-RAD21"):
+            key = tracks["conditions"].get(condition)
+            if key is None:
+                report["shape_fits"].append({"condition": condition, "skipped": "no group of the tracks report reproduces this condition"})
+                continue
+            group = tracks["groups"][key]
+            keep = [i for i, v in enumerate(group["vector_msd_um2"]) if v is not None]
+            lag_s = np.array([group["lag_s"][i] for i in keep])
+            vector_msd = np.array([group["vector_msd_um2"][i] for i in keep])
+            for shape_window, scale in [(w, x) for w in shape_windows for x in scales]:
+                # MSD_vector = 2 <R^2> (1 - C) + 2 <e^2>, and the measured mean square is <R^2> + <e^2>
+                loss = (vector_msd - 2 * track_error * scale) / (2 * (group["mean_square_um2"] - track_error * scale))
+                entry = {"condition": condition, "group": key, "error_scale": scale, "error_mean_square_um2": track_error,
+                         "error_from": "same-locus control in the tracks" if control_group else "published summary",
+                         "window_s": list(shape_window), "lag_s": lag_s.tolist(), "measured_one_minus_acf": loss.tolist()}
+                try:
+                    if np.any(loss[(lag_s >= shape_window[0]) & (lag_s <= shape_window[1])] <= 0):
+                        raise ValueError("the error assumed is larger than the measured change at a lag inside the window")
+                    entry.update(fit_time(lag_units, 1.0 - acf, lag_s, loss, shape_window))
+                    times = []
+                    for _ in range(args.bootstrap):
+                        pick = shape_rng.choice(len(seg_r2), len(seg_r2))
+                        try:
+                            times.append(fit_time(lag_units, 1.0 - seg_dot[pick].mean(0) / seg_r2[pick].mean(), lag_s, loss, shape_window)["time_s"])
+                        except ValueError:
+                            pass
+                    entry["bootstrap_segments_time_s"] = quantiles(times) if times else None
+                except ValueError as error:
+                    entry["time_error"] = str(error)
+                report["shape_fits"].append(entry)
 
     for label, condition, source in ANALYSES:
         measured_ms = float(reference["distance_by_condition"][condition]["mean_square_um2"])
@@ -307,6 +359,19 @@ def main(argv=None):
                 line += (f"; the measured curve lies more than 10% above the simulation's level from {plateau['measured_curve_10pct_above_simulated_plateau_from_s']:g} s on: "
                          "no time per unit can match its amplitude, read the fitted time as a symptom")
             print(line)
+    shown = np.unique(np.rint(np.linspace(0, len(lag_units) - 1, 12)).astype(int))
+    print("vector autocorrelation of the simulated pair, lag in time units: " + " ".join(f"{lag_units[i]:.0f}:{acf[i]:.3f}" for i in shown))
+    for entry in report["shape_fits"]:
+        head = f"[shape of the vector MSD; {entry['condition']}" + (f" = {entry['group']}; {entry['window_s'][0]:g} to {entry['window_s'][1]:g} s; "
+                                                                      f"error x{entry['error_scale']:g}]" if "group" in entry else "]")
+        if "time_s" in entry:
+            low, high = entry["time_s_within_0p01_log_rmse"]
+            boot = entry.get("bootstrap_segments_time_s")
+            print(f"{head} time {1000 * entry['time_s']:.3f} ms per unit (almost as good: {1000 * low:.2f} to {1000 * high:.2f}); log RMSE {entry['log_rmse']:.3f}; "
+                  f"slope sim/exp {entry['simulation_slope']:.3f}/{entry['experimental_slope']:.3f}; boundary {entry['boundary_optimum']}"
+                  + (f"; 95% over chain segments {1000 * boot[0]:.2f}-{1000 * boot[2]:.2f} ms" if boot else ""))
+        else:
+            print(f"{head} no time: {entry.get('time_error', entry.get('skipped'))}")
     print("PRELIMINARY unless the sampling check at this separation says otherwise.")
     print(os.path.join(args.out, "clock-150k-report.json"))
     return report
