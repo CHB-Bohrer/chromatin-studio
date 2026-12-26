@@ -29,6 +29,7 @@ import math
 import numpy as np
 
 from .coupled import BlockSimulation, fast_substeps, link_pairs, state_fractions
+from .coupled import _well_curvature as _numpy_well_curvature
 from .openmm_backend import BackendUnavailableError
 
 try:  # numba is optional; without it this engine cannot start
@@ -297,6 +298,61 @@ def _well_list(members, reach, margin, x, slot, fractions, rule_a, rule_b, rule_
             second[kept] = j
             kept += 1
     return first, second, (kept if count >= 0 else -1)
+
+
+@njit(cache=True)
+def _rule_curvature(x, members, a, b, same, epsilon, radius, gap, out):
+    """Add one mark-well rule's curvature bound per bead to ``out`` (coupled._well_curvature, one rule)."""
+    order, start, dims, lo = _cell_list(x, members, radius)
+    if dims[0] == 0:
+        return False
+    limit = radius * radius
+    for p in range(len(order)):
+        i = order[p]
+        ix = min(int((x[i, 0] - lo[0]) / radius), dims[0] - 1)
+        iy = min(int((x[i, 1] - lo[1]) / radius), dims[1] - 1)
+        iz = min(int((x[i, 2] - lo[2]) / radius), dims[2] - 1)
+        for cx in range(max(ix - 1, 0), min(ix + 2, dims[0])):
+            for cy in range(max(iy - 1, 0), min(iy + 2, dims[1])):
+                for cz in range(max(iz - 1, 0), min(iz + 2, dims[2])):
+                    c = (cx * dims[1] + cy) * dims[2] + cz
+                    for q in range(start[c], start[c + 1]):
+                        j = order[q]
+                        if j - i < gap:
+                            continue
+                        dx = x[i, 0] - x[j, 0]
+                        dy = x[i, 1] - x[j, 1]
+                        dz = x[i, 2] - x[j, 2]
+                        if dx * dx + dy * dy + dz * dz >= limit:
+                            continue
+                        if same:
+                            weight = a[i] * a[j]
+                        else:
+                            first = a[i] * b[j]
+                            second = b[i] * a[j]
+                            weight = first + second - first * second
+                        if weight > 0.0:
+                            curvature = 16 * epsilon * weight / limit
+                            out[i] += curvature
+                            out[j] += curvature
+    return True
+
+
+def _well_curvature(sim, rules):
+    """coupled._well_curvature in compiled code: the same pairs and terms, summed in another order."""
+    nc = sim.n_chromatin
+    states = state_fractions(sim)
+    out = np.zeros(nc)
+    for rule in rules:
+        a, b = states[rule["a"]], states[rule["b"]]
+        beads = np.flatnonzero((a > 0) | (b > 0))
+        if beads.size < 2:
+            continue
+        gap = max(1, int(rule.get("min_separation", 3)))
+        if not _rule_curvature(sim.positions, beads, a, b, rule["a"] == rule["b"], float(rule["strength"]),
+                               float(rule["radius"]), gap, out):
+            return _numpy_well_curvature(sim, rules)
+    return out
 
 
 @njit(cache=True)
@@ -727,6 +783,12 @@ class CompiledSimulation(BlockSimulation):
     steps (default: ``coupled.suggest_reaction_interval``). ``noise_seed``
     seeds the Gaussian noise only (default: the model seed); the initial state
     and the reaction stream follow the model seed.
+
+    ``reference_stream=True`` is for verification: the motion noise is drawn from
+    the model's own generator in the reference engine's order. With
+    ``reaction_interval=1`` the run then follows ``Simulation`` with the same seed
+    step for step, to rounding, until rounding first changes a discrete decision
+    (``tools/fast_engine/shadow.py``).
     """
 
     engine_name = "compiled"
@@ -735,7 +797,7 @@ class CompiledSimulation(BlockSimulation):
     fast_ratio = 1.5        # a protein particle is "fast" when its margin exceeds this multiple of the smallest
     fast_share = 0.3        # no separate fast class when it would hold more than this share of the particles
 
-    def __init__(self, config, *, reaction_interval=None, noise_seed=None, _state=None):
+    def __init__(self, config, *, reaction_interval=None, noise_seed=None, reference_stream=False, _state=None):
         from .engine import Simulation
 
         if NUMBA_ERROR is not None:
@@ -746,8 +808,8 @@ class CompiledSimulation(BlockSimulation):
         self._init_block(sim, reaction_interval, _state)
         if _state is None:
             seed = int(sim.config.get("seed", 0)) if noise_seed is None else int(noise_seed)
-            self._noise = np.random.default_rng([abs(seed), 0x6E6F697365])
-            self.substeps = fast_substeps(sim)
+            self._noise = sim.rng if reference_stream else np.random.default_rng([abs(seed), 0x6E6F697365])
+            self.substeps = fast_substeps(sim, _well_curvature)
         else:
             self._noise = _state["noise"]
             self.substeps = int(_state["substeps"])
@@ -930,7 +992,7 @@ class CompiledSimulation(BlockSimulation):
 
     def _push(self):
         self._dynamic = self._dynamic_arrays()
-        self.substeps = fast_substeps(self._sim)
+        self.substeps = fast_substeps(self._sim, _well_curvature)
         self._sim.last_substeps = self.substeps
         key = self._list_members()
         for index, (old, new) in enumerate(zip(self._list_key, key)):

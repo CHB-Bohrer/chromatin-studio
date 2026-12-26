@@ -20,7 +20,7 @@ final coordinates, so an unequilibrated depth can run on.
 
 ``--backend cpu`` runs on CPU cores (chain_cpu.py, needs numba). It saves its state to
 ``checkpoint-cpu.npz`` every ``--checkpoint-min`` minutes and continues from it when started
-again with the same arguments. ``--start-fraction 0.5`` starts every chain compressed, for
+again with the same arguments. ``--start-fraction 1.3`` starts every chain swollen, for
 the check that two different starts give the same contacts.
 ``--chain legacy`` uses the stiff reference chain of the runs before 2026-12-25
 (chain_params.FINE_LEGACY) instead of the zigzag chain. ``--mM`` defaults to
@@ -63,7 +63,7 @@ def main():
     ap.add_argument("--neighbors", type=int, default=160, help="Verlet list length; the run stops if more monomers fall within the cutoff")
     ap.add_argument("--checkpoint-min", type=float, default=10.0)
     ap.add_argument("--start-fraction", type=float, default=0.85,
-                    help="CPU backend: the starting walk fills this fraction of the radius (0.5: a compressed start)")
+                    help="CPU backend: the starting walk fills this fraction of the radius (1.3: a swollen start that the wall pushes in)")
     ap.add_argument("--layouts", default=None, help="kind:count,... per depth (default half blocks, half domains)")
     ap.add_argument("--continue-from", default=None, help="earlier reference directory")
     ap.add_argument("--continue-eps", type=float, nargs="*", default=[])

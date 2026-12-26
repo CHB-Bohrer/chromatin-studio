@@ -2,7 +2,7 @@
 
 The owner chose mouse ES cells and Sox2 as the first system to calibrate end to end (2026-12-06); a human cell line follows once the pipeline works. This page describes the pipeline built on 2026-12-25: the public data, what each source turned out to be, the locus model, the comparison study and its first result.
 
-**Nothing in the model is fitted to this locus.** Polymer and extrusion are the Jusuf et al. 2026 baseline ([JUSUF2026.md](JUSUF2026.md)); CTCF sites come from ChIP-seq; lengths and times come from the 1 kb clock fitted on a different locus (Fbn2; `core.KB1_CLOCK`, 21.3 nm and 3.40 ms per unit, **needs review**). Every experimental check here is therefore a **prediction**, and a failed check is information about the baseline, not a fitting error.
+**Nothing in the model is fitted to this locus.** Polymer and extrusion are the Jusuf et al. 2026 baseline ([JUSUF2026.md](JUSUF2026.md)); CTCF sites come from ChIP-seq; lengths and times come from the 1 kb clock fitted on a different locus (Fbn2; `core.KB1_CLOCK`, 21.3 nm and 3.40 ms per unit, **preliminary and needs review**). Every experimental check here is therefore a **prediction**, and a failed check is information about the baseline, not a fitting error.
 
 ## The data
 
@@ -110,6 +110,16 @@ python -m chromatin_studio.components analyze <runs folder>/sox2-production/full
 
 **Stage 1 (started on the owner's PC on 2026-12-25 from commit `012b1b0`).** Three replicas of the cohesin case and three of the bare chain, 500,000 units each: `--replicas 3 --set cases='["extrusion","bare"]'` with the same `checkpoint_dir`. Its purpose is to measure the relaxation time in the production geometry; its report says preliminary by design. The final length (`run_units`) follows from that time, and the full run above then continues those six replicas from their checkpoints and adds the others (seeds depend only on the case and the replica number, and the checkpoint signature of a plain-start replica is unchanged by the later code; tested). Two rules for continuing: the runner refuses to reuse an output folder whose recorded source differs, so a continuation with newer code takes a **new `--output` folder and the same `checkpoint_dir`**; and `analyze` may be run on any folder with newer code (it records that the code changed).
 
+**Reading a run that is still going.** `run_units` counts from the start and includes the burn-in: stage 1 is 200,000 units of burn-in and 300,000 sampled, 125 million steps per replica. Nothing is written to the output folder during the burn-in. After it, each replica replaces its `raw/<case>-r<N>.partial.json` every 500 samples (6,400 time units, a little over an hour at the PC's speed), and both `analyze` and the reader below use those files.
+
+```sh
+python tools/calibration/sox2-locus/relaxation_peek.py <runs folder>/sox2-production/stage1
+```
+
+The reader is one file with no imports from the repository, so a copy of it can be run next to jobs started from an older checkout without touching that checkout. It prints the autocorrelation of the label pairs' separation vectors at the recorded lags and its 1/e time, the same number the report's label uses for these run files (tested), and writes nothing. On Windows a file held open cannot be replaced, and the job replaces its partial file; the reader opens the files with full sharing so that it cannot make a save fail (that Windows path was not exercised in the cloud session that wrote it). Its output is an in-progress reading, preliminary by definition. The recorded lags end at 64,000 time units, so a relaxation time above that shows only as a lower bound until a replica is analyzed with stored vectors.
+
+**The sticky case is on hold.** `extrusion_ep` puts the baseline's enhancer–promoter attraction (4.8 kT at radius 2) on the Sox2 promoter and the two SCR elements. That depth is 12.8 times the limit above which attracting soft-core beads can collapse into one bead's volume (`chromatin_studio/stability.py`; whether it happens in a run is untested). The case is in no scale's defaults and has not been run at length; do not run it for a result before that is settled. Stage 1 and the `production` cases (`extrusion`, `bare`, `extrusion_half_dt`) have no chromatin attraction at all.
+
 The trial commands below remain for reproducing earlier reports.
 
 "Compressed" means leg speed and unloading are multiplied together, so loop sizes are unchanged but loops turn over faster relative to chain motion than the clock allows. At the physical ratio a cohesin stays 273 s (80,000 units), so a contact map needs far longer runs than distances do; that is why the map and the dynamics have separate scales. dt 0.01 against the baseline's 0.004: ⟨R²(s)⟩ of a bare 600-bead chain agrees within its noise at every separation from 1 to 100 beads (2 seeds each, 3,000 units; 1.028 against 1.027 at s = 1, 16.8 ± 0.6 against 17.0 ± 0.9 at s = 10).
@@ -162,7 +172,7 @@ The engine's regulatory regions multiply a promoter's on rate while an enhancer 
 ## Limits
 
 - No parameter is fitted here, and none should be until the contact-distance work on the 1 kb mechanics is settled (thread "Fix 1 kb contact distance mismatch"); contact-map results are provisional until then.
-- Lengths and times rest on `KB1_CLOCK`, which needs review (1.9–4.0 ms per unit between the two halves of its own data).
+- Lengths and times rest on `KB1_CLOCK`, which needs review (1.9–4.0 ms per unit between the two halves of its own data) and is preliminary under [RESEARCH_GRADE.md](RESEARCH_GRADE.md): the 515 kb scale it was fitted on had not relaxed in the 70,000-bead run, and the same fit on the last quarter of its frames gives a time 14% longer than on the first, so the range reaches 4.7 ms (2026-12-25).
 - Micro-C gives relative contact frequencies; its capture radius is unknown.
 - The deletion-line subtraction assumes the same offset in every cell line.
 - One isolated 2 Mb chain; no neighbouring chromatin, no A/B compartment forces, no transcription-dependent forces.

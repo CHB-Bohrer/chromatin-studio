@@ -203,4 +203,7 @@ print(f"drift of <R^2({a.sep})>, second half against first: {100 * drift['relati
 if worst:
     print(f"largest change between first and last tenth: {100 * worst['relative_difference']:+.2f}% at {worst['separation_beads']} beads (z {worst['z']:+.2f})")
 print(block["summary"])
+for criterion in block["criteria"]:               # the summary leaves out the notes, e.g. that R-hat failed although the drift passed
+    if criterion["id"] in block["unmet"] and criterion.get("note"):
+        print(f"  {criterion['id']}: {criterion['note']}")
 print(f"written: {a.out}")
