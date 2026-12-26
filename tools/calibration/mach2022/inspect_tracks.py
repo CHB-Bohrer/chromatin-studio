@@ -17,6 +17,7 @@ import io
 import json
 import os
 import re
+import sys
 import urllib.request
 import zipfile
 from collections import defaultdict
@@ -111,6 +112,8 @@ def main(argv=None):
     parser.add_argument("--samples", type=int, default=2, help="example files shown of each kind")
     parser.add_argument("--out", default=None, help="listing as JSON (default: tracks-listing.json beside the zip)")
     args = parser.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):                 # a Windows console cannot print every byte of the archive's files
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     if not os.path.exists(args.zip):
         if not args.download:
             raise SystemExit(f"{args.zip} is not there; pass --download to fetch it from {RECORD}")
