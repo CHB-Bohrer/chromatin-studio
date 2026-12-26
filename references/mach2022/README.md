@@ -99,3 +99,11 @@ fits (log RMSE 0.05 to 0.14; simulated slope 0.45 to 0.49 against 0.25 to 0.40 m
 which gives 5.3 to 6.3 ms and 18.1 to 21.5 nm. So the 150 kb data allow about 2 to 6 ms per
 unit: compatible with the working 3.40 ms, not narrower. `error free` lines of the same
 script fit the in-plane error together with the time.
+
+**Free-error fit (owner's PC, 2026-12-26, code ee74c4c; preliminary).** Good fits (log RMSE
+0.003 to 0.041, slopes matched). In-plane error 0.0100 to 0.0132 um2 (71 to 81 nm per axis).
+Time per unit, windows 30-150 / 30-300 / 30-420 s: 1A2 4.64 / 4.93 / 5.35 ms; 1B1 4.72 /
+5.72 / 6.18 ms; 1F4 5.02 / 5.32 / 5.52 ms. Bead length 20.5-20.7, 18.1-18.3, 21.5-21.6 nm.
+The time grows with the window. Against the 515 kb pair on the same frames (4.41 ms; 4.11
+to 4.70 by quarter) the two data sets meet near 4.5 to 5 ms; the working 3.40 ms is below
+every 150 kb fit. The working clock is unchanged (owner's decision).
