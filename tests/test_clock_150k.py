@@ -143,6 +143,15 @@ class Clock150kb(unittest.TestCase):
         self.assertAlmostEqual(plane["length_nm"], 1000 * self.LENGTH_UM, delta=0.6)          # within 3%
         self.assertGreater(fits[("-CTCF-RAD21", "xy", "(sigma_x^2 + sigma_y^2) x0")]["length_nm"], plane["length_nm"])
         self.assertAlmostEqual(plane["z_over_mean_xy"], 1.0, delta=0.1)
+        # with the in-plane error left free, the shape of the curve finds the error that was added, and with it the time and length
+        free = fits[("-CTCF-RAD21", "xy", "free")]
+        true_error = 2 * self.error_ms / 3
+        self.assertFalse(free["error_at_edge_of_scan"])
+        self.assertAlmostEqual(free["error_mean_square_um2"], true_error, delta=0.25 * true_error)
+        self.assertAlmostEqual(free["time_s"], self.TIME_S, delta=0.15 * self.TIME_S)
+        self.assertAlmostEqual(free["length_nm"], 1000 * self.LENGTH_UM, delta=0.6)
+        low, high = free["almost_as_good"]["error_mean_square_um2"]
+        self.assertTrue(low <= free["error_mean_square_um2"] <= high)
         two = self.run_fit("--tracks-report", self.tracks, "--shape-window", "2.5,60;2.5,30", "--shape-groups", "clone_120min,absent")
         self.assertEqual(sorted({tuple(e["window_s"]) for e in two["shape_fits"] if "window_s" in e}), [(2.5, 30.0), (2.5, 60.0)])
         self.assertEqual([e["condition"] for e in two["shape_fits"] if "skipped" in e], ["absent"])
