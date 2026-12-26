@@ -55,4 +55,55 @@ script's report). Next step that
 can separate the causes: the deposited trajectories with one estimator for data and model.
 The deposit is one file, `Mach_et_al_NG_2022.zip` (139,210,096 bytes);
 `tools/calibration/mach2022/inspect_tracks.py --zip PATH --download` fetches it with a
-checksum and lists its contents (not in the repository, not yet inspected).
+checksum and lists its contents (not in the repository).
+
+**The deposited tracks (listed on the owner's PC, 2026-12-26).** 564 files, 434 MB unpacked.
+`two_colors/` holds 108 tables of the two-label pair, one row per frame: `x, y, z` (the vector
+between the labels, µm), `frame`, `cell`, `track`, `uniqueid`, `distance`, `sigma_x, sigma_y,
+sigma_z, sigma_d`, `chromatic_correction`, `filename`; clone and minutes of dTAG treatment are
+in the file name (`..._two_colour_1B1_0min_1_...`). `multi-operators/` holds single-label
+tracks with and without correction for cell motion (227 files each), not used here.
+
+`tools/calibration/mach2022/analyze_tracks.py --zip PATH --out FOLDER` reads the two-colour
+tables straight from the zip and describes each clone and treatment: which published
+condition it reproduces (frame count and mean distance), the variance of the distance split
+into within and between tracks, how non-Gaussian the vector is, the mean square by half hour
+of the movie, and the vector and radial MSD, pooled and as a mean over tracks. Nothing is
+fitted. `analyze_150k.py --tracks-report FOLDER/tracks-150kb-report.json` then fits a time
+from the **shape** of the vector MSD: `MSD_vector = 2<R²>(1 − C(lag)) + 2<e²>`, so the measured
+`1 − C` is compared with the simulated vector's autocorrelation and no bead length or
+distance distribution enters. On synthetic data it recovers a known time within 10%
+(`tests/test_clock_150k.py`, `tests/test_mach2022_tracks.py`).
+
+**What the tracks show (owner's PC, 2026-12-26, code f2a37b2; a description, preliminary).**
+Groups: 1A2 = no CTCF sites, 1B1 = CTCF sites (matched to the published conditions by frame
+count and mean distance after 120 min of dTAG; the deposit has 4% to 6% more frames), and a
+third clone 1F4. The vector is 2.0 to 2.7 times wider along z than along x or y in mean
+square (4.9 times in untreated 1B1); the z excess (0.036 to 0.068 µm²) is larger than the
+whole same-locus control (0.023 µm²). **Use x and y for anything quantitative.** In-plane
+length, isotropic pair assumed, no error removed: 21.9 nm (1A2), 19.8 nm (1B1), 22.9 nm
+(1F4), against 23.9 and 22.7 nm from all three axes minus the control and 21.2 nm from the
+515 kb pair. A Gaussian vector with the measured axis variances has 2 Var(d) = 0.066 and
+0.064 µm², close to the 0.072 and 0.066 µm² measured within tracks: the "extra spread" above
+was mostly this anisotropy. The shape fit has an in-plane reading for that reason
+(`--shape-groups 1A2_120min,1B1_120min,1F4_120min`).
+Clones (Table S1 of the deposit; all carry the RAD21 degron): 1A2 = LacO + TetO, 1B1 = LacO +
+TetO + CTCF sites, 1F4 = LacO + TetO-promoter. The sigma columns are fit precisions (18 to
+34 nm), far below the localization error of the same-locus control; do not use them as the
+error.
+
+**In-plane shape fit (owner's PC, 2026-12-26, code 4f0e060; preliminary).** Time per unit 2.0
+to 3.9 ms for assumed in-plane errors of 0 to 4 x (sigma_x^2 + sigma_y^2); interior optima, poor
+fits (log RMSE 0.05 to 0.14; simulated slope 0.45 to 0.49 against 0.25 to 0.40 measured). The
+30 s and 300 s points agree on one time only if the in-plane error is 0.011 to 0.013 um2,
+which gives 5.3 to 6.3 ms and 18.1 to 21.5 nm. So the 150 kb data allow about 2 to 6 ms per
+unit: compatible with the working 3.40 ms, not narrower. `error free` lines of the same
+script fit the in-plane error together with the time.
+
+**Free-error fit (owner's PC, 2026-12-26, code ee74c4c; preliminary).** Good fits (log RMSE
+0.003 to 0.041, slopes matched). In-plane error 0.0100 to 0.0132 um2 (71 to 81 nm per axis).
+Time per unit, windows 30-150 / 30-300 / 30-420 s: 1A2 4.64 / 4.93 / 5.35 ms; 1B1 4.72 /
+5.72 / 6.18 ms; 1F4 5.02 / 5.32 / 5.52 ms. Bead length 20.5-20.7, 18.1-18.3, 21.5-21.6 nm.
+The time grows with the window. Against the 515 kb pair on the same frames (4.41 ms; 4.11
+to 4.70 by quarter) the two data sets meet near 4.5 to 5 ms; the working 3.40 ms is below
+every 150 kb fit. The working clock is unchanged (owner's decision).

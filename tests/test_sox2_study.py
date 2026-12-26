@@ -3,6 +3,7 @@
 import copy
 import importlib.util
 import json
+from pathlib import Path
 import tempfile
 import unittest
 
@@ -234,6 +235,42 @@ class GradeTests(unittest.TestCase):
         self.assertEqual(report["grade"], "preliminary")
         self.assertTrue(report["findings"][0].startswith("PRELIMINARY (research-grade standard"))
         self.assertIn("replicas", report["summary"]["sampling"]["unmet"])
+
+
+class RelaxationPeekTests(unittest.TestCase):
+    """The standalone reader for runs in progress gives the grade's relaxation time and writes nothing."""
+
+    def test_same_time_as_the_grade_from_finished_and_partial_files(self):
+        import importlib.util
+        path = Path(__file__).resolve().parent.parent / "tools" / "calibration" / "sox2-locus" / "relaxation_peek.py"
+        spec = importlib.util.spec_from_file_location("relaxation_peek", path)
+        peek = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(peek)
+        self.assertEqual(peek.RESOLVED_TAU, sampling.RESOLVED_TAU)
+        self.assertEqual(peek.LONG_PAIRS, sox2_grade.LONG_PAIRS)
+        rng = np.random.default_rng(5)
+        maker = GradeTests()
+        records = [maker.record(rng, rows=4000, memory=0.9, with_vectors=False) for _ in range(3)]
+        with tempfile.TemporaryDirectory() as folder:
+            raw = Path(folder) / "raw"
+            raw.mkdir()
+            for k, record in enumerate(records):
+                name = f"extrusion-r{k}.json" if k else f"extrusion-r{k}.partial.json"
+                (raw / name).write_text(json.dumps({"case": {"id": "extrusion"}, "replica": k, "complete": bool(k),
+                                                    "observables": record}), encoding="utf-8")
+            (raw / "extrusion-r2.partial.json").write_text("{}", encoding="utf-8")      # superseded by the finished file
+            before = sorted(p.name for p in raw.iterdir())
+            cases, skipped = peek.load(folder)
+            self.assertEqual(sorted(p.name for p in raw.iterdir()), before)
+        self.assertEqual(skipped, [])
+        self.assertEqual(len(cases["extrusion"]), 3)
+        found = peek.correlation(cases["extrusion"], peek.LONG_PAIRS)
+        expected = sox2_grade.relaxation(records, sox2_grade.LONG_PAIRS)
+        self.assertAlmostEqual(found["tau"], expected["tau"], places=6)
+        self.assertEqual(found["resolved"], expected["resolved"])
+        self.assertIn("1/e time", "\n".join(peek.describe(found)))
+        self.assertIsNone(peek.correlation([{"samples": 0}], peek.LONG_PAIRS))
+        self.assertEqual(peek.describe(None), ["    no samples yet"])
 
 
 class StartAndCompanionTests(unittest.TestCase):
