@@ -86,4 +86,16 @@ length, isotropic pair assumed, no error removed: 21.9 nm (1A2), 19.8 nm (1B1), 
 515 kb pair. A Gaussian vector with the measured axis variances has 2 Var(d) = 0.066 and
 0.064 µm², close to the 0.072 and 0.066 µm² measured within tracks: the "extra spread" above
 was mostly this anisotropy. The shape fit has an in-plane reading for that reason
-(`--shape-groups 1A2_120min,1B1_120min,1F4_120min`); not yet run on the real tracks.
+(`--shape-groups 1A2_120min,1B1_120min,1F4_120min`).
+Clones (Table S1 of the deposit; all carry the RAD21 degron): 1A2 = LacO + TetO, 1B1 = LacO +
+TetO + CTCF sites, 1F4 = LacO + TetO-promoter. The sigma columns are fit precisions (18 to
+34 nm), far below the localization error of the same-locus control; do not use them as the
+error.
+
+**In-plane shape fit (owner's PC, 2026-12-26, code 4f0e060; preliminary).** Time per unit 2.0
+to 3.9 ms for assumed in-plane errors of 0 to 4 x (sigma_x^2 + sigma_y^2); interior optima, poor
+fits (log RMSE 0.05 to 0.14; simulated slope 0.45 to 0.49 against 0.25 to 0.40 measured). The
+30 s and 300 s points agree on one time only if the in-plane error is 0.011 to 0.013 um2,
+which gives 5.3 to 6.3 ms and 18.1 to 21.5 nm. So the 150 kb data allow about 2 to 6 ms per
+unit: compatible with the working 3.40 ms, not narrower. `error free` lines of the same
+script fit the in-plane error together with the time.

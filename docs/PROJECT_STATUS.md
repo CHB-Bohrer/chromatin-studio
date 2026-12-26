@@ -6,6 +6,18 @@ The application is a functioning local research prototype with a visual model bu
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
 
+## Clock at 150 kb: in-plane shape fit gives 2 to 6 ms per unit, limited by an unknown in-plane error (2026-12-26, later)
+
+**What ran.** On the owner's PC (analysis of saved frames, one core, about 6 min each, exit 0): `analyze_150k.py --tracks-report` at f2a37b2 (all three axes) and at 4f0e060 with `--shape-groups 1A2_120min,1B1_120min,1F4_120min` (in-plane). In the cloud: arithmetic on the printed values. No simulation, no GPU. Preliminary (150-bead vector keeps 0.44 of its correlation at the longest lag, 125,000 units).
+
+**Numbers (ms per unit; window 30 to 300 s / 30 to 150 s).** In-plane, error = σx² + σy²: 1A2 2.95 / 2.59, 1B1 2.53 / 2.07, 1F4 3.12 / 2.72; no error: 2.77 / 2.40, 2.41 / 1.96, 2.92 / 2.52; four times the error: 3.63 / 3.30, 2.95 / 2.46, 3.85 / 3.50. All three axes, control as error (x1; x0.75 to x1.25): 1A2 3.02 (2.65 to 3.52) / 2.57, 1B1 3.62 (3.08 to 4.31) / 2.88, 1F4 3.49 (3.04 to 4.06) / 3.01. Log RMSE 0.05 to 0.16. Slope simulated 0.45 to 0.49, measured 0.24 to 0.40. In-plane lengths 19.4 to 22.9 nm. The lower "almost as good" bound of exactly 2.40 ms in the 1B1 300 s fits is the edge of the feasible range (window end / longest simulated lag), as the PC thread guessed.
+
+**Reading.** At small error the 30 s point implies 1.3 to 2.0 ms and the 300 s point 3.6 to 4.0 ms. They agree at an in-plane error of 0.0110 (1A2), 0.0127 (1B1), 0.0118 µm² (1F4), giving 5.30, 6.31, 5.44 ms and 20.6, 18.1, 21.5 nm. The same-locus control has 0.0227 µm² on all three axes (in-plane share 0.0151 if isotropic). The deposit's sigma columns (0.016 to 0.034 µm) are fit precisions, not this error. Two points, two unknowns: no test of the model in this.
+
+**Clones (Table S1 of the deposit).** 1A2 = LacO + TetO; 1B1 = LacO + TetO + CTCF sites; 1F4 = LacO + TetO-promoter. All carry the RAD21 degron.
+
+**Conclusion.** The 150 kb data do not contradict the working clock (21.3 nm, 3.40 ms) and do not narrow it. Open: the in-plane error, and whether the slope mismatch that remains is error or dynamics. **Next:** the free-error fit added today (`error free` lines; synthetic test recovers error, time and length), same command on the PC. A long run is not proposed until that is read; it would add the lags beyond 125,000 units that separate error from time.
+
 ## Clock at 150 kb: the deposited tracks put the longer bead and the extra spread down to the optical axis (2026-12-26)
 
 **What ran.** `analyze_tracks.py` on the owner's PC (main f2a37b2, 11 s, exit 0) on the 108 two-colour tables of the deposit; report `<runs_dir>/1kb-clock/mach2022-tracks/tracks-150kb-report.json`. In the cloud: arithmetic on its printed summary. A description of published data; nothing fitted; preliminary.
