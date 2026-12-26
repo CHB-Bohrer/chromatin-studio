@@ -710,10 +710,10 @@
    "id": "influence",
    "name": "Influence readout",
    "settles": "CTCF deletion scan (1D) from merged code with the reaction interval halved; three sticky domains (3D)",
-   "size": "CTCF scan: as before plus one run at half the interval. Domains: 8 replicates, each 5 relaxation times before the fork and 10 per arm for 5 arms, plus a doubled chain. The relaxation time of the sticky domains is measured in the first replicate (a bare chain of that size needs a few thousand time units)",
-   "machine": "Cloud, compiled engine",
-   "cost": "CTCF scan under 1 core-hour. Domains about 20 to 100 core-hours, depending on the measured relaxation time",
-   "core_hours": 60
+   "size": "CTCF scan: 16 replicates plus a companion at half the interval. Domains (research scale as built, 2026-12-26): three 16 kb domains held by 48 bridging readers on a 96 kb chain among about 2,900 filler beads; 16 replicas, each 5 estimated relaxation times before the fork and 1 + 10 per arm for 4 arms; 8-replica companions with a 10 kT core, doubled surroundings, half the time step and half the reaction interval. The relaxation time is measured in the run (estimate 9,000 time units; check it in the first finished replicas)",
+   "machine": "Owner's PC (processor), compiled engine, exact checkpoints",
+   "cost": "CTCF scan about 15 core-hours. Domains about 1,050 core-hours (single runs of about a day), from timings of each case on one cloud core scaled to the PC",
+   "core_hours": 1065
   },
   {
    "id": "experiments",
