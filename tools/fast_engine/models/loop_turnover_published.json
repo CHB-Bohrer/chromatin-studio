@@ -1,0 +1,95 @@
+{
+ "version": "0.1",
+ "name": "Loop turnover, published E-P well \u00b7 360 kb at 1 kb (4 sticky beads at 4.8 kT)",
+ "seed": 42,
+ "simulation": {
+  "dt": 0.004,
+  "steps_per_frame": 25,
+  "confinement_radius": 6.592,
+  "confinement_stiffness": 1.0
+ },
+ "chromatin": {
+  "beads": 360,
+  "bp_per_bead": 1000,
+  "representation": "coarse",
+  "bond_length": 1.0,
+  "bond_k": 200.0,
+  "diffusion": 0.08,
+  "persistence_length": 0.05,
+  "repulsion": 6.0,
+  "initial_marks": [
+   {
+    "start": 20,
+    "end": 20,
+    "mark": "EP"
+   },
+   {
+    "start": 225,
+    "end": 225,
+    "mark": "EP"
+   },
+   {
+    "start": 255,
+    "end": 255,
+    "mark": "EP"
+   },
+   {
+    "start": 313,
+    "end": 313,
+    "mark": "EP"
+   }
+  ],
+  "barriers": [
+   {
+    "bead": 204,
+    "direction": "left",
+    "stall_probability": 0.95
+   },
+   {
+    "bead": 54,
+    "direction": "right",
+    "stall_probability": 0.6
+   },
+   {
+    "bead": 174,
+    "direction": "right",
+    "stall_probability": 0.8
+   },
+   {
+    "bead": 346,
+    "direction": "right",
+    "stall_probability": 0.95
+   }
+  ],
+  "state_interactions": [
+   {
+    "a": "EP",
+    "b": "EP",
+    "strength": 4.8,
+    "radius": 2.0,
+    "min_separation": 3
+   }
+  ]
+ },
+ "marks": [
+  {
+   "id": "EP",
+   "name": "Enhancer/promoter element (sticky)",
+   "color": "#d6a34a",
+   "decay_rate": 0.0,
+   "spread_rate": 0.0,
+   "contact_radius": 1.25
+  }
+ ],
+ "proteins": [],
+ "interactions": [],
+ "bodies": [],
+ "cohesin": {
+  "enabled": true,
+  "count": 2,
+  "step_rate": 0.02,
+  "off_rate": 0.00013333333333333334,
+  "spring_k": 20.0
+ },
+ "genes": []
+}

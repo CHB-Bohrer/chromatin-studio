@@ -6,6 +6,16 @@ The application is a functioning local research prototype with a visual model bu
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
 
+## Fast-engine test models follow the capped enhancer–promoter well (2026-12-26)
+
+Asked by the coordinating session after the presets changed (entry below): decide whether the loop-size comparison should use the cap before its 28-million-step run starts on the PC.
+
+- **Decision (this session, reversible, not the owner's choice of well):** yes. `tools/fast_engine/models/loop_turnover.json` and `loop_turnover_fast.json` now carry the capped 0.3 kT well on their 4 sticky beads (from `schema.jusuf2026_ep_rule("capped")`); the earlier model is kept as `loop_turnover_published.json`. Reasons: the comparison should vouch for the model that runs will use, and a group of sticky beads that does not come apart is a slow state that would fail the stationarity and start criteria for reasons unrelated to the engines (as the chain did in `sticker_cluster`). If the owner chooses the published well, the comparison must be run on `loop_turnover_published`.
+- **Seed replay of the two models changed.** The extruder-alone results are unaffected (checked: identical output with either well, since the rule does not read positions). The 4-replica trial and its follow-up seeds used the 4.8 kT well.
+- **Checks run** (cloud, CPU): step for step against NumPy, both capped models identical for 4,000 steps; `tests/test_fast_engines.py` 27 passed; no stability warning on either model.
+- **Recorded with its limit:** the GPU rare-binding comparison `rg_cuda_coarse` and every other `coarse_1kb` number in the engine guide used the preset with the published well; none has been repeated on the capped preset.
+- **Not run:** the loop-size comparison itself (PC, about 35 core-hours, on hold until this commit); nothing on a GPU here.
+
 ## Enhancer–promoter stickiness tested and capped in the presets (2026-12-26)
 
 Asked by the coordinating session after the owner's "then get going": test whether the 11 sticky beads collapse at the published strength, add a cap, report what it costs. **The owner has not chosen between the capped and the published well; the coordinating session chose the cap so that work continues, and it is reversible** (`schema.JUSUF2026_EP_DEFAULT`).
