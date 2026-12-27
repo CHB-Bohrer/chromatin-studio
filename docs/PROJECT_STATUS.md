@@ -6,6 +6,12 @@ The application is a functioning local research prototype with a visual model bu
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
 
+## GPU cluster comparison recorded; stale GPU lock fixed (2026-12-27)
+
+- **Result from the home PC** (relayed by the coordinating session; run by the home-GPU session; the report itself is on the PC and was not read here): `rg_cuda_cluster`, model `cluster_turnover`, OpenMM coupled engine on the RTX 3090 at reaction intervals 1 and 4 against the NumPy engine, the design of the CPU comparison. **Consistent**, largest |z| 0.8 and 1.8, a 10% difference detectable in 17 of 17 observables; the report grades both comparisons **research grade** on largest cluster, time formed, bonds, bond formation rate, and cluster formation and dissolution rates. A numerical check on one model. Its times per step are not speeds (three workers on the card, 209 heat pauses, busy CPU). Reaction interval 16 was not run on the GPU. A first run on the RTX 2060 was lost to a PC crash on 2026-12-26.
+- **Bug fixed in `tools/calibration/gpu_guard.py`.** The one-job-per-card lock counted as held whenever a process with the recorded number existed. After the crash that number belonged to an unrelated study worker, and the next GPU job was refused. The guard now also compares the lock file's time with that process's start time: a process that started more than 10 s after the lock was written cannot have written it, and the lock is removed with a log line. If the start time cannot be read, the lock counts as held, as before. The lock file's content is unchanged, so jobs running on older copies of the guard still read it. `tests/test_gpu_guard.py` (5 tests) passes on Linux. **The Windows branch (process start time through the Windows API) has not been run**: no Windows machine here; the test file should be run once on the PC.
+- **Not done:** loops on a GPU; a transcription or rare-binding GPU comparison that meets the standard; the CPU loop-size comparison (still queued on the PC).
+
 ## Fast-engine test models follow the capped enhancer–promoter well (2026-12-26)
 
 Asked by the coordinating session after the presets changed (entry below): decide whether the loop-size comparison should use the cap before its 28-million-step run starts on the PC.

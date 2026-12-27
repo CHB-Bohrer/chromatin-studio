@@ -5,7 +5,9 @@ bugcheck, while a 48-replica PyTorch run shared the machine with ten CPU
 workers) every long GPU job goes through this guard:
 
 * **one GPU job at a time**: an exclusive lock file; a second job refuses to start
-  (two CUDA processes on this card have already ended in ILLEGAL_ADDRESS);
+  (two CUDA processes on this card have already ended in ILLEGAL_ADDRESS). A lock left by a
+  crash is removed when its process is gone, or when the process that now has its number
+  started after the lock was written;
 * **thermal pause**: nvidia-smi is polled at most every ``poll_s`` seconds; above
   ``max_temp`` C the job sleeps (holding its state) until the card is back to
   ``resume_temp`` C;
@@ -85,6 +87,61 @@ def _pid_alive(pid):
         return False
 
 
+# A lock written this long before its holder's process started was not written by that process.
+PID_REUSE_MARGIN_S = 10.0
+
+
+def _pid_started(pid):
+    """Wall-clock time (seconds since 1970) at which process ``pid`` started, or None if unknown."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.OpenProcess.restype = wintypes.HANDLE
+            kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            kernel32.GetProcessTimes.restype = wintypes.BOOL
+            kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+            kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+            handle = kernel32.OpenProcess(0x1000, False, int(pid))      # PROCESS_QUERY_LIMITED_INFORMATION
+            if not handle:
+                return None
+            try:
+                created, ended, kernel, user = (wintypes.FILETIME() for _ in range(4))
+                if not kernel32.GetProcessTimes(handle, ctypes.byref(created), ctypes.byref(ended),
+                                                ctypes.byref(kernel), ctypes.byref(user)):
+                    return None
+            finally:
+                kernel32.CloseHandle(handle)
+            ticks = (created.dwHighDateTime << 32) | created.dwLowDateTime    # 100 ns since 1601
+            return (ticks - 116444736000000000) / 1e7
+        with open(f"/proc/{int(pid)}/stat") as handle:
+            fields = handle.read().rsplit(")", 1)[1].split()      # the name may hold spaces and brackets
+        with open("/proc/stat") as handle:
+            boot = next(float(line.split()[1]) for line in handle if line.startswith("btime"))
+        return boot + float(fields[19]) / os.sysconf("SC_CLK_TCK")     # field 22: start, in ticks since boot
+    except Exception:
+        return None
+
+
+def _lock_predates_process(lock_path, pid):
+    """True if the lock file is older than the process that now has its number.
+
+    A crash leaves the lock behind, and the operating system hands the number to a later, unrelated
+    process; the lock then looks held for as long as that process lives (2026-12-26: a study worker
+    had the number of a GPU job that died with the PC). The job that wrote a lock was running
+    before it wrote it, so a process that started after the file was written cannot be its owner.
+    When either time is unknown the lock counts as held, as before.
+    """
+    started = _pid_started(pid)
+    try:
+        written = os.path.getmtime(lock_path)
+    except OSError:
+        return False
+    return started is not None and started > written + PID_REUSE_MARGIN_S
+
+
 class GpuBusy(RuntimeError):
     pass
 
@@ -149,10 +206,14 @@ class GpuGuard:
                     pid = int(open(self.lock_path).read().strip() or 0)
                 except (OSError, ValueError):
                     pid = 0
+                reused = False
                 if _pid_alive(pid) and pid != os.getpid():
-                    raise GpuBusy(f"another GPU job (pid {pid}) holds {self.lock_path}; run one GPU job at a time")
+                    reused = _lock_predates_process(self.lock_path, pid)
+                    if not reused:
+                        raise GpuBusy(f"another GPU job (pid {pid}) holds {self.lock_path}; run one GPU job at a time")
                 os.remove(self.lock_path)          # stale lock from a crash
-                self.log(f"gpu_guard: removed stale lock of pid {pid}")
+                self.log(f"gpu_guard: removed stale lock of pid {pid}"
+                         + (" (that number now belongs to a process started after the lock was written)" if reused else ""))
 
     def release(self):
         if self._held:
