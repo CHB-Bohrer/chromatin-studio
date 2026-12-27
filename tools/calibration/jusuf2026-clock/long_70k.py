@@ -15,6 +15,14 @@ one-GPU-job lock for the whole run and reads nvidia-smi once a minute. Above ``-
 (nothing written is lost), waits until the card is back at ``--resume-temp`` and goes on in a new segment. It stops
 for good if the memory clock is above ``--max-mem-clock`` (the cap resets on reboot and needs an admin shell).
 
+After a crash of the PC the coordinate file of the segment that was being written can end in a torn frame or in
+frames the file system filled with zeros. The frozen runner cannot start from the first and would start from the
+second as if it were a configuration. Before every chunk the driver therefore looks at the end of the newest segment:
+a torn frame and trailing frames that hold a bead at exactly (0, 0, 0) are moved into a side file
+(``coords.f32.removed-tail-<time>``; nothing is deleted) and the run continues from the last sound frame. Non-finite
+values, or more unsound frames than ``--tail-frames``, stop the run (exit code 6): that is not a crash signature and
+needs a look. ``--dry-run`` reports the same findings for every part and changes nothing.
+
 Stop cleanly: create a file named ``STOP-long-run`` in the root folder; the driver ends before the next chunk.
 To stop inside a chunk, end the runner process; nothing already written is lost.
 
@@ -25,7 +33,9 @@ Folders default to this machine's ``local_paths.yaml`` (``local_scratch``/70k fo
 the frozen source, model and runner). The driver itself needs only the standard library.
 """
 import argparse
+import array
 import json
+import math
 import os
 import re
 import shutil
@@ -53,6 +63,68 @@ def read_manifest(folder):
             return json.load(handle)
     except (OSError, ValueError):
         return None
+
+
+def frame_fault(data, beads):
+    """Why these bytes are not one configuration of the chain, or None: 'non-finite', or 'zeros' (a bead at exactly 0, 0, 0)."""
+    values = array.array("f")
+    values.frombytes(data)
+    if sys.byteorder != "little":
+        values.byteswap()
+    if not all(map(math.isfinite, values)):
+        return "non-finite"
+    x, y, z = values[0::3], values[1::3], values[2::3]
+    if any(x[i] == 0.0 and y[i] == 0.0 and z[i] == 0.0 for i in range(beads)):
+        return "zeros"                       # never written: what a file system leaves at the end of a file after a crash
+    return None
+
+
+def tail_state(folder, beads, look=20):
+    """End of a segment's coordinate file: whole frames, torn bytes after them, unsound trailing frames and what is wrong with them."""
+    path, frame = Path(folder) / "coords.f32", beads * 3 * 4
+    size = path.stat().st_size if path.exists() else 0
+    whole = size // frame
+    state = {"whole": whole, "torn_bytes": size - whole * frame, "unsound": 0, "fault": None, "all_looked_at_unsound": False}
+    with open(path, "rb") if whole else open(os.devnull, "rb") as handle:
+        for back in range(min(whole, look)):
+            handle.seek((whole - 1 - back) * frame)
+            fault = frame_fault(handle.read(frame), beads)
+            if fault is None:
+                break
+            state["unsound"] += 1
+            state["fault"] = "non-finite" if "non-finite" in (fault, state["fault"]) else fault
+        else:
+            state["all_looked_at_unsound"] = whole > 0
+    return state
+
+
+def describe_tail(state):
+    found = []
+    if state["torn_bytes"]:
+        found.append(f"a torn frame of {state['torn_bytes']:,} bytes at the end")
+    if state["unsound"]:
+        found.append(f"{state['unsound']} trailing frame(s) with {'non-finite values' if state['fault'] == 'non-finite' else 'beads at exactly zero'}")
+    return " and ".join(found)
+
+
+def mend_tail(root, folder, beads, look=20):
+    """Make the newest segment end in a sound frame. Returns 'sound', 'mended' or 'fault' (left as it is)."""
+    state = tail_state(folder, beads, look)
+    if not state["torn_bytes"] and not state["unsound"]:
+        return "sound"
+    if state["fault"] == "non-finite" or (state["all_looked_at_unsound"] and state["whole"] > look):
+        log(root, f"{Path(folder).name}: {describe_tail(state)}. This is not what a crash leaves; nothing was changed.")
+        return "fault"
+    path, keep = Path(folder) / "coords.f32", (state["whole"] - state["unsound"]) * beads * 3 * 4
+    side = path.with_name(f"coords.f32.removed-tail-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}")
+    with open(path, "rb") as source:
+        source.seek(keep)
+        side.write_bytes(source.read())
+    with open(path, "r+b") as handle:
+        handle.truncate(keep)
+    log(root, f"{Path(folder).name}: {describe_tail(state)}, as after a crash of the PC; moved into {side.name}. "
+              f"The segment now ends at whole frame {keep // (beads * 3 * 4)}.")
+    return "mended"
 
 
 def usable(folder):
@@ -149,6 +221,7 @@ def main(argv=None):
     parser.add_argument("--resume-temp", type=float, default=70.0)
     parser.add_argument("--max-mem-clock", type=float, default=9501.0, help="stop if the GPU memory clock (MHz) is above this")
     parser.add_argument("--poll-s", type=float, default=60.0, help="seconds between looks at nvidia-smi")
+    parser.add_argument("--tail-frames", type=int, default=20, help="unsound frames at the end of a segment that are still taken for the trace of a crash")
     parser.add_argument("--lock-file", default=None, help="one-GPU-job lock; default: the lock of the other long GPU jobs")
     parser.add_argument("--python", default=sys.executable)
     parser.add_argument("--dry-run", action="store_true")
@@ -179,6 +252,11 @@ def main(argv=None):
         print(f"  parts for the analysis, in order: {','.join(str(p) for p in t['parts'])}")
         for note in t["notes"]:
             print(f"  note: {note}")
+        for part in t["parts"]:
+            found = describe_tail(tail_state(part, int(manifest["beads"]), args.tail_frames))
+            if found:
+                print(f"  note: {part.name} has {found}" + (" (the run mends this before it continues; leave these frames out of an analysis made before that)"
+                                                             if part == t["latest"] else " (it was continued from as it is: check this part before using what follows it)"))
     free = shutil.disk_usage(root).free
     print(f"disk: {to_write / 1e9:.1f} GB to write, {free / 1e9:.1f} GB free under {root}")
     if to_write + args.min_free_gb * 1e9 > free:
@@ -244,6 +322,13 @@ def drive(args, root, seeds, env, smi):
             log(root, f"stopped: GPU memory clock {reading[2]:.0f} MHz is above {args.max_mem_clock:.0f}; set the cap in an admin shell "
                       "(nvidia-smi -lmc 405,9501; it resets on reboot) and run the same command again")
             return 4
+        mended = [mend_tail(root, state[s]["latest"], int(state[s]["manifest"]["beads"]), args.tail_frames) for s in behind]
+        if "fault" in mended:
+            log(root, "stopped: a segment does not end in a sound frame and this is not the trace of a crash (see the line above); "
+                      "nothing continues from it until someone has looked")
+            return 6
+        if "mended" in mended:
+            continue                                                         # read the segments again: frames and times have changed
         seed = min(behind, key=lambda s: state[s]["done_units"])          # the trajectory that is furthest behind goes next
         t = state[seed]
         frame = t["manifest"]["frame_interval_reduced"]
