@@ -1,10 +1,20 @@
 # Chromatin Studio project status
 
-Last reviewed: **2026-12-26**. Application: **0.10.0**. Configuration format: **0.1**.
+Last reviewed: **2026-12-27**. Application: **0.10.0**. Configuration format: **0.1**.
 
 The application is a functioning local research prototype with a visual model builder, coupled simulation, live inspection, tests and an editable tutorial. The latest completed feature work is the 1 kb bead interior: nucleosome sites inside each 1 kb bead, with the 1 kb model as the default. The current development task is preparing the project for sharing and making its state understandable to future contributors.
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
+
+## Clock at 150 kb: stage 1 of the long run started; readers and driver made safe for short parts and crashes (2026-12-27)
+
+**Reported from the owner's PC (not measured here).** Stage 1 of the long run started on the RTX 3090 on 2026-12-27 at 12:26 local time, main b50e440, after a dry run that found both trajectories at 250,000 production units, 12.6 GB to write and 194 GB free. Backend CUDA, mixed precision; the runner uses about 240 MB of memory. Pace about 2,000 steps per second while unpaused and about 650 with the heat pauses that hold the card at 80 °C, so stage 1 takes about 6.5 days at that pace instead of 2.2. Tuning the pauses cut both trajectories into extra parts (one of 300 time units). On the PC the driver's own limit is 84 °C, as a backup behind a separate pauser. The card's link has shown errors and both cards dropped out on 2026-12-26, so interruptions are likely; the same command continues the run.
+
+**Checked here (cloud, no GPU, no simulation).** `tests/test_clock_short_parts.py` (4 tests): a synthetic trajectory written as parts of 700, 3, 1, 396 and 400 frames gives exactly the numbers of the same trajectory in one part, in `analyze_150k.py` (parts named in order and parts found from the last manifest) and in `sampling_70k.py` (relaxation, drift, every scale and the sampling label); an interrupted last part still needs `--allow-partial`.
+
+**Fault found and closed in the driver.** The frozen runner reads the whole coordinate file of the segment it continues and fails if it ends in a torn frame; the earlier stand-in runner did not copy that, so the earlier test of an interrupted segment could not see it. After a crash of the PC a file can also end in frames of zeros, which the runner would take for a configuration. `long_70k.py` now checks the end of the newest segment before every chunk, moves a torn frame and trailing frames with a bead at exactly zero into a side file beside the segment (nothing is deleted) and continues from the last sound frame; non-finite values or more than 20 such frames stop the run (exit code 6). `--dry-run` reports the same for every part and changes nothing. `tests/test_long_70k.py` (14 tests; the stand-in now fails on a torn file as the runner does). `run_70k.py` and the frozen source are unchanged. The running driver on the PC predates this; it takes effect after the PC's checkout is updated and the driver is next started.
+
+**Next.** Relaxation time at 150 kb and the free-error fit once the runs are far enough along (the relaxation time is expected near 170,000 time units by extrapolation, so 500,000 production units per run is a first useful point); then the final length and the third run from a different kind of start.
 
 ## Fast-engine test models follow the capped enhancer–promoter well (2026-12-26)
 

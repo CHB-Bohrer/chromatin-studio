@@ -16,6 +16,7 @@ long_70k = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(long_70k)
 
 BEADS, FRAME, DT = 4, 100.0, 0.004
+ONE = bytes.fromhex("0000803f")          # float32 1.0: frames of the stand-in are sound configurations, not zeros
 # Stand-in for run_70k.py --mode prodcont: same arguments, same manifest keys, same frame rule; fails on request.
 RUNNER = textwrap.dedent('''
     import argparse, json, os, sys
@@ -36,11 +37,14 @@ RUNNER = textwrap.dedent('''
         (out / "manifest.json").write_text(json.dumps(dict(prev, status="running", segment=int(prev.get("segment", 0)) + 1)))
         slow.unlink(); time.sleep(60)
     beads, fi = prev["beads"], prev["frame_interval_reduced"]
-    frames_prev = (prev_dir / "coords.f32").stat().st_size // (beads * 12)
+    size = (prev_dir / "coords.f32").stat().st_size
+    if size % (beads * 12):
+        sys.exit(9)                                   # run_70k.py reshapes the whole file and fails on a torn last frame
+    frames_prev = size // (beads * 12)
     t_last = prev.get("segment_start_time", prev["production_start_time"]) + (frames_prev - 1 + (1 if prev.get("segment") else 0)) * fi
     target = prev["production_start_time"] + float(a.prod_units)
     k = int(round((target - t_last) / fi))
-    (out / "coords.f32").write_bytes(b"\\0" * (k * beads * 12))
+    (out / "coords.f32").write_bytes(bytes.fromhex("0000803f") * (k * beads * 3))
     (out / "manifest.json").write_text(json.dumps({"status": "complete", "seed": int(a.seed), "dt": float(a.dt), "beads": beads,
         "segment": int(prev.get("segment", 0)) + 1, "burn_in": prev["burn_in"], "production_start_time": prev["production_start_time"],
         "frame_interval_reduced": fi, "segment_start_time": t_last, "continued_from": str(prev_dir), "production_frames": k,
@@ -68,7 +72,7 @@ class LongRunDriver(unittest.TestCase):
     def segment(self, name, seed, frames, extra):
         folder = self.root / name
         folder.mkdir()
-        (folder / "coords.f32").write_bytes(b"\0" * (frames * BEADS * 12))
+        (folder / "coords.f32").write_bytes(ONE * (frames * BEADS * 3))
         manifest = {"status": "complete", "seed": seed, "dt": DT, "beads": BEADS, "burn_in": {"end_step": 25_000_000},
                     "production_start_time": 100_000.0, "frame_interval_reduced": FRAME}
         manifest.update(extra)
@@ -135,6 +139,60 @@ class LongRunDriver(unittest.TestCase):
         self.assertEqual(len(t["parts"]), 3)
         frames = sum(long_70k.whole_frames(p, BEADS) for p in t["parts"])
         self.assertEqual(frames, 21)                                    # 11 + 3 + 7: one frame per 100 units, none repeated
+        self.assertEqual([p.read_bytes() for p in folder.glob("coords.f32.removed-tail-*")], [b"\0" * 7])   # kept beside the file
+
+    def test_frames_of_zeros_after_a_crash_are_set_aside(self):
+        folder = self.segment("traj-dt0.004-seed1-cont1", 1, 5, {"status": "running", "segment": 1, "segment_start_time": 101_000.0,
+                                                                   "continued_from": str(self.root / "traj-dt0.004-seed1")})
+        with open(folder / "coords.f32", "ab") as handle:
+            handle.write(ONE * (BEADS * 3 - 3) + b"\0" * 12)             # a frame whose last bead was never written
+            handle.write(b"\0" * (BEADS * 12) + b"\0" * 5)               # a frame of zeros and a torn one
+        before = (folder / "coords.f32").read_bytes()
+        code, text = self.drive("--target-units", "2000", "--chunk-units", "1000", "--seeds", "1", "--dry-run")
+        self.assertEqual(code, 0)
+        self.assertIn("a torn frame of 5 bytes at the end and 2 trailing frame(s) with beads at exactly zero", text)
+        self.assertEqual((folder / "coords.f32").read_bytes(), before)  # a dry run changes nothing
+        code, _ = self.drive("--target-units", "2000", "--chunk-units", "1000", "--seeds", "1")
+        self.assertEqual(code, 0)
+        t = long_70k.trajectory(self.root, 1, DT)
+        self.assertEqual(t["done_units"], 2000.0)
+        self.assertEqual([long_70k.whole_frames(p, BEADS) for p in t["parts"]], [11, 5, 5])     # continued from the fifth frame
+        for part in t["parts"]:
+            self.assertEqual(long_70k.tail_state(part, BEADS)["unsound"], 0)
+        removed = list(folder.glob("coords.f32.removed-tail-*"))
+        self.assertEqual(len(removed), 1)
+        self.assertEqual((folder / "coords.f32").read_bytes() + removed[0].read_bytes(), before)   # nothing was deleted
+
+    def test_a_new_segment_with_only_zeros_falls_back_to_the_one_before(self):
+        folder = self.segment("traj-dt0.004-seed1-cont1", 1, 0, {"status": "running", "segment": 1, "segment_start_time": 101_000.0,
+                                                                   "continued_from": str(self.root / "traj-dt0.004-seed1")})
+        (folder / "coords.f32").write_bytes(b"\0" * (2 * BEADS * 12))
+        code, _ = self.drive("--target-units", "2000", "--chunk-units", "1000", "--seeds", "1")
+        self.assertEqual(code, 0)
+        t = long_70k.trajectory(self.root, 1, DT)
+        self.assertEqual([p.name for p in t["parts"]], ["traj-dt0.004-seed1", "traj-dt0.004-seed1-cont2"])
+        self.assertEqual([long_70k.whole_frames(p, BEADS) for p in t["parts"]], [11, 10])
+
+    def test_non_finite_values_stop_the_run_and_change_nothing(self):
+        folder = self.segment("traj-dt0.004-seed1-cont1", 1, 5, {"status": "running", "segment": 1, "segment_start_time": 101_000.0,
+                                                                   "continued_from": str(self.root / "traj-dt0.004-seed1")})
+        with open(folder / "coords.f32", "ab") as handle:
+            handle.write(bytes.fromhex("0000c07f") * (BEADS * 3))       # a frame of NaN: the simulation failed, not the PC
+        before = (folder / "coords.f32").read_bytes()
+        code, _ = self.drive("--target-units", "2000", "--chunk-units", "1000", "--seeds", "1")
+        self.assertEqual(code, 6)
+        self.assertEqual((folder / "coords.f32").read_bytes(), before)
+        self.assertEqual([p.name for p in self.root.glob("traj-*-cont*") if p.is_dir()], ["traj-dt0.004-seed1-cont1"])
+        self.assertIn("non-finite values", (self.root / "long-run.log").read_text(encoding="utf-8"))
+
+    def test_more_zero_frames_than_a_crash_leaves_stop_the_run(self):
+        folder = self.segment("traj-dt0.004-seed1-cont1", 1, 2, {"status": "running", "segment": 1, "segment_start_time": 101_000.0,
+                                                                   "continued_from": str(self.root / "traj-dt0.004-seed1")})
+        with open(folder / "coords.f32", "ab") as handle:
+            handle.write(b"\0" * (4 * BEADS * 12))
+        code, _ = self.drive("--target-units", "2000", "--chunk-units", "1000", "--seeds", "1", "--tail-frames", "3")
+        self.assertEqual(code, 6)
+        self.assertEqual(long_70k.whole_frames(folder, BEADS), 6)
 
     def test_stop_file_and_too_many_failures(self):
         (self.root / long_70k.STOP_FILE).write_text("")
