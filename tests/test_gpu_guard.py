@@ -77,5 +77,21 @@ class GpuLock(unittest.TestCase):
         self.assertLessEqual(started, time.time() + 2.0)
 
 
+class Pacing(unittest.TestCase):
+    def test_a_wall_clock_set_back_does_not_end_the_job(self):
+        guard = gpu_guard.GpuGuard(duty=0.25, lock=False, log=lambda line: None)
+        guard._check = lambda: None
+        real, wall = time.time, [time.time()]
+        gpu_guard.time.time = lambda: wall[0]
+        try:
+            with guard:
+                time.sleep(0.02)
+                wall[0] -= 1.3                      # a time-server correction inside a block
+                guard.tick()
+        finally:
+            gpu_guard.time.time = real
+        self.assertGreater(guard.idle_s, 0.03)      # rested three times the block
+
+
 if __name__ == "__main__":
     unittest.main()
