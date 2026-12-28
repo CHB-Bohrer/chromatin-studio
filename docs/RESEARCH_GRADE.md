@@ -44,6 +44,15 @@ All apply to a result, not to a study: one study can hold a research-grade numbe
 - A 1D lattice has no confining wall.
 - A fitted estimate reported with its own interval has no acceptance window (criterion 7).
 
+**Companion cases (clarified 2026-12-28; no threshold changed).** The case at half the time step, the case at double size, and any case that exists only to supply one criterion of another result (for example a bare chain compared with a larger reference chain) are checks, not results. Version 1 asks of them a difference in standard errors, and `sampling.grade` takes only that value; it did not say how the companion itself must be sampled. It must be sampled like this:
+
+- Never shorter than the main case, with its own seeds and with errors over replicas.
+- When the comparison is of a stationary mean, the companion shows directly that this mean is equilibrated in itself, on the compared observable: two families of starting states that begin clearly apart and end within 2 combined standard errors, second half against first half within 2, split R-hat at most 1.1 (the thresholds of criterion 2).
+- Each of those comparisons could have failed (criterion 7): its standard error is at most half the deviation the check allows. A start test between two noisy families proves nothing.
+- The companion's burn-in and production are reported in units of its own relaxation time, or of the lower bound on it. When that time is longer than the main case's, burn-in 5 and production 10 of the companion's own time are not required for the criterion to count, because a stationary mean needs an equilibrated average and an honest error, not a resolved correlation time, and both are tested directly above.
+- A number taken from a companion case and stated by itself is a result like any other and carries its own label.
+- A reference that a companion is compared with must itself be research grade at that separation, or the criterion is not met.
+
 **What the standard does not cover.** It does not say that a parameter is right, that a clock is accepted or that a comparison with an experiment is fair. Those remain the evidence labels and the scientific distinctions in `AGENTS.md`.
 
 ## How slowly the 1 kb chain relaxes (measured)

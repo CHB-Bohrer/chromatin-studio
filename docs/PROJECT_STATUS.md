@@ -1,10 +1,16 @@
 # Chromatin Studio project status
 
-Last reviewed: **2026-12-27**. Application: **0.10.0**. Configuration format: **0.1**.
+Last reviewed: **2026-12-28**. Application: **0.10.0**. Configuration format: **0.1**.
 
 The application is a functioning local research prototype with a visual model builder, coupled simulation, live inspection, tests and an editable tutorial. The latest completed feature work is the 1 kb bead interior: nucleosome sites inside each 1 kb bead, with the 1 kb model as the default. The current development task is preparing the project for sharing and making its state understandable to future contributors.
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
+
+## Research-grade standard: how a companion case must be sampled (2026-12-28)
+
+Asked by the Sox2 locus session: its size check compares the bare chain among filler with the 70,000-bead chain at 125 kb, and the bare chain relaxes two to three times more slowly than the case with cohesin (its first in-progress reading, preliminary). Version 1 of the standard did not say how a companion case itself must be sampled. `docs/RESEARCH_GRADE.md` now does ("Companion cases"): never shorter than the main case; two families of starts, drift and split R-hat on the compared observable at the thresholds of criterion 2; each of those comparisons precise enough to have failed (criterion 7); its own burn-in and production reported in units of its own relaxation time; 5 and 10 of the companion's own time not required for the criterion to count; a companion's number stated by itself carries its own label; the reference it is compared with must itself be research grade at that separation. No threshold changed and no label changes today. Documentation only; nothing ran.
+
+**Consequence for the Sox2 size check.** Its reference, `references/large-chain/chain-70k-statistics.json`, comes from the saved 250,000 time units of the 70,000-bead runs, which are preliminary at 125 kb. The long run under way (entry below) is what can make that reference research grade.
 
 ## Clock at 150 kb: stage 1 of the long run started; readers and driver made safe for short parts and crashes (2026-12-27)
 
