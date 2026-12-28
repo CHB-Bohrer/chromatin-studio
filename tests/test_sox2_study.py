@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -210,9 +211,23 @@ class GradeTests(unittest.TestCase):
 
     def test_the_label_is_the_shared_standards_and_needs_every_criterion(self):
         rng = np.random.default_rng(12)
-        good = {"extrusion": self.group(rng), "bare": self.group(rng), "extrusion_half_dt": self.group(rng, replicas=4)}
+        bare = self.group(rng)
+        while not all(row["met"] for row in sox2_grade.bare_companion(bare, bare)["conditions"][:-1]):
+            bare = self.group(rng)        # the single-quantity tests at |z| <= 2 trip by chance about once in ten
+        good = {"extrusion": self.group(rng), "bare": bare, "extrusion_half_dt": self.group(rng, replicas=4)}
+        # The large-chain reference in the repository is itself preliminary at 125 kb, so today no run can
+        # be research grade; the remaining tests grade against a reference that is.
+        grade, _ = self.grade(good)
+        self.assertEqual((grade["label"], grade["unmet"]), ("preliminary", ["bare_companion"]), grade["summary"])
+        self.assertEqual(sox2_grade.reference_label(125), "preliminary")
+        patcher = mock.patch.object(sox2_grade, "reference_label", return_value="research_grade")
+        patcher.start()
+        self.addCleanup(patcher.stop)
         grade, details = self.grade(good)
         self.assertEqual(grade["label"], "research_grade", grade["summary"])
+        self.assertTrue(grade["bare_companion"]["met"])
+        self.assertEqual(set(grade["bare_companion"]["first_block_mean_by_start"]), {"compact", "walk"})
+        self.assertIsNotNone(grade["bare_companion"]["own_relaxation"]["production_over_tau"])
         self.assertEqual(grade["standard_version"], sampling.STANDARD_VERSION)
         self.assertEqual(grade["starts"], ["compact", "walk"])
         self.assertEqual(set(details), {"extrusion", "bare"})
@@ -238,8 +253,35 @@ class GradeTests(unittest.TestCase):
         self.assertEqual(unmet(extrusion=one_start), {"starts"})
         self.assertEqual(unmet(extrusion_half_dt=[]), {"time_step"})
         self.assertIn("time_step", unmet(extrusion_half_dt=self.group(rng, replicas=4, shift=3.0)))
-        self.assertEqual(unmet(bare=[]), {"system_size", "surroundings"})
+        self.assertEqual(unmet(bare=[]), {"system_size", "surroundings", "bare_companion"})
         self.assertEqual(unmet(bare=[dict(r, r2_sum=(0.7 * np.asarray(r["r2_sum"])).tolist()) for r in good["bare"]]), {"system_size", "surroundings"})
+
+        # The bare chain is a companion case: it has to be sampled well enough for its <R^2> to count.
+        def failing(**changed):
+            grade, _ = self.grade(dict(good, **changed))
+            self.assertIn("bare_companion", grade["unmet"], grade["summary"])
+            return {row["condition"] for row in grade["bare_companion"]["conditions"] if row["met"] is not True}
+
+        column = study.SERIES_INDEX["r2_125"]
+
+        def altered(change):
+            records = copy.deepcopy(good["bare"])
+            for k, record in enumerate(records):
+                values = np.asarray(record["series"]["values"])
+                values[:, column] = change(k, record, values[:, column])
+                record["series"]["values"] = values.tolist()
+            return records
+
+        self.assertEqual(failing(bare=good["bare"][:6]), {"replicas"})
+        self.assertIn("not shorter than the main case", failing(bare=self.group(rng, rows=700)))
+        apart = altered(lambda k, record, series: series + (1.0 if record["start"] == "compact" else 0.0))
+        self.assertIn("two families of starts", failing(bare=apart))
+        noisy = altered(lambda k, record, series: series + (-1.0) ** k * 2.0)
+        self.assertTrue({"standard error of the mean", "start test could have failed"} <= failing(bare=noisy))
+        rising = altered(lambda k, record, series: series + np.linspace(0.0, 1.0, len(series)))
+        self.assertIn("second half against first half", failing(bare=rising))
+        short_companion = self.group(rng, replicas=4, rows=700)
+        self.assertIn("half_step_companion_length", unmet(extrusion_half_dt=short_companion))
         self.assertEqual(unmet(checks=self.checks(sem=0.5)), {"precision"})
         drifting = self.group(rng)
         for record in drifting:

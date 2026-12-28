@@ -19,6 +19,10 @@ system size       the bare chain's <R^2> at the largest separation compared agai
 Three conditions of this study are added to the standard's criteria and can only lower the
 label: extrusion at its physical speed, the baseline time step, and that bare-chain <R^2>
 within 10% of the large chain (a z test passes trivially when both errors are large).
+Two more apply the standard's rules for companion cases: the bare chain must itself be sampled
+well enough for its <R^2> to count (``bare_companion``, which also asks that the large-chain
+reference is research grade at that separation), and the half-time-step case must not be
+shorter than the main case.
 
 Read-only: nothing here touches a simulation. The file is not part of the study's recorded
 source hash, so a change to the grading does not invalidate a run in progress; its own hash
@@ -169,6 +173,80 @@ def surroundings(bare_records, separation):
             "large_chain_sem": reference_sem, "ratio": mean / reference, "z": z}
 
 
+def reference_label(separation):
+    """Sampling label of the large-chain reference at ``separation`` kb, as its file states it.
+
+    The file carries ``"sampling": {"label": ..., "largest_separation_kb": ...}`` once the long runs
+    behind it have been graded; without that block the reference counts as preliminary.
+    """
+    reference = json.loads((REFERENCES / "large-chain" / "chain-70k-statistics.json").read_text(encoding="utf-8"))
+    block = reference.get("sampling") or {}
+    label = block.get("label", "preliminary")
+    if label == "research_grade" and float(block.get("largest_separation_kb", 0)) < float(separation):
+        label = "preliminary"
+    return label
+
+
+def bare_companion(main_records, bare_records, separation=125):
+    """Is the bare chain sampled well enough for its <R^2> to stand in the size criterion?
+
+    The standard's rules for a companion case (docs/RESEARCH_GRADE.md, "Companion cases"): never
+    shorter than the main case, 8 replicas, and the compared mean shown to be equilibrated on the
+    compared observable itself: two families of starts, second half against first half, split
+    R-hat, each with a standard error small enough that it could have failed. The bare chain's own
+    relaxation time is reported, and burn-in 5 and production 10 of it are not required.
+    """
+    key = f"r2_{int(separation)}"
+    window = SURROUNDINGS_TOLERANCE
+    rows = []
+
+    def row(name, met, found, required):
+        rows.append({"condition": name, "met": None if met is None else bool(met), "found": found, "required": required})
+
+    row("replicas", len(bare_records) >= sampling.MIN_REPLICAS, len(bare_records), sampling.MIN_REPLICAS)
+    sampled = [r["time_done"] - r["burn_in_units"] for r in bare_records if r.get("burn_in_units") is not None]
+    main = [r["time_done"] - r["burn_in_units"] for r in main_records if r.get("burn_in_units") is not None]
+    row("not shorter than the main case", None if not sampled or not main else min(sampled) >= min(main) - 1e-9,
+        min(sampled) if sampled else None, min(main) if main else None)
+    values, interval = _series(bare_records, key)
+    found = sampling.series_diagnostics(values, interval) if values is not None else {}
+    drift, rhat = found.get("drift_z"), found.get("rhat")
+    row("second half against first half", None if drift is None else abs(drift) <= sampling.MAX_Z,
+        None if drift is None else round(float(drift), 3), f"|z| <= {sampling.MAX_Z:g}")
+    row("split R-hat", None if rhat is None else rhat <= sampling.MAX_RHAT,
+        None if rhat is None else round(float(rhat), 3), f"<= {sampling.MAX_RHAT:g}")
+    mean, sem = replica_mean_sem(_replica_means(bare_records, key))
+    relative = None if mean is None or sem is None else sem / mean
+    row("standard error of the mean", None if relative is None else relative <= window / 2,
+        None if relative is None else round(relative, 4), f"<= {window / 2:g} of the mean")
+    kinds = sorted({r.get("start", "walk") for r in bare_records})
+    families = {kind: [r for r in bare_records if r.get("start", "walk") == kind] for kind in kinds}
+    start_z = combined = None
+    beginning = {}
+    if len(kinds) == 2:
+        (mean_a, sem_a), (mean_b, sem_b) = (replica_mean_sem(_replica_means(families[k], key)) for k in kinds)
+        start_z = z_between(_replica_means(families[kinds[0]], key), _replica_means(families[kinds[1]], key))
+        if sem_a is not None and sem_b is not None and mean:
+            combined = math.hypot(sem_a, sem_b) / mean
+        for kind in kinds:
+            first, _ = _series(families[kind], key)
+            beginning[kind] = None if first is None else float(np.mean(first[:, 0]))
+    row("two families of starts", None if start_z is None else abs(start_z) <= sampling.MAX_Z,
+        None if start_z is None else round(float(start_z), 3), f"|z| <= {sampling.MAX_Z:g}")
+    row("start test could have failed", None if combined is None else combined <= window / 2,
+        None if combined is None else round(combined, 4), f"combined standard error <= {window / 2:g} of the mean")
+    label = reference_label(separation)
+    row("reference is research grade at this separation", label == "research_grade", label, "research_grade")
+    slow = relaxation(bare_records, LONG_PAIRS) if bare_records else None
+    tau = None if slow is None else slow["tau"] if slow["tau"] is not None else slow["lower_bound"]
+    burn = replica_mean_sem([r.get("burn_in_units") for r in bare_records])[0]
+    own = {"tau": tau, "tau_is_lower_bound": bool(slow is not None and slow["tau"] is None),
+           "burn_in_over_tau": None if not tau or burn is None else burn / tau,
+           "production_over_tau": None if not tau or not sampled else min(sampled) / tau}
+    return {"observable": key, "met": all(r["met"] is True for r in rows), "conditions": rows,
+            "first_block_mean_by_start": beginning, "own_relaxation": own}
+
+
 def _add(grade, identifier, met, found, required, note):
     """A condition of this study on top of the standard's criteria; it can only lower the label."""
     grade["criteria"].append({"id": identifier, "status": "met" if met else "not_met", "found": found,
@@ -226,8 +304,11 @@ def grade_report(params, pooled, main, checks, extrusion_cases):
     measured = [(s, details[main][key]) for s, key in ((14, "relaxation_14kb"), (125, "relaxation_125kb"))
                 if main in details and details[main][key] and details[main][key]["resolved"]]
     if measured and burn is not None and sampled:
-        equilibrated = sampling.equilibrated_separation([s for s, _ in measured], [row["tau"] for _, row in measured],
-                                                        burn, min(sampled))["equilibrated_to_kb"]
+        try:
+            equilibrated = sampling.equilibrated_separation([s for s, _ in measured], [row["tau"] for _, row in measured],
+                                                            burn, min(sampled))["equilibrated_to_kb"]
+        except (ArithmeticError, ValueError):
+            equilibrated = None            # two times that do not grow with separation define no scaling law
     groups = [group for group in (records, bare, companion) if group]
     grade = sampling.grade(
         kind="steady_state", scale=params.get("scale_name"), tau=tau, tau_source=None if tau is None else "measured",
@@ -251,6 +332,19 @@ def grade_report(params, pooled, main, checks, extrusion_cases):
     else:
         _add(grade, "surroundings", False, None, f"within {SURROUNDINGS_TOLERANCE:.0%} of the 70,000-bead chain",
              "not tested: needs the bare case")
+    companion_state = bare_companion(records, bare) if bare else None
+    if companion_state is None:
+        _add(grade, "bare_companion", False, None, "every condition of a companion case", "not tested: needs the bare case")
+    else:
+        failing = [r["condition"] for r in companion_state["conditions"] if r["met"] is not True]
+        _add(grade, "bare_companion", companion_state["met"],
+             "all met" if not failing else "not shown: " + ", ".join(failing), "every condition of a companion case",
+             "the bare chain behind the size criterion: replicas, length, drift, R-hat, two starts, power, reference")
+    if companion and records:
+        shortest = min(r["time_done"] - r["burn_in_units"] for r in companion if r.get("burn_in_units") is not None)
+        needed = min(sampled) if sampled else None
+        _add(grade, "half_step_companion_length", needed is not None and shortest >= needed - 1e-9, shortest, needed,
+             "the half-time-step case is never shorter than the main case")
     if grade["label"] != "smoke":
         reasons = "; ".join(
             f"{c['id']} {c['status'].replace('_', ' ')}" + (f" ({c['found']} found, {c['required']} required)"
@@ -259,6 +353,7 @@ def grade_report(params, pooled, main, checks, extrusion_cases):
         grade["summary"] = grade["label"].replace("_", " ") + (f": {reasons}" if reasons else "")
     grade["relaxation"] = {"pairs": list(LONG_PAIRS), **(slow or {"tau": None, "resolved": False})}
     grade["surroundings"] = size
+    grade["bare_companion"] = companion_state
     grade["starts"] = kinds
     grade["half_time_step_companion_replicas"] = len(companion)
     grade["grade_source_sha256"] = source_hash()
