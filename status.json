@@ -4,7 +4,7 @@
   "tagline": "A visual builder and simulator for chromatin, reacting proteins, histone marks, cohesin and transcription.",
   "kind": "Research software",
   "stage": "Research prototype",
-  "as_of": "2026-12-25",
+  "as_of": "2026-12-26",
   "repo": "CHB-Bohrer/chromatin-studio",
   "links": [
     {
@@ -37,8 +37,8 @@
       "label": "current release"
     },
     {
-      "value": "485 passed",
-      "label": "Python tests on the development branch (25 Dec 2026; 8 platform-dependent skips, no GPU). Browser interface tests: 86 of 86 pass"
+      "value": "511 passed",
+      "label": "Python tests on the development branch (26 Dec 2026; 8 platform-dependent skips, no GPU). Browser interface tests: 86 of 86 pass"
     },
     {
       "value": "21",
@@ -60,7 +60,7 @@
           {
             "name": "Chromatin mechanics",
             "state": "built",
-            "note": "Bead-spring polymer with bending stiffness, soft repulsion, state-selective attraction and adjustable confinement. The main model uses 1 kb per bead with the published polymer and loop-extrusion baseline of Jusuf et al. 2026, which this project extends with explicit TFs, coactivators and transcription; 200 bp models are kept as a calibration reference. Soft potentials do not preserve topology: with the default settings strands pass through each other freely, and this is now counted directly. Because the repulsion is bounded, attraction between beads has a ceiling above which large groups of attracting beads pack without limit; the simulator now reports any model above it."
+            "note": "Bead-spring polymer with bending stiffness, soft repulsion, state-selective attraction and adjustable confinement. The main model uses 1 kb per bead with the published polymer and loop-extrusion baseline of Jusuf et al. 2026, which this project extends with explicit TFs, coactivators and transcription; 200 bp models are kept as a calibration reference. Soft potentials do not preserve topology: with the default settings strands pass through each other freely, and this is now counted directly. Because the repulsion is bounded, attraction between beads has a ceiling above which large groups of attracting beads pack without limit; the simulator now reports any model above it. The generic enhancer-promoter stickiness of the baseline model was above that ceiling; the supplied 1 kb models now use a capped version, and the published strength is kept as a separate preset."
           },
           {
             "name": "Proteins and multivalent assemblies",
@@ -125,7 +125,7 @@
           {
             "name": "Influence between regions",
             "state": "partial",
-            "note": "In development, not yet released: a readout that perturbs one region (delete a CTCF site, erase a mark, switch an enhancer off) and measures the change everywhere else, from runs that start from the same state, with an untouched control. First short runs found 12 of 14 CTCF deletions at their own site with a clean control; two companion tests showed that strands cross freely with the default soft repulsion and that a 2 Mb chain alone in its sphere matches a much larger chain only up to a few tens of kb. These numbers are preliminary: the runs were short, and every report now grades its own sampling. Longer versions sized from measured relaxation times, with the region placed among filler beads, are written and not yet run. All numerical, in reduced units; the gene-and-enhancer scan has not been run."
+            "note": "In development, not yet released: a readout that perturbs one region (delete a CTCF site, erase a mark, switch an enhancer off) and measures the change everywhere else, from runs that start from the same state, with an untouched control. First short runs found 12 of 14 CTCF deletions at their own site with a clean control; two companion tests showed that strands cross freely with the default soft repulsion and that a 2 Mb chain alone in its sphere matches a much larger chain only up to a few tens of kb. These numbers are preliminary: the runs were short, and every report now grades its own sampling. Longer versions sized from measured relaxation times, with the region placed among filler beads, are written and not yet run. In the longer domain test the marked domains are held together by explicit reader proteins that bind marked chromatin at several sites and so bridge it, instead of a direct attraction between beads; only short design trials of this have run, and the reader is not calibrated to a real protein. All numerical, in reduced units; the gene-and-enhancer scan has not been run."
           },
           {
             "name": "Cluster and headless runs",
@@ -135,7 +135,7 @@
           {
             "name": "Long runs: fast engines and exact restart",
             "state": "partial",
-            "note": "In development, not yet released: a compiled CPU engine for the complete model, exact restart checkpoints and a resumable command-line driver. On one CPU core the default 1 kb model runs about 10 to 25 times faster than the reference engine, depending on how often the reactions are updated, With reactions updated at every step it reproduces the reference engine step for step when given the same random numbers, on all 15 supplied models. With reactions updated every 4 steps it agrees with the reference in two replica comparisons that meet the project's research-grade standard as numerical checks (protein binding, pairing and pool exchange; clusters of many molecules that form and dissolve) and in a transcription comparison that is still preliminary. Updating every 16 steps is not equivalent: it shifts the fastest binding by about 2% and makes clusters 4% larger. Loop size and chain conformation have not yet been compared over the many extruder lifetimes they need. A matching engine with all forces in OpenMM passed force, restart and short replica-statistics checks on one GPU; it is not yet validated for large clusters or loops, and only in a short run for transcription, and for a model of this size it is no faster there than the compiled CPU engine. The app itself still uses the reference engine."
+            "note": "In development, not yet released: a compiled CPU engine for the complete model, exact restart checkpoints and a resumable command-line driver. On one CPU core the default 1 kb model runs about 10 to 25 times faster than the reference engine, depending on how often the reactions are updated, With reactions updated at every step it reproduces the reference engine step for step when given the same random numbers, on all 15 supplied models. With reactions updated every 4 steps it agrees with the reference in two replica comparisons that meet the project's research-grade standard as numerical checks (protein binding, pairing and pool exchange; clusters of many molecules that form and dissolve) and in a transcription comparison that is still preliminary. Updating every 16 steps is not equivalent: it shifts the fastest binding by about 2% and makes clusters 4% larger. Loop size and chain conformation have not yet been compared over the many extruder lifetimes they need. A matching engine with all forces in OpenMM passed force, restart and short replica-statistics checks on one GPU; on a second GPU it agreed with the reference in cluster formation and dissolution in a comparison that meets the research-grade standard; it is not yet validated for loops, and only in a short run for transcription, and for a model of this size it is no faster there than the compiled CPU engine. The app itself still uses the reference engine."
           },
           {
             "name": "Narrated tutorial",

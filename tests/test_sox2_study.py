@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -58,6 +59,37 @@ class ContinuationTests(unittest.TestCase):
                 study.simulate(tiny(time_compression=200.0, **settings), CASE, 21, lambda observables: None)
             with self.assertRaises(ValueError):
                 study.simulate(tiny(run_units=4.0, **settings), CASE, 21, lambda observables: None)
+
+    def longer_burn_in_keeps_the_trajectory(self, **engine):
+        """A replica continued with a longer burn-in equals one that had it from the start; its samples are kept aside."""
+        whole = study.simulate(tiny(run_units=10.0, burn_in_units=5.0, **engine), CASE, 21, lambda observables: None)
+        with tempfile.TemporaryDirectory() as folder:
+            settings = dict(engine, checkpoint_dir=folder, checkpoint_minutes=1e-9)
+            first = study.simulate(tiny(run_units=5.0, burn_in_units=2.0, **settings), CASE, 21, lambda observables: None)
+            self.assertEqual(first["samples"], 3)
+            longer = study.simulate(tiny(run_units=10.0, burn_in_units=5.0, **settings), CASE, 21, lambda observables: None)
+            self.assertEqual(longer["samples"], 5)
+            self.assertEqual(longer["burn_in_extended_from_units"], [2.0])
+            self.assertEqual(whole["burn_in_extended_from_units"], [])
+            expected = dict(whole, burn_in_extended_from_units=[2.0])
+            self.assertEqual(without_timing(longer), without_timing(expected))
+            kept = sorted(path.name for path in Path(folder).glob("*.sums.burn*.npz"))
+            self.assertEqual(len(kept), 1)
+            with np.load(Path(folder) / kept[0], allow_pickle=False) as data:
+                self.assertEqual(int(data["samples"]), 3)
+            # Read again: nothing changes. A burn-in the replica has already passed, or a shorter one, is refused.
+            again = study.simulate(tiny(run_units=10.0, burn_in_units=5.0, **settings), CASE, 21, lambda observables: None)
+            self.assertEqual(without_timing(again), without_timing(expected))
+            for burn in (7.0, 2.0):
+                with self.assertRaises(ValueError):
+                    study.simulate(tiny(run_units=12.0, burn_in_units=burn, **settings), CASE, 21, lambda observables: None)
+
+    def test_reference_engine_continues_with_a_longer_burn_in(self):
+        self.longer_burn_in_keeps_the_trajectory()
+
+    @unittest.skipUnless(HAS_NUMBA, "numba is not installed (requirements-fast.txt)")
+    def test_compiled_engine_continues_with_a_longer_burn_in(self):
+        self.longer_burn_in_keeps_the_trajectory(engine="compiled", reaction_interval=10)
 
     def test_reference_engine_continues_exactly(self):
         self.continued_equals_uninterrupted()
@@ -179,9 +211,23 @@ class GradeTests(unittest.TestCase):
 
     def test_the_label_is_the_shared_standards_and_needs_every_criterion(self):
         rng = np.random.default_rng(12)
-        good = {"extrusion": self.group(rng), "bare": self.group(rng), "extrusion_half_dt": self.group(rng, replicas=4)}
+        bare = self.group(rng)
+        while not all(row["met"] for row in sox2_grade.bare_companion(bare, bare)["conditions"][:-1]):
+            bare = self.group(rng)        # the single-quantity tests at |z| <= 2 trip by chance about once in ten
+        good = {"extrusion": self.group(rng), "bare": bare, "extrusion_half_dt": self.group(rng, replicas=4)}
+        # The large-chain reference in the repository is itself preliminary at 125 kb, so today no run can
+        # be research grade; the remaining tests grade against a reference that is.
+        grade, _ = self.grade(good)
+        self.assertEqual((grade["label"], grade["unmet"]), ("preliminary", ["bare_companion"]), grade["summary"])
+        self.assertEqual(sox2_grade.reference_label(125), "preliminary")
+        patcher = mock.patch.object(sox2_grade, "reference_label", return_value="research_grade")
+        patcher.start()
+        self.addCleanup(patcher.stop)
         grade, details = self.grade(good)
         self.assertEqual(grade["label"], "research_grade", grade["summary"])
+        self.assertTrue(grade["bare_companion"]["met"])
+        self.assertEqual(set(grade["bare_companion"]["first_block_mean_by_start"]), {"compact", "walk"})
+        self.assertIsNotNone(grade["bare_companion"]["own_relaxation"]["production_over_tau"])
         self.assertEqual(grade["standard_version"], sampling.STANDARD_VERSION)
         self.assertEqual(grade["starts"], ["compact", "walk"])
         self.assertEqual(set(details), {"extrusion", "bare"})
@@ -207,8 +253,35 @@ class GradeTests(unittest.TestCase):
         self.assertEqual(unmet(extrusion=one_start), {"starts"})
         self.assertEqual(unmet(extrusion_half_dt=[]), {"time_step"})
         self.assertIn("time_step", unmet(extrusion_half_dt=self.group(rng, replicas=4, shift=3.0)))
-        self.assertEqual(unmet(bare=[]), {"system_size", "surroundings"})
+        self.assertEqual(unmet(bare=[]), {"system_size", "surroundings", "bare_companion"})
         self.assertEqual(unmet(bare=[dict(r, r2_sum=(0.7 * np.asarray(r["r2_sum"])).tolist()) for r in good["bare"]]), {"system_size", "surroundings"})
+
+        # The bare chain is a companion case: it has to be sampled well enough for its <R^2> to count.
+        def failing(**changed):
+            grade, _ = self.grade(dict(good, **changed))
+            self.assertIn("bare_companion", grade["unmet"], grade["summary"])
+            return {row["condition"] for row in grade["bare_companion"]["conditions"] if row["met"] is not True}
+
+        column = study.SERIES_INDEX["r2_125"]
+
+        def altered(change):
+            records = copy.deepcopy(good["bare"])
+            for k, record in enumerate(records):
+                values = np.asarray(record["series"]["values"])
+                values[:, column] = change(k, record, values[:, column])
+                record["series"]["values"] = values.tolist()
+            return records
+
+        self.assertEqual(failing(bare=good["bare"][:6]), {"replicas"})
+        self.assertIn("not shorter than the main case", failing(bare=self.group(rng, rows=700)))
+        apart = altered(lambda k, record, series: series + (1.0 if record["start"] == "compact" else 0.0))
+        self.assertIn("two families of starts", failing(bare=apart))
+        noisy = altered(lambda k, record, series: series + (-1.0) ** k * 2.0)
+        self.assertTrue({"standard error of the mean", "start test could have failed"} <= failing(bare=noisy))
+        rising = altered(lambda k, record, series: series + np.linspace(0.0, 1.0, len(series)))
+        self.assertIn("second half against first half", failing(bare=rising))
+        short_companion = self.group(rng, replicas=4, rows=700)
+        self.assertIn("half_step_companion_length", unmet(extrusion_half_dt=short_companion))
         self.assertEqual(unmet(checks=self.checks(sem=0.5)), {"precision"})
         drifting = self.group(rng)
         for record in drifting:
@@ -237,15 +310,19 @@ class GradeTests(unittest.TestCase):
         self.assertIn("replicas", report["summary"]["sampling"]["unmet"])
 
 
+def load_peek():
+    path = Path(__file__).resolve().parent.parent / "tools" / "calibration" / "sox2-locus" / "relaxation_peek.py"
+    spec = importlib.util.spec_from_file_location("relaxation_peek", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 class RelaxationPeekTests(unittest.TestCase):
     """The standalone reader for runs in progress gives the grade's relaxation time and writes nothing."""
 
     def test_same_time_as_the_grade_from_finished_and_partial_files(self):
-        import importlib.util
-        path = Path(__file__).resolve().parent.parent / "tools" / "calibration" / "sox2-locus" / "relaxation_peek.py"
-        spec = importlib.util.spec_from_file_location("relaxation_peek", path)
-        peek = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(peek)
+        peek = load_peek()
         self.assertEqual(peek.RESOLVED_TAU, sampling.RESOLVED_TAU)
         self.assertEqual(peek.LONG_PAIRS, sox2_grade.LONG_PAIRS)
         rng = np.random.default_rng(5)
@@ -271,6 +348,39 @@ class RelaxationPeekTests(unittest.TestCase):
         self.assertIn("1/e time", "\n".join(peek.describe(found)))
         self.assertIsNone(peek.correlation([{"samples": 0}], peek.LONG_PAIRS))
         self.assertEqual(peek.describe(None), ["    no samples yet"])
+
+    def test_tracks_in_the_checkpoint_folder_give_the_standards_time(self):
+        peek = load_peek()
+        self.assertEqual(list(peek.PAIR_ORDER), list(study.PAIRS))
+        with tempfile.TemporaryDirectory() as folder:
+            settings = {"checkpoint_dir": folder, "checkpoint_minutes": 1e-9, "sample_units": 0.5}
+            for seed in (21, 22):
+                study.simulate(tiny(run_units=30.0, burn_in_units=2.0, **settings), CASE, seed, lambda observables: None)
+            before = sorted(path.name for path in Path(folder).iterdir())
+            found, skipped = peek.load_tracks(folder)
+            self.assertEqual(sorted(path.name for path in Path(folder).iterdir()), before)
+        self.assertEqual(skipped, [])
+        replicas = found[("extrusion", "current samples")]
+        self.assertEqual([len(r["vectors"]) for r in replicas], [56, 56])
+        self.assertAlmostEqual(replicas[0]["interval"], 0.5)
+        columns = [peek.PAIR_ORDER.index(pair) for pair in peek.SHORT_PAIR]
+        expected = sampling.vector_relaxation(np.stack([r["vectors"][:, columns] for r in replicas]), 0.5)
+        got = peek.track_relaxation(replicas, peek.SHORT_PAIR)
+        self.assertEqual(got["resolved"], expected["resolved"])
+        self.assertAlmostEqual(got["duration"], expected["duration"])
+        if expected["tau"] is None:
+            self.assertIsNone(got["tau"])
+        else:
+            self.assertAlmostEqual(got["tau"], expected["tau"], places=9)
+        for lag, value in zip(got["lags"], got["correlation"]):
+            self.assertAlmostEqual(value, expected["acf"][int(round(lag / 0.5))], places=9)
+        # A process with known memory: 1/e after 1 / -ln(0.9) = 9.49 samples.
+        rng = np.random.default_rng(8)
+        synthetic = [{"file": "x", "interval": 2.0,
+                      "vectors": vectors_with_memory(rng, 6000, 0.9, pairs=len(peek.PAIR_ORDER))} for _ in range(3)]
+        found = peek.track_relaxation(synthetic, peek.LONG_PAIRS)
+        self.assertAlmostEqual(found["tau"], 2.0 * 9.49, delta=1.5)
+        self.assertTrue(found["resolved"])
 
 
 class StartAndCompanionTests(unittest.TestCase):

@@ -265,6 +265,47 @@ class Jusuf2026PresetTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             jusuf2026_config(bp_per_bead=200)              # source forces are defined at 1 kb only
 
+    def test_enhancer_promoter_well_published_and_capped(self):
+        """The presets carry the capped well; the published one stays available under its own name."""
+        from chromatin_studio import schema, stability
+        from chromatin_studio.schema import coarse_1kb_config, jusuf2026_config, jusuf2026_ep_rule
+
+        published = {"a": "EP", "b": "EP", "strength": 4.8, "radius": 2.0, "min_separation": 3}
+        self.assertEqual(jusuf2026_ep_rule("published"), published)
+        capped = jusuf2026_ep_rule("capped")
+        limit = stability.collapse_depth(6.0, 1.0, 2.0)
+        self.assertAlmostEqual(capped["strength"], schema.JUSUF2026_EP_CAP_FRACTION * limit)
+        self.assertEqual((capped["strength"], capped["radius"]), (0.3, 2.0))
+        with self.assertRaises(ValueError):
+            jusuf2026_ep_rule("strong")
+        # True keeps its earlier meaning, so existing callers and recorded studies are unchanged.
+        for option, expected in ((True, [published]), ("published", [published]), ("capped", [capped]),
+                                 ("default", [jusuf2026_ep_rule(schema.JUSUF2026_EP_DEFAULT)])):
+            self.assertEqual(jusuf2026_config(ep_attraction=option)["chromatin"]["state_interactions"], expected)
+        self.assertEqual(jusuf2026_config()["chromatin"]["state_interactions"], [published])
+        for option in (False, None, "none"):
+            self.assertNotIn("state_interactions", jusuf2026_config(ep_attraction=option)["chromatin"])
+        with self.assertRaises(ValueError):
+            jusuf2026_config(ep_attraction="strong")
+        self.assertEqual(schema.JUSUF2026_EP_DEFAULT, "capped")
+        self.assertEqual(preset_config("jusuf2026_1kb")["chromatin"]["state_interactions"], [capped])
+        self.assertEqual(preset_config("jusuf2026_1kb_published")["chromatin"]["state_interactions"], [published])
+        self.assertEqual(preset_config("coarse_1kb")["chromatin"]["state_interactions"][0], capped)
+        self.assertEqual(coarse_1kb_config("published")["chromatin"]["state_interactions"][0], published)
+        # The two Jusuf presets differ in that well and in nothing else but the name.
+        a, b = preset_config("jusuf2026_1kb"), preset_config("jusuf2026_1kb_published")
+        a["name"] = b["name"] = ""
+        a["chromatin"].pop("state_interactions"), b["chromatin"].pop("state_interactions")
+        self.assertEqual(a, b)
+        # On the 200 bp chain the cap follows that chain's core and radius.
+        fine = jusuf2026_config(700, 900, 200, "nucleosome_unit", ep_attraction="capped")
+        rule = fine["chromatin"]["state_interactions"][0]
+        self.assertFalse(stability.attraction_stability(fine)["unstable"])
+        self.assertAlmostEqual(stability.attraction_stability(fine)["rows"][0]["ratio"], schema.JUSUF2026_EP_CAP_FRACTION, places=5)
+        self.assertEqual(rule["radius"], 2.0 * fine["chromatin"]["bond_length"])
+        without = jusuf2026_config(700, 900, 200, "nucleosome_unit", ep_attraction=False)
+        self.assertNotIn("state_interactions", without["chromatin"])
+
     def test_barrier_stall_probability_is_range_checked(self):
         c = preset_config("jusuf2026_1kb")
         c["chromatin"]["barriers"][0]["stall_probability"] = 1.5

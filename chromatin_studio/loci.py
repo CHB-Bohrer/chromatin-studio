@@ -18,8 +18,8 @@ import json
 import math
 from pathlib import Path
 
-from .schema import (JUSUF2026, JUSUF2026_EP_STRENGTH, NUCLEOSOMES_PER_KB, coarse_1kb_config,
-                     jusuf2026_config)
+from .schema import (JUSUF2026, NUCLEOSOMES_PER_KB, coarse_1kb_config, jusuf2026_config, jusuf2026_ep_mode,
+                     jusuf2026_ep_rule)
 
 REFERENCES = Path(__file__).resolve().parents[1] / "references"
 SOX2_LOCUS_FILE = REFERENCES / "sox2" / "locus.json"
@@ -83,8 +83,11 @@ def sox2_locus_config(*, extrusion=True, ep_attraction=False, regulation=False, 
 
     extrusion: cohesin at the Jusuf 2026 density (one per 240 kb) and
         processivity (150 kb per leg), stalled by the oriented CTCF peaks.
-    ep_attraction: a 3 kT well between the Sox2 promoter bead and the two SCR
+    ep_attraction: a well between the Sox2 promoter bead and the two SCR
         elements, the baseline model's stand-in for enhancer-promoter affinity.
+        ``True`` or ``"published"`` is the 3 kT pair minimum of the source model,
+        ``"capped"`` the depth below the soft core's collapse limit
+        (``schema.jusuf2026_ep_rule``).
     regulation: the explicit layer of the 1 kb working model (Sox2-like factor,
         p300, nucleosome sites, one transcribed gene) placed on the real
         elements. Its rates are the illustrative ones of ``coarse_1kb``.
@@ -123,12 +126,12 @@ def sox2_locus_config(*, extrusion=True, ep_attraction=False, regulation=False, 
 
     promoter = flank + bead_of(annotation, _element(annotation, "Sox2")["start"])
     enhancers = [tuple(flank + bead for bead in _element_beads(annotation, name)) for name in ("SRR107", "SRR111")]
-    if ep_attraction:
+    mode = jusuf2026_ep_mode(ep_attraction)
+    if mode:
         config["marks"].append({"id": "EP", "name": "Enhancer/promoter element (sticky)", "color": "#d6a34a",
                                 "decay_rate": 0.0, "spread_rate": 0.0, "contact_radius": 1.25})
         chrom["initial_marks"] += [{"start": a, "end": b, "mark": "EP"} for a, b in [(promoter, promoter)] + enhancers]
-        chrom["state_interactions"] = [{"a": "EP", "b": "EP", "strength": JUSUF2026_EP_STRENGTH,
-                                        "radius": JUSUF2026["attraction_radius"], "min_separation": 3}]
+        chrom["state_interactions"] = [jusuf2026_ep_rule(mode, bond_length=chrom["bond_length"], repulsion=chrom["repulsion"])]
     if regulation:
         _add_regulation(config, annotation, promoter, enhancers, flank)
     return config

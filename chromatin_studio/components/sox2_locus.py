@@ -258,6 +258,24 @@ def _signature(params, case, seed, every, burn, start="walk"):
     return json.dumps(record, sort_keys=True)
 
 
+def _shorter_burn_in(stored, wanted, step):
+    """The stored burn-in (in steps) when a checkpoint differs from the wanted run only by a shorter burn-in
+    that the wanted one can still replace: the replica has not passed the new burn-in yet. Otherwise None.
+
+    Sampling reads the model and draws no random numbers, so the engine state at a step does not depend on
+    where the burn-in ended; continuing with a longer burn-in gives the run that a start with it would give.
+    """
+    try:
+        old, new = json.loads(stored), json.loads(wanted)
+    except ValueError:
+        return None
+    if {k: v for k, v in old.items() if k != "burn"} != {k: v for k, v in new.items() if k != "burn"}:
+        return None
+    if not int(old["burn"]) < int(new["burn"]) or int(step) > int(new["burn"]):
+        return None
+    return int(old["burn"])
+
+
 class _Store:
     """Engine checkpoint plus the running sums of one replica, written so that a pair always matches.
 
@@ -294,7 +312,19 @@ class _Store:
             if int(arrays["step"]) != step:
                 continue
             if str(arrays["signature"]) != signature:
-                raise ValueError(f"{self.engine} was written with other settings; use a new checkpoint_dir.")
+                earlier = _shorter_burn_in(str(arrays["signature"]), signature, step)
+                if earlier is None:
+                    raise ValueError(f"{self.engine} was written with other settings; use a new checkpoint_dir. "
+                                     f"(Only a longer burn-in may change, and only to a time the replica has not "
+                                     f"passed: it is at step {step}.)")
+                # Same trajectory, longer burn-in: the samples taken so far become burn-in. They are set aside
+                # under their own name, never deleted, and the caller starts its sums again.
+                kept = self.sums.with_name(self.sums.name.replace(".sums.npz", f".sums.burn{earlier}.npz"))
+                if not kept.exists():
+                    scratch = kept.with_name(kept.name + ".tmp.npz")
+                    np.savez(scratch, **arrays)
+                    os.replace(scratch, kept)
+                arrays = dict(arrays, longer_burn_in_from=np.int64(earlier))
             options = {"device_index": params["device_index"]} if params.get("engine") == "openmm" else {}
             return checkpoint.load(self.engine, **options), arrays
         raise ValueError(f"{self.engine} has no matching sums file; move it away to start this replica afresh.")
@@ -355,7 +385,14 @@ def simulate(params, case, seed, save_partial):
     rows = np.zeros((capacity, len(SERIES_NAMES)))        # one row of scalar observables per sample
     loop_sum, loop_count, samples, wall = 0.0, 0, 0, 0.0
     resumed = 0
-    if saved is not None:
+    burn_history = []                                     # earlier, shorter burn-ins of this replica, in steps
+    if saved is not None and "burn_history" in saved:
+        burn_history = [int(value) for value in json.loads(str(saved["burn_history"]))]
+    if saved is not None and "longer_burn_in_from" in saved:
+        # Continued with a longer burn-in: keep the engine, the clock and the history, start the sums again.
+        burn_history.append(int(saved["longer_burn_in_from"]))
+        wall, resumed = float(saved["wall"]), int(saved["resumed"]) + 1
+    elif saved is not None:
         samples = int(saved["samples"])
         if samples > capacity:
             raise ValueError("The checkpoint holds a longer run than run_units asks for.")
@@ -405,6 +442,7 @@ def simulate(params, case, seed, save_partial):
                 "burn_in_units": burn * sim.dt, "engine": params.get("engine", "numpy"),
                 "reaction_interval": interval if params.get("engine", "numpy") != "numpy" else 1,
                 "resumed_from_checkpoint": resumed, "start": start, "study_versions": versions,
+                "burn_in_extended_from_units": [value * sim.dt for value in burn_history],
                 "ps": ps.tolist(), "coarse_map": coarse.tolist(), "promoter": promoter, "view": view.tolist(),
                 "r2_separations": R2_SEPARATIONS, "r2_sum": r2.tolist(), "labels": {k: list(v) for k, v in labels.items()},
                 "hist_width": HIST_WIDTH, "hist3": {name: hist3[k].tolist() for k, name in enumerate(names)},
@@ -419,7 +457,8 @@ def simulate(params, case, seed, save_partial):
                          "ps": ps, "coarse": coarse, "view": view, "r2": r2, "hist3": hist3, "hist2": hist2,
                          "tracks": tracks[:, :samples], "rows": rows[:samples], "loop_sum": np.float64(loop_sum),
                          "loop_count": np.int64(loop_count), "wall": np.float64(wall + time.perf_counter() - clock),
-                         "resumed": np.int64(resumed), "versions": np.str_(json.dumps(versions))})
+                         "resumed": np.int64(resumed), "versions": np.str_(json.dumps(versions)),
+                         "burn_history": np.str_(json.dumps(burn_history))})
 
     seconds_per_step = wall / sim.step_count if sim.step_count else None
     clock = time.perf_counter()

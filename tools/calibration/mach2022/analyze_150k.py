@@ -195,6 +195,9 @@ def main(argv=None):
     parser.add_argument("--seed", type=int, default=11, help="seed of the added localization error and of the resampling")
     parser.add_argument("--tracks-report", default=None, help="tracks-150kb-report.json of analyze_tracks.py: also fit the time from the SHAPE of the vector MSD")
     parser.add_argument("--shape-window", default="30,300;30,150", help="fit windows of the shape fit, seconds; several separated by ;")
+    parser.add_argument("--shape-groups", default=None, help="groups of the tracks report to fit, comma separated (default: those that reproduce the two published conditions without cohesin)")
+    parser.add_argument("--free-error-steps", type=int, default=81, help="number of in-plane errors tried when the error is left free")
+    parser.add_argument("--xy-error-factors", default="1,0,4", help="multiples of sigma_x^2 + sigma_y^2 (from the tracks) assumed as the in-plane error")
     args = parser.parse_args(argv)
 
     with open(args.reference, encoding="utf-8") as handle:
@@ -254,21 +257,39 @@ def main(argv=None):
         shape_rng = np.random.default_rng(args.seed + 1)             # its own stream: the fits below keep their numbers
         control_group = tracks["conditions"].get("control")
         track_error = float(tracks["groups"][control_group]["mean_square_um2"]) if control_group else error_ms
-        for condition in ("-CTCF-RAD21", "+CTCF-RAD21"):
-            key = tracks["conditions"].get(condition)
-            if key is None:
-                report["shape_fits"].append({"condition": condition, "skipped": "no group of the tracks report reproduces this condition"})
+        named = {group: name for name, group in tracks["conditions"].items()}
+        wanted = ([g.strip() for g in args.shape_groups.split(",")] if args.shape_groups
+                  else [tracks["conditions"][c] for c in ("-CTCF-RAD21", "+CTCF-RAD21") if c in tracks["conditions"]])
+        if not args.shape_groups:
+            for condition in ("-CTCF-RAD21", "+CTCF-RAD21"):
+                if condition not in tracks["conditions"]:
+                    report["shape_fits"].append({"condition": condition, "skipped": "no group of the tracks report reproduces this condition"})
+        xy_factors = [float(v) for v in args.xy_error_factors.split(",")]
+        for key in wanted:
+            if key not in tracks["groups"]:
+                report["shape_fits"].append({"condition": key, "skipped": "no such group in the tracks report"})
                 continue
             group = tracks["groups"][key]
             keep = [i for i, v in enumerate(group["vector_msd_um2"]) if v is not None]
             lag_s = np.array([group["lag_s"][i] for i in keep])
-            vector_msd = np.array([group["vector_msd_um2"][i] for i in keep])
-            for shape_window, scale in [(w, x) for w in shape_windows for x in scales]:
+            by_axis = np.array([[row[i] for i in keep] for row in group["vector_msd_by_axis_um2"]], dtype=float)
+            axis_square = np.array(group["mean_square_by_axis_um2"], dtype=float)
+            sigma = group.get("mean_sigma_x_y_z_d_um")
+            # Two readings of the same tracks. "xyz": all three axes, error = the same-locus control. "xy": the two axes in the
+            # image plane, whose error is small; the pair is assumed isotropic, so <R^2> = 1.5 x the in-plane mean square.
+            cases = [("xyz", by_axis.sum(0), float(axis_square.sum()), track_error * scale, f"control x{scale:g}", None) for scale in scales]
+            xy_unit = float(sigma[0] ** 2 + sigma[1] ** 2) if sigma else 0.0
+            for factor in (xy_factors if sigma else [0.0]):
+                cases.append(("xy", by_axis[:2].sum(0), float(axis_square[:2].sum()), xy_unit * factor,
+                              f"(sigma_x^2 + sigma_y^2) x{factor:g}", 1.5))
+            for shape_window, (axes, vector_msd, square, error, error_label, isotropy) in [(w, c) for w in shape_windows for c in cases]:
                 # MSD_vector = 2 <R^2> (1 - C) + 2 <e^2>, and the measured mean square is <R^2> + <e^2>
-                loss = (vector_msd - 2 * track_error * scale) / (2 * (group["mean_square_um2"] - track_error * scale))
-                entry = {"condition": condition, "group": key, "error_scale": scale, "error_mean_square_um2": track_error,
-                         "error_from": "same-locus control in the tracks" if control_group else "published summary",
-                         "window_s": list(shape_window), "lag_s": lag_s.tolist(), "measured_one_minus_acf": loss.tolist()}
+                loss = (vector_msd - 2 * error) / (2 * (square - error))
+                entry = {"condition": named.get(key, key), "group": key, "axes": axes, "error_mean_square_um2": error, "error_assumed": error_label,
+                         "window_s": list(shape_window), "lag_s": lag_s.tolist(), "measured_one_minus_acf": loss.tolist(),
+                         "z_over_mean_xy": float(axis_square[2] / axis_square[:2].mean())}
+                if isotropy:
+                    entry["length_nm"] = 1000 * math.sqrt(isotropy * (square - error) / seg_r2.mean())
                 try:
                     if np.any(loss[(lag_s >= shape_window[0]) & (lag_s <= shape_window[1])] <= 0):
                         raise ValueError("the error assumed is larger than the measured change at a lag inside the window")
@@ -281,8 +302,42 @@ def main(argv=None):
                         except ValueError:
                             pass
                     entry["bootstrap_segments_time_s"] = quantiles(times) if times else None
-                except ValueError as error:
-                    entry["time_error"] = str(error)
+                except ValueError as error_text:
+                    entry["time_error"] = str(error_text)
+                report["shape_fits"].append(entry)
+            # The in-plane error is not known from the deposit (its sigma columns are fit precisions). Leave it free: for
+            # each assumed error the time is fitted as above; the error is the one whose curve has the simulated shape.
+            for shape_window in shape_windows:
+                inside = (lag_s >= shape_window[0]) & (lag_s <= shape_window[1])
+                vector_msd, square = by_axis[:2].sum(0), float(axis_square[:2].sum())
+                entry = {"condition": named.get(key, key), "group": key, "axes": "xy", "error_assumed": "free", "window_s": list(shape_window),
+                         "lag_s": lag_s.tolist(), "z_over_mean_xy": float(axis_square[2] / axis_square[:2].mean())}
+                scan = []
+                if inside.sum() >= 3:
+                    for error in np.linspace(0.0, 0.98 * vector_msd[inside].min() / 2, args.free_error_steps):
+                        loss = (vector_msd - 2 * error) / (2 * (square - error))
+                        try:
+                            fit = fit_time(lag_units, 1.0 - acf, lag_s, loss, shape_window)
+                        except ValueError:
+                            continue
+                        scan.append((float(error), fit, loss))
+                if not scan:
+                    entry["time_error"] = "no assumed error gives a curve that the simulated lags cover"
+                    report["shape_fits"].append(entry)
+                    continue
+                rmse = np.array([fit["log_rmse"] for _, fit, _ in scan])
+                k = int(np.argmin(rmse))
+                error, fit, loss = scan[k]
+                near = [i for i in range(len(scan)) if rmse[i] <= rmse[k] + 0.01]
+                length = lambda e: 1000 * math.sqrt(1.5 * (square - e) / seg_r2.mean())
+                entry.update(fit)
+                entry.update({"error_mean_square_um2": error, "measured_one_minus_acf": loss.tolist(), "length_nm": length(error),
+                              "error_at_edge_of_scan": bool(k in (0, len(scan) - 1)),
+                              "almost_as_good": {"error_mean_square_um2": [scan[near[0]][0], scan[near[-1]][0]],
+                                                 "time_s": [scan[near[0]][1]["time_s"], scan[near[-1]][1]["time_s"]],
+                                                 "length_nm": [length(scan[near[0]][0]), length(scan[near[-1]][0])]},
+                              "scan": {"error_mean_square_um2": [e for e, _, _ in scan], "time_s": [f["time_s"] for _, f, _ in scan],
+                                       "log_rmse": rmse.tolist(), "boundary_optimum": [f["boundary_optimum"] for _, f, _ in scan]}})
                 report["shape_fits"].append(entry)
 
     for label, condition, source in ANALYSES:
@@ -362,14 +417,26 @@ def main(argv=None):
     shown = np.unique(np.rint(np.linspace(0, len(lag_units) - 1, 12)).astype(int))
     print("vector autocorrelation of the simulated pair, lag in time units: " + " ".join(f"{lag_units[i]:.0f}:{acf[i]:.3f}" for i in shown))
     for entry in report["shape_fits"]:
-        head = f"[shape of the vector MSD; {entry['condition']}" + (f" = {entry['group']}; {entry['window_s'][0]:g} to {entry['window_s'][1]:g} s; "
-                                                                      f"error x{entry['error_scale']:g}]" if "group" in entry else "]")
+        head = f"[shape of the vector MSD; {entry['condition']}"
+        if "group" in entry:
+            loss = dict(zip(entry["lag_s"], entry["measured_one_minus_acf"]))
+            head += (f" = {entry['group']}; {entry['axes']}; {entry['window_s'][0]:g} to {entry['window_s'][1]:g} s; error {entry['error_assumed']}] "
+                     + (f"length {entry['length_nm']:.2f} nm; " if "length_nm" in entry else "")
+                     + "measured 1-C at 30/300/1800 s " + "/".join(f"{loss[t]:.3f}" if t in loss else "n/a" for t in (30.0, 300.0, 1800.0)) + ";")
+        else:
+            head += "]"
         if "time_s" in entry:
             low, high = entry["time_s_within_0p01_log_rmse"]
             boot = entry.get("bootstrap_segments_time_s")
             print(f"{head} time {1000 * entry['time_s']:.3f} ms per unit (almost as good: {1000 * low:.2f} to {1000 * high:.2f}); log RMSE {entry['log_rmse']:.3f}; "
                   f"slope sim/exp {entry['simulation_slope']:.3f}/{entry['experimental_slope']:.3f}; boundary {entry['boundary_optimum']}"
                   + (f"; 95% over chain segments {1000 * boot[0]:.2f}-{1000 * boot[2]:.2f} ms" if boot else ""))
+            if entry.get("error_assumed") == "free":
+                near = entry["almost_as_good"]
+                print(f"    in-plane error fitted: {entry['error_mean_square_um2']:.4f} um2 ({1000 * math.sqrt(entry['error_mean_square_um2'] / 2):.0f} nm per axis)"
+                      f"{' AT THE EDGE of the scan' if entry['error_at_edge_of_scan'] else ''}; almost as good: error "
+                      f"{near['error_mean_square_um2'][0]:.4f} to {near['error_mean_square_um2'][1]:.4f} um2, time {1000 * near['time_s'][0]:.2f} to "
+                      f"{1000 * near['time_s'][1]:.2f} ms, length {near['length_nm'][0]:.2f} to {near['length_nm'][1]:.2f} nm; lags fitted {entry['lags_fitted']}")
         else:
             print(f"{head} no time: {entry.get('time_error', entry.get('skipped'))}")
     print("PRELIMINARY unless the sampling check at this separation says otherwise.")

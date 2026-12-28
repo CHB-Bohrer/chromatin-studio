@@ -65,7 +65,7 @@
    {
     "a": "EP",
     "b": "EP",
-    "strength": 4.8,
+    "strength": 0.3,
     "radius": 2.0,
     "min_separation": 3
    }

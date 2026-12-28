@@ -1,8 +1,10 @@
 """Read the relaxation of the label pairs from a ``sox2_locus`` run that is still going.
 
     python relaxation_peek.py <output folder of the run>
+    python relaxation_peek.py --tracks <checkpoint_dir of the run>
 
-Read-only, one process, standard library only: it imports nothing from the repository, so
+Read-only, one process: it imports nothing from the repository (and in its first form only
+the standard library; ``--tracks`` also needs numpy, which a machine that runs the study has), so
 it can be run from a copy of this one file next to jobs that were started from an older
 checkout. It reads ``raw/<case>-r<N>.json`` and ``raw/<case>-r<N>.partial.json`` (the
 runner writes a partial file every ``partial_every`` samples once the burn-in is over) and
@@ -23,6 +25,14 @@ it falls to 1/e, interpolated in log(lag). This is the quantity that
 files without stored vectors (tested to give the same number). The time counts as resolved
 only when every replica has sampled at least 10 of them.
 
+``--tracks`` reads the replicas' sums files in the checkpoint folder instead
+(``sox2_locus-<case>-seed<N>.sums.npz``, and the ``.sums.burn<steps>.npz`` files that a
+continuation with a longer burn-in sets aside). They hold the separation vector of every
+pair at every sample, so the autocorrelation is known at every lag up to half the sampled
+time, not only up to the largest recorded lag. The estimator is the standard's
+(``chromatin_studio.sampling.vector_relaxation``: unbiased in the lag, no mean removed, 1/e
+by linear interpolation; tested to give the same number).
+
 Everything printed is an in-progress reading of unfinished runs: PRELIMINARY, for sizing
 the rest of the run, not a result.
 """
@@ -34,6 +44,8 @@ from pathlib import Path
 
 LONG_PAIRS = ("alexander_sox2_scr", "alexander_control", "alexander_scr_control")     # 120 to 125 kb apart
 SHORT_PAIR = ("alexander_short",)                                                     # 14 kb apart
+PAIR_ORDER = ("alexander_sox2_scr", "alexander_control", "alexander_scr_control", "alexander_short",
+              "platania_sox2_scr")                 # order of the pairs in a sums file (the study's PAIRS)
 RESOLVED_TAU = 10.0                                # chromatin_studio.sampling.RESOLVED_TAU
 SECONDS_PER_UNIT = 3.40e-3                         # KB1_CLOCK (needs review): for the seconds in brackets only
 
@@ -141,7 +153,79 @@ def describe(found):
     return lines
 
 
+def load_tracks(folder):
+    """Per case and kind of file, each replica's vectors (samples, pairs, 3) and the time between samples."""
+    import io
+    import numpy as np
+    found, skipped = {}, []
+    for path in sorted(Path(folder).glob("sox2_locus-*.sums*.npz")):
+        if ".next." in path.name or path.name.endswith(".tmp.npz"):
+            continue
+        try:
+            with np.load(io.BytesIO(read_shared(path)), allow_pickle=False) as data:
+                signature = json.loads(str(data["signature"]))
+                tracks = np.asarray(data["tracks"], dtype=float)
+        except (OSError, ValueError, KeyError) as error:
+            skipped.append(f"{path.name}: {error}")
+            continue
+        case = signature["case"]
+        dt = float(signature["params"]["dt"]) * (0.5 if case.endswith("_half_dt") else 1.0)
+        kind = "current samples" if path.name.endswith(".sums.npz") else "set aside by a longer burn-in"
+        found.setdefault((case, kind), []).append(
+            {"file": path.name, "vectors": np.transpose(tracks, (1, 0, 2)), "interval": int(signature["every"]) * dt})
+    return found, skipped
+
+
+def track_relaxation(replicas, pairs):
+    """The standard's estimate from stored vectors: C at every lag to half the series, its 1/e time, resolved."""
+    import numpy as np
+    usable = [r for r in replicas if len(r["vectors"]) >= 4]
+    if not usable:
+        return None
+    columns = [PAIR_ORDER.index(pair) for pair in pairs]
+    samples = min(len(r["vectors"]) for r in usable)
+    interval = usable[0]["interval"]
+    total = np.zeros(samples)
+    size = 1 << int(math.ceil(math.log2(2 * samples)))
+    for replica in usable:
+        for column in columns:
+            for axis in range(3):
+                spectrum = np.fft.rfft(replica["vectors"][:samples, column, axis], size)
+                total += np.fft.irfft(spectrum * np.conjugate(spectrum), size)[:samples] / (samples - np.arange(samples))
+    acf = total / total[0]
+    half = max(2, samples // 2)
+    level, tau = math.exp(-1.0), None
+    below = np.nonzero(acf[:half] <= level)[0]
+    if below.size and below[0] > 0:
+        k = int(below[0])
+        tau = float((k - 1 + (acf[k - 1] - level) / (acf[k - 1] - acf[k])) * interval)
+    duration = (samples - 1) * interval
+    shown = sorted({int(round(k)) for k in np.geomspace(1, half - 1, 18)})
+    return {"lags": [k * interval for k in shown], "correlation": [float(acf[k]) for k in shown], "tau": tau,
+            "duration": duration, "replicas": len(usable),
+            "resolved": bool(tau is not None and duration >= RESOLVED_TAU * tau)}
+
+
+def main_tracks(folder):
+    found, skipped = load_tracks(folder)
+    print("PRELIMINARY in-progress reading of unfinished runs; for sizing the run, not a result.")
+    if not found:
+        print("No sums files in that folder.")
+    for (case, kind), replicas in sorted(found.items()):
+        print(f"\ncase {case}, {kind}: {len(replicas)} replica file(s)")
+        for replica in replicas:
+            count = len(replica["vectors"])
+            print(f"  {replica['file']}: {count} samples, {count * replica['interval']:.0f} time units")
+        for title, pairs in (("pairs 120 to 125 kb apart", LONG_PAIRS), ("pair 14 kb apart", SHORT_PAIR)):
+            print(f"  {title}:")
+            print("\n".join(describe(track_relaxation(replicas, pairs))))
+    for line in skipped:
+        print(f"skipped {line}")
+
+
 def main(arguments):
+    if len(arguments) == 2 and arguments[0] == "--tracks":
+        return main_tracks(arguments[1])
     if len(arguments) != 1:
         raise SystemExit(__doc__)
     cases, skipped = load(arguments[0])

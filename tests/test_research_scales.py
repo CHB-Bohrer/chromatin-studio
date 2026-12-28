@@ -2,6 +2,7 @@
 import json
 import math
 import tempfile
+import types
 import unittest
 from pathlib import Path
 
@@ -234,7 +235,10 @@ class RegionInfluenceResearchTests(unittest.TestCase):
         params = runner.parameters("region_influence", "research")
         identifiers = [case["id"] for case in region_influence.cases(params)]
         self.assertEqual(identifiers, ["ctcf_scan", "ctcf_scan_half_interval", "domain_coupling", "domain_coupling_10kT",
-                                       "domain_coupling_double", "domain_coupling_half_dt"])
+                                       "domain_coupling_double", "domain_coupling_half_dt", "domain_coupling_half_interval"])
+        # Direct attraction stays available, with the cases it had.
+        attraction = dict(params, domain_mechanism="attraction")
+        self.assertEqual([case["id"] for case in region_influence.cases(attraction)], identifiers[:-1])
         self.assertEqual([c["id"] for c in region_influence.cases(runner.parameters("region_influence", "standard"))],
                          ["ctcf_scan", "domain_coupling"])
 
@@ -252,7 +256,7 @@ class RegionInfluenceResearchTests(unittest.TestCase):
         self.assertGreaterEqual(full["steps"] * full["reaction_interval"], 10 * residence)
 
     def test_domain_model_has_surroundings_and_the_companions_change_one_thing(self):
-        params = runner.parameters("region_influence", "research")
+        params = dict(runner.parameters("region_influence", "research"), domain_mechanism="attraction")
         cases = {case["id"]: case for case in region_influence.cases(params)}
         main = region_influence.domain_model(params, cases["domain_coupling"], 1)
         filler = sum(p["count"] for p in main["proteins"] if p["id"] == "filler")
@@ -271,7 +275,7 @@ class RegionInfluenceResearchTests(unittest.TestCase):
         self.assertEqual(half["simulation"]["dt"], main["simulation"]["dt"] / 2)
 
     def test_domain_attraction_stays_below_the_collapse_depth_of_the_soft_core(self):
-        params = runner.parameters("region_influence", "research")
+        params = dict(runner.parameters("region_influence", "research"), domain_mechanism="attraction")
         well = params["domains"]
         # repulsion 6 = 3 kT core: the depth a well of radius 2 can have is 3 / 2^3 = 0.375 kT.
         for case in region_influence.cases(params)[2:]:
@@ -295,7 +299,7 @@ class RegionInfluenceResearchTests(unittest.TestCase):
     @unittest.skipUnless(HAVE_NUMBA, "numba is not installed")
     def test_arms_design_runs_and_is_graded(self):
         params = runner.parameters("region_influence", "research")
-        params.update(replicas=3, ctcf_half_interval=False)
+        params.update(replicas=3, ctcf_half_interval=False, domain_mechanism="attraction")
         params["ctcf"].update(sites=2, burn_in_steps=100, steps=400, windows=4)
         params["domains"].update(beads=64, domain_beads=8, gap_beads=4, separation_beads=8, tau_estimate=1.0, samples=20,
                                  companions=[{"id": "domain_coupling_double", "particles_factor": 2, "replicas": 2,
@@ -323,6 +327,108 @@ class RegionInfluenceResearchTests(unittest.TestCase):
         self.assertEqual(analysis["summary"]["sampling"]["label"], "preliminary")
         self.assertEqual(analysis["summary"]["domain_coupling"]["companions"]["domain_coupling_double"]["replicates"], 2)
         self.assertIn("domain_control_clean", [c["id"] for c in analysis["checks"]])
+        self.assertEqual(analysis["summary"]["domain_coupling"]["mechanism"], "attraction")
+        self.assertEqual(run["settle_samples"], 0)
+        self.assertNotIn("readers", run["arms"]["baseline"])
+        self.assertNotIn("domain_forms", [c["id"] for c in analysis["checks"]])
+
+    def test_bridging_reader_replaces_the_well_and_the_companions_change_one_thing(self):
+        params = runner.parameters("region_influence", "research")
+        self.assertEqual(region_influence.domain_mechanism(params), "bridging")
+        cases = {case["id"]: case for case in region_influence.cases(params)}
+        main = region_influence.domain_model(params, cases["domain_coupling"], 1)
+        species = {p["id"]: p for p in main["proteins"]}
+        reader = params["domains"]["bridging"]["reader"]
+        self.assertEqual(main["chromatin"]["state_interactions"], [])
+        self.assertEqual(region_influence.collapse_ratio(main), 0.0)
+        self.assertEqual((species["reader"]["count"], species["reader"]["valence"]), (reader["count"], reader["valence"]))
+        self.assertGreaterEqual(species["reader"]["valence"], 2)                  # one site cannot link two beads
+        self.assertEqual(species["reader"]["chromatin_affinity"], {"unmodified": reader["unmodified_affinity"], "M": 1.0})
+        self.assertEqual(species["filler"]["valence"], 0)
+        self.assertGreater(species["filler"]["count"], 10 * main["chromatin"]["beads"])
+        erased = region_influence.domain_model(params, cases["domain_coupling"], 1, erased=("A",))
+        self.assertEqual(len(erased["chromatin"]["initial_marks"]), 2)
+        self.assertEqual(erased["proteins"], main["proteins"])
+        hard = region_influence.domain_model(params, cases["domain_coupling_10kT"], 1)
+        self.assertEqual((hard["chromatin"]["repulsion"], hard["proteins"]), (20.0, main["proteins"]))
+        double = {p["id"]: p for p in region_influence.domain_model(params, cases["domain_coupling_double"], 1)["proteins"]}
+        self.assertEqual(double["reader"]["count"], 2 * reader["count"])          # the same concentration of readers
+        self.assertGreater(double["filler"]["count"], 2 * species["filler"]["count"])
+        settings = region_influence.domain_settings(params)
+        steps = {name: region_influence.reaction_steps(settings, case) for name, case in cases.items() if "domain" in name}
+        self.assertEqual(steps, {"domain_coupling": 8, "domain_coupling_10kT": 8, "domain_coupling_double": 8,
+                                 "domain_coupling_half_dt": 16, "domain_coupling_half_interval": 4})
+        self.assertEqual(region_influence.engine_settings(params, cases["domain_coupling_half_interval"])["block_steps"], 4)
+        # The interval stays inside what the engine's own rule allows for these rates.
+        from chromatin_studio import coupled
+        self.assertLessEqual(steps["domain_coupling"], coupled.suggest_reaction_interval(main))
+        self.assertNotIn("block_steps", region_influence.engine_settings(dict(params, domain_mechanism="attraction"),
+                                                                         cases["domain_coupling"]))
+        plan = region_influence.arms_plan(params, cases["domain_coupling"], 0.004)
+        self.assertEqual(plan["settle_samples"] * plan["sample_every"] * 0.004, settings["settle_tau"] * settings["tau_estimate"])
+        with self.assertRaisesRegex(ValueError, "Unknown domain_mechanism"):
+            region_influence.cases(dict(params, domain_mechanism="glue"))
+        with self.assertRaisesRegex(ValueError, "no bridging reader"):
+            region_influence.cases(dict(runner.parameters("region_influence", "standard"), domain_mechanism="bridging"))
+
+    def test_reader_state_counts_bonds_and_links_without_touching_the_engine(self):
+        domain_of = np.array([-1, 0, 0, 1, 1, 2, -1])
+        bonds = [{"kind": "chromatin", "a": 1, "b": 10}, {"kind": "chromatin", "a": 2, "b": 10},      # two beads of A
+                 {"kind": "chromatin", "a": 2, "b": 11}, {"kind": "chromatin", "a": 3, "b": 11},      # A and B
+                 {"kind": "chromatin", "a": 4, "b": 12}, {"kind": "chromatin", "a": 5, "b": 12},      # B and C
+                 {"kind": "chromatin", "a": 0, "b": 12},                                              # and an unmarked bead
+                 {"kind": "chromatin", "a": 6, "b": 13},                                              # unmarked only
+                 {"kind": "protein", "a": 10, "b": 11}]
+        sim = types.SimpleNamespace(bindings=bonds)
+        self.assertEqual(region_influence.reader_state(sim, domain_of), [4, 3, 2, 1, 1, 1, 0])
+        self.assertEqual(len(sim.bindings), 9)
+
+    @unittest.skipUnless(HAVE_NUMBA, "numba is not installed")
+    def test_bridging_design_runs_and_is_graded(self):
+        params = runner.parameters("region_influence", "research")
+        params.update(replicas=3, ctcf_half_interval=False)
+        params["ctcf"].update(sites=2, burn_in_steps=100, steps=400, windows=4)
+        params["domains"].update(beads=64, domain_beads=8, gap_beads=4, separation_beads=8, samples=20)
+        params["domains"]["bridging"].update(
+            tau_estimate=4.0, settle_tau=0.5,
+            reader=dict(params["domains"]["bridging"]["reader"], count=60, on_rate=20.0, off_rate=0.5),
+            companions=[{"id": "domain_coupling_half_interval", "interval_factor": 0.5, "replicas": 2, "run_fraction": 0.5}])
+        cases = region_influence.cases(params)
+        self.assertEqual([c["id"] for c in cases], ["ctcf_scan", "domain_coupling", "domain_coupling_half_interval"])
+        results = []
+        for index, case in enumerate(cases):
+            for replica in range(3):
+                seed = params["seed"] + 1000 * index + replica
+                results.append({"case": case, "replica": replica, "complete": True,
+                                "observables": region_influence.simulate(params, case, seed, quiet)})
+        runs = {(r["case"]["id"], r["replica"]): r["observables"] for r in results}
+        run = runs[("domain_coupling", 0)]
+        self.assertEqual((run["mechanism"], run["engine"], run["reaction_steps"]), ("bridging", "compiled", 8))
+        self.assertEqual(runs[("domain_coupling_half_interval", 0)]["reaction_steps"], 4)
+        settle = run["settle_samples"]
+        self.assertGreater(settle, 0)
+        held = np.array(run["arms"]["baseline"]["readers"])
+        self.assertEqual(held.shape, (20 + settle, 7))
+        self.assertEqual(np.array(run["arms"]["baseline"]["sizes"]).shape, (20 + settle, 2, 3))
+        self.assertEqual(np.array(run["arms"]["baseline"]["vectors"]).shape, (20 + settle, 3, 3))
+        self.assertGreater(held[:, 1:4].sum(), 0)                                  # readers did bind marked beads
+        self.assertLessEqual(held[:, 0].max(), 60)
+        # A domain without its mark keeps fewer bonds than with it.
+        erased = np.array(run["arms"]["erase_A"]["readers"])
+        self.assertLess(erased[:, 1].mean(), held[:, 1].mean())
+        self.assertAlmostEqual(run["production_time"], 20 * run["sample_interval"])
+        analysis = region_influence.analyze(params, results)
+        record = analysis["summary"]["domain_coupling"]
+        self.assertEqual(record["mechanism"], "bridging")
+        self.assertEqual(sorted(record["bridges"]), ["erase_A", "erase_B", "null"])
+        self.assertIn("domain_coupling_half_interval", record["companions"])
+        identifiers = [c["id"] for c in analysis["checks"]]
+        for name in ("domain_forms", "domain_stays_loose", "domain_dissolves", "bridges_come_and_go", "domain_control_clean"):
+            self.assertIn(name, identifiers)
+        graded = analysis["summary"]["sampling_results"]["domain_coupling"]
+        self.assertEqual(graded["label"], "preliminary")
+        # Without the half-time-step companion the numerical comparison is not assessed.
+        self.assertIn("time_step", graded["unmet"])
 
     def test_earlier_design_still_runs_and_is_labelled(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -400,10 +506,16 @@ class CheckpointTests(unittest.TestCase):
         params = runner.parameters("region_influence", "research")
         params["domains"].update(beads=48, domain_beads=6, gap_beads=4, separation_beads=6, tau_estimate=0.4, samples=6,
                                  companions=[])
+        # Readers that bind and let go within the run, so the restored state includes bonds.
+        params["domains"]["bridging"].update(
+            tau_estimate=0.4, settle_tau=0.0, companions=[],
+            reader=dict(params["domains"]["bridging"]["reader"], count=40, on_rate=20.0, off_rate=2.0))
         index, case = next((i, c) for i, c in enumerate(region_influence.cases(params)) if c["id"] == "domain_coupling")
         # 4 saves in the burn-in, then 6 in each of 4 arms. Stops: inside the burn-in, inside the first arm,
         # at the end of the first arm and inside a later arm.
         self.resumed(region_influence.simulate, params, case, params["seed"] + 1000 * index, saves=[2, 5, 3, 9])
+        attraction = dict(params, domain_mechanism="attraction")
+        self.resumed(region_influence.simulate, attraction, case, params["seed"] + 1000 * index, saves=[2, 5, 3, 9])
 
     def test_changed_settings_and_the_native_engine_are_refused(self):
         params = dict(runner.parameters("environment_size", "research"), sizes=[60], crowder_case=[], half_dt_case=None,

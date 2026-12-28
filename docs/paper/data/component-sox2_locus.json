@@ -3,7 +3,7 @@
  "title": "Sox2 locus in mouse ES cells at 1 kb: contacts and distances",
  "question": "Without fitting anything to this locus, how close does the 1 kb baseline come to the measured contact map and to the measured Sox2 - enhancer distance?",
  "scale": "pilot",
- "analyzed_utc": "2026-12-25T16:53:03+00:00",
+ "analyzed_utc": "2026-12-28T04:34:26+00:00",
  "application_version": "0.10.0",
  "source_matches_current": false,
  "changed_since_run": [
@@ -162,7 +162,7 @@
   }
  ],
  "findings": [
-  "PRELIMINARY (research-grade standard, version 1). 13 of 14 criteria are not met or not assessed, so the checks below are not results: relaxation time not met (not resolved found, measured required); burn in not assessed; production not assessed; replicas not met (4 found, 8 required); stationarity not assessed; starts not assessed; time step not assessed; system size not met (29.83 found, |z| <= 2.00 required); precision not met (1.41 found, <= 0.5 required); provenance not assessed; extrusion speed not met (16.0 found, time_compression 1 required); baseline time step not met (0.01 found, dt <= 0.004 required); surroundings not met (0.183 found, within 10% of the 70,000-bead chain required).",
+  "PRELIMINARY (research-grade standard, version 1). 14 of 15 criteria are not met or not assessed, so the checks below are not results: relaxation time not met (not resolved found, measured required); burn in not assessed; production not assessed; replicas not met (4 found, 8 required); stationarity not assessed; starts not assessed; time step not assessed; system size not met (29.83 found, |z| <= 2.00 required); precision not met (1.41 found, <= 0.5 required); provenance not assessed; extrusion speed not met (16.0 found, time_compression 1 required); baseline time step not met (0.01 found, dt <= 0.004 required); surroundings not met (0.183 found, within 10% of the 70,000-bead chain required); bare companion not met (not shown: replicas, not shorter than the main case, second half against first half, split R-hat, standard error of the mean, two families of starts, start test could have failed, reference is research grade at this separation found, every condition of a companion case required).",
   "Model against itself (half of the replicas against the other half): r = 0.04 for the distance-normalized map and 0.24 for the insulation profile. That is below the pass mark of the map and insulation profile checks, so at this run length a failure there says the run is too short, not that the model is wrong.",
   "Averaged over every pair of the window, 111 kb adds 58 +/- 1 thousand nm^2 of mean square distance (cohesin and CTCF); the three measured pairs add 57, 106 and 79 thousand.",
   "In the bare chain every pair at one separation is equivalent, yet the same ratio of the control pair to the Sox2 - SCR pair comes out at 2.00 there: that is the scatter between single pairs at this run length, and the ratio with cohesin (2.26) has to be read against it.",
@@ -2564,9 +2564,10 @@
     "provenance",
     "extrusion_speed",
     "baseline_time_step",
-    "surroundings"
+    "surroundings",
+    "bare_companion"
    ],
-   "summary": "preliminary: relaxation_time not met (not resolved found, measured required); burn_in not assessed; production not assessed; replicas not met (4 found, 8 required); stationarity not assessed; starts not assessed; time_step not assessed; system_size not met (29.83 found, |z| <= 2.00 required); precision not met (1.41 found, <= 0.5 required); provenance not assessed; extrusion_speed not met (16.0 found, time_compression 1 required); baseline_time_step not met (0.01 found, dt <= 0.004 required); surroundings not met (0.183 found, within 10% of the 70,000-bead chain required)",
+   "summary": "preliminary: relaxation_time not met (not resolved found, measured required); burn_in not assessed; production not assessed; replicas not met (4 found, 8 required); stationarity not assessed; starts not assessed; time_step not assessed; system_size not met (29.83 found, |z| <= 2.00 required); precision not met (1.41 found, <= 0.5 required); provenance not assessed; extrusion_speed not met (16.0 found, time_compression 1 required); baseline_time_step not met (0.01 found, dt <= 0.004 required); surroundings not met (0.183 found, within 10% of the 70,000-bead chain required); bare_companion not met (not shown: replicas, not shorter than the main case, second half against first half, split R-hat, standard error of the mean, two families of starts, start test could have failed, reference is research grade at this separation found, every condition of a companion case required)",
    "criteria": [
     {
      "id": "relaxation_time",
@@ -2665,6 +2666,13 @@
      "found": 0.183,
      "required": "within 10% of the 70,000-bead chain",
      "note": "bare-chain <R^2> at 500 kb over the large-chain value (condition of the sox2_locus study)"
+    },
+    {
+     "id": "bare_companion",
+     "status": "not_met",
+     "found": "not shown: replicas, not shorter than the main case, second half against first half, split R-hat, standard error of the mean, two families of starts, start test could have failed, reference is research grade at this separation",
+     "required": "every condition of a companion case",
+     "note": "the bare chain behind the size criterion: replicas, length, drift, R-hat, two starts, power, reference (condition of the sox2_locus study)"
     }
    ],
    "relaxation": {
@@ -2699,11 +2707,72 @@
      "z": -29.8304496908201
     }
    ],
+   "bare_companion": {
+    "observable": "r2_125",
+    "met": false,
+    "conditions": [
+     {
+      "condition": "replicas",
+      "met": false,
+      "found": 4,
+      "required": 8
+     },
+     {
+      "condition": "not shorter than the main case",
+      "met": null,
+      "found": null,
+      "required": null
+     },
+     {
+      "condition": "second half against first half",
+      "met": null,
+      "found": null,
+      "required": "|z| <= 2"
+     },
+     {
+      "condition": "split R-hat",
+      "met": null,
+      "found": null,
+      "required": "<= 1.1"
+     },
+     {
+      "condition": "standard error of the mean",
+      "met": null,
+      "found": null,
+      "required": "<= 0.05 of the mean"
+     },
+     {
+      "condition": "two families of starts",
+      "met": null,
+      "found": null,
+      "required": "|z| <= 2"
+     },
+     {
+      "condition": "start test could have failed",
+      "met": null,
+      "found": null,
+      "required": "combined standard error <= 0.05 of the mean"
+     },
+     {
+      "condition": "reference is research grade at this separation",
+      "met": false,
+      "found": "preliminary",
+      "required": "research_grade"
+     }
+    ],
+    "first_block_mean_by_start": {},
+    "own_relaxation": {
+     "tau": 4800.0,
+     "tau_is_lower_bound": true,
+     "burn_in_over_tau": null,
+     "production_over_tau": null
+    }
+   },
    "starts": [
     "walk"
    ],
    "half_time_step_companion_replicas": 0,
-   "grade_source_sha256": "6e1d11c2beefd6bbd4ab65ccf65c918aef1eaeb15a2327a328d795ca386c0557"
+   "grade_source_sha256": "9d343ea10ef6f68a8322dad063199a7a9b1ecabe81a7ed8fb07bb4864decbb45"
   },
   "sampling_details": {
    "extrusion": {
