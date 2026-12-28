@@ -158,7 +158,7 @@ class GpuGuard:
             self.lock_path = LOCK_PATH.replace(".lock", f"-{self.gpu[-12:]}.lock")
         self.sync = sync                  # callable that waits for queued GPU work (torch.cuda.synchronize)
         self._last_tick = None
-        self._last_poll = 0.0
+        self._last_poll = float("-inf")
         self._held = False
         self.paused_s = 0.0
         self.idle_s = 0.0
@@ -186,7 +186,7 @@ class GpuGuard:
     def __enter__(self):
         if self.lock:
             self._acquire()
-        self._last_tick = time.time()
+        self._last_tick = time.monotonic()
         return self
 
     def __exit__(self, *exc):
@@ -225,14 +225,18 @@ class GpuGuard:
 
     # ------------------------------------------------------------------ pacing
     def tick(self):
-        """Call between blocks of GPU work (each a few seconds long at most)."""
-        now = time.time()
+        """Call between blocks of GPU work (each a few seconds long at most).
+
+        Paced on the monotonic clock: a time-server correction that set the wall clock back 1.3 s
+        inside a block gave a negative rest here and ended a refit (2026-12-28).
+        """
+        now = time.monotonic()
         if self._last_tick is None:
             self._last_tick = now
             return
         if self.sync is not None:
             self.sync()
-            now = time.time()
+            now = time.monotonic()
         busy = now - self._last_tick
         if 0 < self.duty < 1:
             rest = busy * (1 - self.duty) / self.duty
@@ -241,7 +245,7 @@ class GpuGuard:
         if now - self._last_poll >= self.poll_s:
             self._last_poll = now
             self._check()
-        self._last_tick = time.time()
+        self._last_tick = time.monotonic()
 
     def _check(self):
         q = query_gpu(self.gpu)
@@ -257,14 +261,14 @@ class GpuGuard:
             self.log(f"gpu_guard: {p:.0f} W > {self.max_power:.0f} W, duty cycle now {self.duty:.2f}")
         if t >= self.max_temp:
             self.log(f"gpu_guard: {t:.0f} C >= {self.max_temp:.0f} C, pausing until {self.resume_temp:.0f} C")
-            t0 = time.time()
+            t0 = time.monotonic()
             while True:
                 time.sleep(15)
                 q = query_gpu(self.gpu)
-                if q is None or q[0] <= self.resume_temp or time.time() - t0 > 1800:
+                if q is None or q[0] <= self.resume_temp or time.monotonic() - t0 > 1800:
                     break
-            self.paused_s += time.time() - t0
-            self.log(f"gpu_guard: resumed after {time.time() - t0:.0f}s")
+            self.paused_s += time.monotonic() - t0
+            self.log(f"gpu_guard: resumed after {time.monotonic() - t0:.0f}s")
 
     def summary(self):
         return dict(duty=self.duty, paused_s=round(self.paused_s), idle_s=round(self.idle_s),
