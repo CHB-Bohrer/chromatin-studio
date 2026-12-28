@@ -59,6 +59,37 @@ class ContinuationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 study.simulate(tiny(run_units=4.0, **settings), CASE, 21, lambda observables: None)
 
+    def longer_burn_in_keeps_the_trajectory(self, **engine):
+        """A replica continued with a longer burn-in equals one that had it from the start; its samples are kept aside."""
+        whole = study.simulate(tiny(run_units=10.0, burn_in_units=5.0, **engine), CASE, 21, lambda observables: None)
+        with tempfile.TemporaryDirectory() as folder:
+            settings = dict(engine, checkpoint_dir=folder, checkpoint_minutes=1e-9)
+            first = study.simulate(tiny(run_units=5.0, burn_in_units=2.0, **settings), CASE, 21, lambda observables: None)
+            self.assertEqual(first["samples"], 3)
+            longer = study.simulate(tiny(run_units=10.0, burn_in_units=5.0, **settings), CASE, 21, lambda observables: None)
+            self.assertEqual(longer["samples"], 5)
+            self.assertEqual(longer["burn_in_extended_from_units"], [2.0])
+            self.assertEqual(whole["burn_in_extended_from_units"], [])
+            expected = dict(whole, burn_in_extended_from_units=[2.0])
+            self.assertEqual(without_timing(longer), without_timing(expected))
+            kept = sorted(path.name for path in Path(folder).glob("*.sums.burn*.npz"))
+            self.assertEqual(len(kept), 1)
+            with np.load(Path(folder) / kept[0], allow_pickle=False) as data:
+                self.assertEqual(int(data["samples"]), 3)
+            # Read again: nothing changes. A burn-in the replica has already passed, or a shorter one, is refused.
+            again = study.simulate(tiny(run_units=10.0, burn_in_units=5.0, **settings), CASE, 21, lambda observables: None)
+            self.assertEqual(without_timing(again), without_timing(expected))
+            for burn in (7.0, 2.0):
+                with self.assertRaises(ValueError):
+                    study.simulate(tiny(run_units=12.0, burn_in_units=burn, **settings), CASE, 21, lambda observables: None)
+
+    def test_reference_engine_continues_with_a_longer_burn_in(self):
+        self.longer_burn_in_keeps_the_trajectory()
+
+    @unittest.skipUnless(HAS_NUMBA, "numba is not installed (requirements-fast.txt)")
+    def test_compiled_engine_continues_with_a_longer_burn_in(self):
+        self.longer_burn_in_keeps_the_trajectory(engine="compiled", reaction_interval=10)
+
     def test_reference_engine_continues_exactly(self):
         self.continued_equals_uninterrupted()
 
@@ -237,15 +268,19 @@ class GradeTests(unittest.TestCase):
         self.assertIn("replicas", report["summary"]["sampling"]["unmet"])
 
 
+def load_peek():
+    path = Path(__file__).resolve().parent.parent / "tools" / "calibration" / "sox2-locus" / "relaxation_peek.py"
+    spec = importlib.util.spec_from_file_location("relaxation_peek", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 class RelaxationPeekTests(unittest.TestCase):
     """The standalone reader for runs in progress gives the grade's relaxation time and writes nothing."""
 
     def test_same_time_as_the_grade_from_finished_and_partial_files(self):
-        import importlib.util
-        path = Path(__file__).resolve().parent.parent / "tools" / "calibration" / "sox2-locus" / "relaxation_peek.py"
-        spec = importlib.util.spec_from_file_location("relaxation_peek", path)
-        peek = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(peek)
+        peek = load_peek()
         self.assertEqual(peek.RESOLVED_TAU, sampling.RESOLVED_TAU)
         self.assertEqual(peek.LONG_PAIRS, sox2_grade.LONG_PAIRS)
         rng = np.random.default_rng(5)
@@ -271,6 +306,39 @@ class RelaxationPeekTests(unittest.TestCase):
         self.assertIn("1/e time", "\n".join(peek.describe(found)))
         self.assertIsNone(peek.correlation([{"samples": 0}], peek.LONG_PAIRS))
         self.assertEqual(peek.describe(None), ["    no samples yet"])
+
+    def test_tracks_in_the_checkpoint_folder_give_the_standards_time(self):
+        peek = load_peek()
+        self.assertEqual(list(peek.PAIR_ORDER), list(study.PAIRS))
+        with tempfile.TemporaryDirectory() as folder:
+            settings = {"checkpoint_dir": folder, "checkpoint_minutes": 1e-9, "sample_units": 0.5}
+            for seed in (21, 22):
+                study.simulate(tiny(run_units=30.0, burn_in_units=2.0, **settings), CASE, seed, lambda observables: None)
+            before = sorted(path.name for path in Path(folder).iterdir())
+            found, skipped = peek.load_tracks(folder)
+            self.assertEqual(sorted(path.name for path in Path(folder).iterdir()), before)
+        self.assertEqual(skipped, [])
+        replicas = found[("extrusion", "current samples")]
+        self.assertEqual([len(r["vectors"]) for r in replicas], [56, 56])
+        self.assertAlmostEqual(replicas[0]["interval"], 0.5)
+        columns = [peek.PAIR_ORDER.index(pair) for pair in peek.SHORT_PAIR]
+        expected = sampling.vector_relaxation(np.stack([r["vectors"][:, columns] for r in replicas]), 0.5)
+        got = peek.track_relaxation(replicas, peek.SHORT_PAIR)
+        self.assertEqual(got["resolved"], expected["resolved"])
+        self.assertAlmostEqual(got["duration"], expected["duration"])
+        if expected["tau"] is None:
+            self.assertIsNone(got["tau"])
+        else:
+            self.assertAlmostEqual(got["tau"], expected["tau"], places=9)
+        for lag, value in zip(got["lags"], got["correlation"]):
+            self.assertAlmostEqual(value, expected["acf"][int(round(lag / 0.5))], places=9)
+        # A process with known memory: 1/e after 1 / -ln(0.9) = 9.49 samples.
+        rng = np.random.default_rng(8)
+        synthetic = [{"file": "x", "interval": 2.0,
+                      "vectors": vectors_with_memory(rng, 6000, 0.9, pairs=len(peek.PAIR_ORDER))} for _ in range(3)]
+        found = peek.track_relaxation(synthetic, peek.LONG_PAIRS)
+        self.assertAlmostEqual(found["tau"], 2.0 * 9.49, delta=1.5)
+        self.assertTrue(found["resolved"])
 
 
 class StartAndCompanionTests(unittest.TestCase):
