@@ -14,7 +14,9 @@ The production presets remain in **reduced units**. No accepted empirical length
 
 **Length of the run.** The PC session noted that R-hat is a separate criterion. Its two readings follow R-hat² − 1 proportional to one over the analysed length (2.035 at 250,000 units, 1.059 at 500,000), which gives 1.1 at about 2.5 million analysed units and about 1.13 at the 1.93 million that 15 relaxation times leave after burn-in. Planned length is therefore about 3.5 million units per trajectory (5 relaxation times discarded, 2.5 million analysed), for seed 1 and for the compact-start seed 3: about 6.0 million units of new simulation, about 11.6 days at the 21,500 units per hour the PC reports without pauses. A two-point estimate; to be redone at 1 and 2 million units on frames after the discarded part. The owner was told on 2026-12-29 that the run is now about two weeks instead of 8 to 10 days, and the halfway numbers.
 
-**Next.** `sampling_70k.py`: `--frames` and the comparison of the two start families, before the reading at 1,000,000 units.
+**Added the same day (auto).** `sampling_70k.py --discard-units U` (per trajectory, time since the start of that run; the run's own burn-in counts), `--use-units`, and the comparison of the two start families (z over chain segments, passed to the grade as the two-start check). `tests/test_clock_short_parts.py`, 5 tests: the report equals the one from frames cut by hand; a walk and a compact trajectory are compared and the starts criterion is assessed. Synthetic frames only.
+
+**Next.** Reading at 1,000,000 units on the PC (all frames, and frames after the first 400,000 units) to redo the R-hat estimate; first segment of the compact run.
 
 ## Clock at 150 kb: halfway reading; second kind of start added to the 70,000-bead runner (2026-12-29)
 
