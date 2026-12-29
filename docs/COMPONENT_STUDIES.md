@@ -98,6 +98,7 @@ Each study is one file in `chromatin_studio/components/`. A study imports only f
    - `simulate(params, case, seed, save_partial)`: build a model, run it, and return JSON-serializable observables. Call `save_partial(observables)` occasionally in long runs.
    - `analyze(params, results)`: return `{"checks": [...], "findings": [...], "summary": {...}}`, and optionally `"figures": [...]` (see above). Build each check with `core.check(...)` and label its evidence level.
    - optionally `cases(params)`: a list of `{"id": ...}` dictionaries when the study compares several conditions.
+   - optionally `job_order(params, case, replica, seed)`: a sort key for the order in which jobs start when there are more jobs than workers (smaller first; put the longest jobs first). It must not change what a job computes.
 2. Add one line to `REGISTRY` in `chromatin_studio/components/__init__.py`.
 3. Add its shrunk parameters to `TINY` in `tests/test_components.py`. The existing tests then cover the module contract and an end-to-end run.
 
