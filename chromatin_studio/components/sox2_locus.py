@@ -120,7 +120,7 @@ STUDY = {
                   "cases": ["extrusion", "bare"], "replicas": 1, "seed": 3405, "engine": "numpy", "reaction_interval": 1,
                   "burn_in_units": None, "checkpoint_dir": None, "checkpoint_minutes": 20, "platform": None,
                   "device_index": None, "long_range_kb": 500, "surroundings_particles": None, "compact_from_replica": None,
-                  "companion_replicas": None},
+                  "companion_replicas": None, "start_order": None},
         # Exploratory: fits a cloud session. Extrusion and unloading run 16 times
         # faster than the 1 kb clock allows (processivity unchanged) and dt is
         # 0.01, the engine's upper limit, instead of the baseline's 0.004.
@@ -130,7 +130,7 @@ STUDY = {
                   "cases": ["extrusion", "bare"], "replicas": 4, "seed": 3405, "engine": "numpy", "reaction_interval": 1,
                   "burn_in_units": None, "checkpoint_dir": None, "checkpoint_minutes": 20, "platform": None,
                   "device_index": None, "long_range_kb": 500, "surroundings_particles": None, "compact_from_replica": None,
-                  "companion_replicas": None},
+                  "companion_replicas": None, "start_order": None},
         # Contact map and distances. Extrusion and unloading run 4 times faster than
         # the clock allows, so a replica spans three cohesin residences while a
         # 150 kb loop still relaxes about twice per residence. Bare-chain dynamics
@@ -141,7 +141,7 @@ STUDY = {
                      "cases": ["extrusion", "bare"], "replicas": 8, "seed": 3405, "engine": "numpy", "reaction_interval": 1,
                   "burn_in_units": None, "checkpoint_dir": None, "checkpoint_minutes": 20, "platform": None,
                   "device_index": None, "long_range_kb": 500, "surroundings_particles": None, "compact_from_replica": None,
-                  "companion_replicas": None},
+                  "companion_replicas": None, "start_order": None},
         # Physical ratio of extrusion to polymer motion (550 bp/s per leg, 273 s
         # residence at 3.40 ms per unit) at the baseline time step: relaxation
         # with extrusion. One replica is 340 s, about 1.2 residences, so its
@@ -152,7 +152,7 @@ STUDY = {
                      "cases": ["extrusion", "bare"], "replicas": 6, "seed": 3405, "engine": "numpy", "reaction_interval": 1,
                   "burn_in_units": None, "checkpoint_dir": None, "checkpoint_minutes": 20, "platform": None,
                   "device_index": None, "long_range_kb": 500, "surroundings_particles": None, "compact_from_replica": None,
-                  "companion_replicas": None},
+                  "companion_replicas": None, "start_order": None},
         # The scale meant for results. Extrusion at its physical speed, the baseline
         # time step, the compiled engine, and the locus (with 250 kb of plain chain
         # on either side) among inert filler beads in a sphere sized for pairs
@@ -173,7 +173,12 @@ STUDY = {
                        "engine": "compiled",
                        "reaction_interval": 64, "burn_in_units": 200000.0, "checkpoint_dir": None,
                        "checkpoint_minutes": 20, "platform": None, "device_index": None, "long_range_kb": 125,
-                       "surroundings_particles": 13000, "compact_from_replica": 4, "companion_replicas": 4},
+                       "surroundings_particles": 13000, "compact_from_replica": 4, "companion_replicas": 4,
+                       # Which jobs start first when there are more jobs than workers (``job_order``).
+                       # The bare chain goes first: nothing in it depends on the 1 kb clock, which sets
+                       # the cohesin speed in simulation units and is still preliminary.
+                       "start_order": ["bare:begun", "bare:fresh", "extrusion_half_dt", "extrusion:fresh",
+                                       "extrusion:begun"]},
     },
 }
 
@@ -250,7 +255,7 @@ def _signature(params, case, seed, every, burn, start="walk"):
                                  "cases", "checkpoint_dir", "checkpoint_minutes", "seed",
                                  # added after the first production replicas had started; a plain-start
                                  # replica keeps the signature it had then
-                                 "scale_name", "compact_from_replica", "companion_replicas"})
+                                 "scale_name", "compact_from_replica", "companion_replicas", "start_order"})
     record = {"params": {k: params[k] for k in keys}, "case": case["id"], "seed": int(seed),
               "every": int(every), "burn": int(burn), "series": SERIES_NAMES}
     if start != "walk":
@@ -283,18 +288,27 @@ def _stem(case, seed):
 def job_order(params, case, replica, seed):
     """Which jobs the runner starts first (smaller first). Seeds and results do not depend on it.
 
-    A half-time-step companion takes twice the steps of any other replica, and a
-    replica that has a checkpoint has part of its run behind it. With more jobs
-    than workers, starting the longest first keeps every worker busy to the end:
-    for the full ``production`` set on six workers the companions would otherwise
-    start last and run on four workers while two stand idle, about a quarter
-    longer in wall-clock time. Only whether the checkpoint file exists is looked
-    at; nothing is opened.
+    ``start_order`` lists groups of jobs in the order they should start: a case
+    id, or a case id with ``:begun`` (the replica has a checkpoint) or ``:fresh``
+    (it has none). Jobs in no listed group start last. Within a group, and without
+    ``start_order``, the longest go first: a half-time-step companion takes twice
+    the steps of any other replica, and a replica with a checkpoint has part of
+    its run behind it. With more jobs than workers the order decides how long the
+    whole set takes: for the full ``production`` set on six workers plan order
+    leaves two workers idle at the end and takes about a quarter longer. Only
+    whether the checkpoint file exists is looked at; nothing is opened.
     """
     companion = case.get("dt_factor", 1.0) < 1.0
     folder = params.get("checkpoint_dir")
     begun = bool(folder) and (Path(folder) / (_stem(case, seed) + ".cschk")).exists()
-    return (0 if companion else 1, 1 if begun else 0)
+    groups = list(params.get("start_order") or [])
+    for entry in groups:
+        name, _, state = str(entry).partition(":")
+        if name not in CASES or state not in ("", "begun", "fresh"):
+            raise ValueError(f"start_order: '{entry}' is not a case id, optionally followed by ':begun' or ':fresh'.")
+    mine = (case["id"], f"{case['id']}:{'begun' if begun else 'fresh'}")
+    group = next((index for index, entry in enumerate(groups) if entry in mine), len(groups))
+    return (group, 0 if companion else 1, 1 if begun else 0)
 
 
 class _Store:
