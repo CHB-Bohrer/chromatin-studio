@@ -856,12 +856,13 @@ def trust_crossing():
                  thin={"intermixing": 4, "msd": 2})
 
 
-@figure("influence-ctcf", ["component-region_influence.json"])
+@figure("influence-ctcf", ["component-region_influence_ctcf.json"])
 def influence_ctcf():
-    """Influence matrix of the CTCF scan (rows: deleted site, columns: 20 kb bins) and its distance profile."""
+    """Influence matrix of the CTCF scan (rows: deleted site, columns: 20 kb bins) and its distance profile.
+    Drawn from the scan's research-scale run, which was run on its own."""
     from matplotlib.colors import LinearSegmentedColormap
 
-    d = data("component-region_influence.json")
+    d = data("component-region_influence_ctcf.json")
     block = d["summary"]["ctcf_scan"]
     kb = block["bins_kb"]
     perturbations = block["perturbations"]

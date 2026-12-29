@@ -1,0 +1,333 @@
+{
+ "study": "region_influence",
+ "scale": "research",
+ "plan_created_utc": "2026-12-29T20:56:28+00:00",
+ "source_sha256": {
+  "core.py": "c5dfd5588e508485804776044c184c25ae717d75f088b6a6594af257f729541e",
+  "runner.py": "5ce7e0a25ee35c253d801833eb1f8da87050361d69dbac34c28881b9aff458a9",
+  "region_influence.py": "ad1bcb76a646861f76aef959bce3b016fb2e2e931744e48480dcb4d9f826a9c6",
+  "engine.py": "2cbaf69bf30256de70a179ad74533605edb8bc09b802f9dbab780852331a6e66",
+  "transcription.py": "666b167bc7dda0ffa045d86726bec283ecc8cf20fbe2ba63be2af5a9ceb63eb8",
+  "schema.py": "86d9ea7eab23b9b0d556fa0679cb0f63849af15c7879942b1744bb6bcbdc4496"
+ },
+ "shuffles": 2000,
+ "shuffle_seed": 20261229,
+ "cases": {
+  "ctcf_scan": {
+   "replicas": 16,
+   "windows": 16,
+   "seeds": [
+    2026,
+    2027,
+    2028,
+    2029,
+    2030,
+    2031,
+    2032,
+    2033,
+    2034,
+    2035,
+    2036,
+    2037,
+    2038,
+    2039,
+    2040,
+    2041
+   ],
+   "window_in_residence_times": 10.666666666666666,
+   "lag1_expected_exponential_memory": 0.0517216019572203,
+   "counts": {
+    "window": {
+     "samples": 256,
+     "direct_hits": 13,
+     "sites": 14,
+     "direct_missed_beads": [
+      1800
+     ],
+     "legs_significant": 68,
+     "control_entries_passing": 0,
+     "loop_coverage_significant": 77,
+     "loop_coverage_within_100kb": 58,
+     "loop_coverage_farthest_kb": 190.5
+    },
+    "replicate": {
+     "samples": 16,
+     "direct_hits": 12,
+     "sites": 14,
+     "direct_missed_beads": [
+      1241,
+      1800
+     ],
+     "legs_significant": 50,
+     "control_entries_passing": 0,
+     "loop_coverage_significant": 66,
+     "loop_coverage_within_100kb": 53,
+     "loop_coverage_farthest_kb": 190.5
+    }
+   },
+   "observables": {
+    "cohesin_legs": {
+     "entries": 1500,
+     "variance_ratio": 1.0827450789607678,
+     "variance_ratio_shuffled": 1.0085105723828547,
+     "variance_ratio_shuffled_95": [
+      0.968714146855677,
+      1.049551823454877
+     ],
+     "variance_ratio_p": 0.0004997501249375312,
+     "standard_error_factor": 1.0361505970931748,
+     "lag1": -0.03218868638053253,
+     "lag1_shuffled": -0.06250007739388186,
+     "lag1_shuffled_95": [
+      -0.06932756571091223,
+      -0.05595221176009678
+     ],
+     "lag1_excess": 0.03031139101334933,
+     "lag1_p": 0.0004997501249375312
+    },
+    "loop_coverage": {
+     "entries": 1500,
+     "variance_ratio": 1.2440458867525654,
+     "variance_ratio_shuffled": 1.0097584945614915,
+     "variance_ratio_shuffled_95": [
+      0.897377940819232,
+      1.148418871910262
+     ],
+     "variance_ratio_p": 0.0009995002498750624,
+     "standard_error_factor": 1.1099654026606038,
+     "lag1": -0.025399880325502434,
+     "lag1_shuffled": -0.06245319279657412,
+     "lag1_shuffled_95": [
+      -0.08293258862745588,
+      -0.04147925224968353
+     ],
+     "lag1_excess": 0.03705331247107169,
+     "lag1_p": 0.0009995002498750624
+    }
+   },
+   "direct_loss_legs": {
+    "200": 0.3414492187500005,
+    "330": 0.16161914062499996,
+    "574": 0.29324999999999957,
+    "694": 0.3165214843749997,
+    "724": 0.46062890624999986,
+    "866": 0.3707910156250002,
+    "1241": 0.039228515624999974,
+    "1390": 0.26582226562499983,
+    "1425": 0.14918750000000003,
+    "1433": 0.08041992187500001,
+    "1580": 0.17730664062499993,
+    "1604": 0.18612890624999995,
+    "1752": 0.33685546875,
+    "1800": 0.005712890625000001
+   },
+   "capture_probability": {
+    "200": 0.9,
+    "330": 0.3,
+    "574": 0.6,
+    "694": 0.8,
+    "724": 0.95,
+    "866": 0.95,
+    "1241": 0.1,
+    "1390": 0.6,
+    "1425": 0.4,
+    "1433": 0.3,
+    "1580": 0.6,
+    "1604": 0.4,
+    "1752": 0.8,
+    "1800": 0.1
+   },
+   "loss_against_capture_spearman": 0.9700816940219162,
+   "stationarity_z_replica_unit": 1.8309942545815825
+  },
+  "ctcf_scan_half_interval": {
+   "replicas": 16,
+   "windows": 16,
+   "seeds": [
+    3026,
+    3027,
+    3028,
+    3029,
+    3030,
+    3031,
+    3032,
+    3033,
+    3034,
+    3035,
+    3036,
+    3037,
+    3038,
+    3039,
+    3040,
+    3041
+   ],
+   "window_in_residence_times": 10.666666666666666,
+   "lag1_expected_exponential_memory": 0.0517216019572203,
+   "counts": {
+    "window": {
+     "samples": 256,
+     "direct_hits": 14,
+     "sites": 14,
+     "direct_missed_beads": [],
+     "legs_significant": 78,
+     "control_entries_passing": 0,
+     "loop_coverage_significant": 102,
+     "loop_coverage_within_100kb": 64,
+     "loop_coverage_farthest_kb": 769.5
+    },
+    "replicate": {
+     "samples": 16,
+     "direct_hits": 13,
+     "sites": 14,
+     "direct_missed_beads": [
+      1433
+     ],
+     "legs_significant": 60,
+     "control_entries_passing": 0,
+     "loop_coverage_significant": 88,
+     "loop_coverage_within_100kb": 61,
+     "loop_coverage_farthest_kb": 829.5
+    }
+   },
+   "observables": {
+    "cohesin_legs": {
+     "entries": 1500,
+     "variance_ratio": 1.0956432331258426,
+     "variance_ratio_shuffled": 1.008608978317879,
+     "variance_ratio_shuffled_95": [
+      0.9689304102592546,
+      1.051300362590788
+     ],
+     "variance_ratio_p": 0.0004997501249375312,
+     "standard_error_factor": 1.0422530279342572,
+     "lag1": -0.042040617808978636,
+     "lag1_shuffled": -0.06259365718369726,
+     "lag1_shuffled_95": [
+      -0.07001932649033502,
+      -0.055194403789971425
+     ],
+     "lag1_excess": 0.020553039374718626,
+     "lag1_p": 0.0004997501249375312
+    },
+    "loop_coverage": {
+     "entries": 1500,
+     "variance_ratio": 1.1118595796658248,
+     "variance_ratio_shuffled": 1.0077244977900792,
+     "variance_ratio_shuffled_95": [
+      0.8789320372068774,
+      1.1475788729269278
+     ],
+     "variance_ratio_p": 0.07646176911544228,
+     "standard_error_factor": 1.05039842752912,
+     "lag1": -0.019084667063822575,
+     "lag1_shuffled": -0.06237625173377615,
+     "lag1_shuffled_95": [
+      -0.08665457300417034,
+      -0.039135193910884346
+     ],
+     "lag1_excess": 0.04329158466995357,
+     "lag1_p": 0.0004997501249375312
+    }
+   },
+   "direct_loss_legs": {
+    "200": 0.32921484374999993,
+    "330": 0.14155468749999994,
+    "574": 0.2855585937499998,
+    "694": 0.2968066406249999,
+    "724": 0.4532285156250002,
+    "866": 0.36314062499999994,
+    "1241": 0.03493749999999999,
+    "1390": 0.3010527343750003,
+    "1425": 0.101609375,
+    "1433": 0.06226757812499994,
+    "1580": 0.19110546875000003,
+    "1604": 0.173869140625,
+    "1752": 0.33085156250000003,
+    "1800": 0.018585937499999997
+   },
+   "capture_probability": {
+    "200": 0.9,
+    "330": 0.3,
+    "574": 0.6,
+    "694": 0.8,
+    "724": 0.95,
+    "866": 0.95,
+    "1241": 0.1,
+    "1390": 0.6,
+    "1425": 0.4,
+    "1433": 0.3,
+    "1580": 0.6,
+    "1604": 0.4,
+    "1752": 0.8,
+    "1800": 0.1
+   },
+   "loss_against_capture_spearman": 0.9634220942917885,
+   "stationarity_z_replica_unit": 2.1614109191285036
+  }
+ },
+ "half_interval_z_replica_unit": 2.1393287274051236,
+ "z_limit": 2.9430443218961573,
+ "z_comparisons": 14,
+ "recurrence": {
+  "window": {
+   "cohesin_legs": {
+    "near": {
+     "scan": 51,
+     "companion": 61,
+     "both": 48
+    },
+    "far": {
+     "scan": 17,
+     "companion": 17,
+     "both": 4
+    },
+    "near_kb": 100.0,
+    "farthest_in_both_kb": 190.5
+   },
+   "loop_coverage": {
+    "near": {
+     "scan": 58,
+     "companion": 64,
+     "both": 58
+    },
+    "far": {
+     "scan": 19,
+     "companion": 38,
+     "both": 16
+    },
+    "near_kb": 100.0,
+    "farthest_in_both_kb": 190.5
+   }
+  },
+  "replicate": {
+   "cohesin_legs": {
+    "near": {
+     "scan": 40,
+     "companion": 48,
+     "both": 35
+    },
+    "far": {
+     "scan": 10,
+     "companion": 12,
+     "both": 0
+    },
+    "near_kb": 100.0,
+    "farthest_in_both_kb": 94.5
+   },
+   "loop_coverage": {
+    "near": {
+     "scan": 53,
+     "companion": 61,
+     "both": 53
+    },
+    "far": {
+     "scan": 13,
+     "companion": 27,
+     "both": 9
+    },
+    "near_kb": 100.0,
+    "farthest_in_both_kb": 190.5
+   }
+  }
+ }
+}
