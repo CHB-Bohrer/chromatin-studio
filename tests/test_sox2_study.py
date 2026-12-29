@@ -137,6 +137,21 @@ class ProductionScaleTests(unittest.TestCase):
             self.assertIsNone(runner.parameters("sox2_locus", scale)["surroundings_particles"])
             self.assertEqual(runner.parameters("sox2_locus", scale)["engine"], "numpy")
 
+    def test_filler_chains_are_an_option_that_leaves_free_bead_runs_alone(self):
+        params = runner.parameters("sox2_locus", "production")
+        self.assertIsNone(params["surroundings_chain_beads"])
+        free = study.build_config(params, CASE, 3)
+        self.assertEqual([(p["representation"], p["count"]) for p in free["proteins"]], [("bead", 10500)])
+        signature = study._signature(params, CASE, 3, 3200, 1000)
+        self.assertNotIn("surroundings_chain_beads", signature)        # checkpoints of free-bead runs keep theirs
+        chained = dict(params, surroundings_chain_beads=500)
+        config = study.build_config(chained, CASE, 3)
+        self.assertEqual([(p["representation"], p["idr_beads"], p["count"]) for p in config["proteins"]], [("idr", 500, 21)])
+        self.assertEqual(config["simulation"]["confinement_radius"], free["simulation"]["confinement_radius"])
+        self.assertIn('"surroundings_chain_beads": 500', study._signature(chained, CASE, 3, 3200, 1000))
+        self.assertEqual(study._filler_form({"filler_chain_beads": 500}), " joined into chains of 500")
+        self.assertIn("free beads", study._filler_form({}))
+
     def test_the_openmm_engine_refuses_pre_grown_loops(self):
         params = tiny(engine="openmm", platform="Reference", reaction_interval=10)
         with self.assertRaises(ValueError):

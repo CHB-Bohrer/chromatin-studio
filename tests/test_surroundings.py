@@ -69,7 +69,46 @@ class SurroundingsTest(unittest.TestCase):
         self.assertEqual(surroundings.filler_count(twice), 380)
         self.assertEqual(surroundings.filler_count(surroundings.with_surroundings(twice, 120)), 0)
 
+    def test_free_beads_are_unchanged_by_the_chain_option(self):
+        # Runs made before filler chains existed must keep their configuration exactly.
+        species = surroundings.filler_species(480, bare())
+        self.assertEqual(species, {"id": "filler", "name": "Filler bead (surroundings)", "color": "#9aa4b1", "count": 480,
+                                   "diffusion": bare()["chromatin"]["diffusion"], "radius": 0.5, "valence": 1,
+                                   "representation": "bead", "idr_beads": 4, "sticker_fraction": 1.0,
+                                   "chromatin_affinity": {"unmodified": 0.0}, "on_rate": 0.0, "off_rate": 0.0,
+                                   "writer_mark": None, "eraser_mark": None, "catalytic_rate": 0.0})
+        self.assertEqual(surroundings.with_surroundings(bare(), 600, chain_beads=1), surroundings.with_surroundings(bare(), 600))
+        self.assertEqual(surroundings.describe(surroundings.with_surroundings(bare(), 600))["filler_form"], "free beads")
+
+    def test_filler_chains_are_inert_bonded_and_move_like_chromatin_beads(self):
+        result = surroundings.with_surroundings(bare(), 600, chain_beads=50)
+        # 480 filler beads asked for: nine whole chains of 50, and the sphere holds what was placed.
+        self.assertEqual(surroundings.filler_chains(result), (9, 50))
+        self.assertEqual(surroundings.filler_count(result), 450)
+        self.assertAlmostEqual(result["simulation"]["confinement_radius"], surroundings.sphere_radius(570), places=3)
+        described = surroundings.describe(result)
+        self.assertEqual((described["filler_beads"], described["filler_chain_beads"], described["filler_form"]),
+                         (450, 50, "chains"))
+        self.assertAlmostEqual(described["density"], 0.3, places=3)
+        report = validate_config(result)
+        self.assertTrue(report["valid"], report["errors"])
+        self.assertEqual(report["particle_count"], 570)
+        sim = Simulation(checked_config(result))
+        n = sim.n_chromatin
+        self.assertEqual(len(sim.positions), 570)
+        self.assertEqual(len(sim.idr_bonds), 9 * 49)
+        self.assertTrue(all(length == 1.0 for _, _, _, length in sim.idr_bonds))
+        self.assertTrue(np.allclose(sim.radii[n:], sim.bead_radius))
+        self.assertTrue(np.allclose(sim.diffusion[n:], sim.diffusion[0]))       # per bead, as a chromatin bead
+        self.assertFalse(any(p["sticker"] for p in sim.protein_particles))
+        sim.step(200)
+        self.assertEqual(len(sim.bindings), 0)
+        bonds = np.array([np.linalg.norm(sim.positions[a] - sim.positions[b]) for a, b, _, _ in sim.idr_bonds])
+        self.assertLess(bonds.max(), 2.5)        # the chains hold together
+
     def test_arguments(self):
+        with self.assertRaises(ValueError):
+            surroundings.with_surroundings(bare(), 600, chain_beads=0)
         with self.assertRaises(ValueError):
             surroundings.with_surroundings(bare())
         with self.assertRaises(ValueError):
