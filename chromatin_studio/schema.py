@@ -15,6 +15,7 @@ import re
 # use the GPU engine and a thinned display.
 MAX_CHROMATIN_BEADS = 4000
 MAX_PARTICLES = 6000
+MAX_PROTEIN_CHAIN_BEADS = 4000     # one protein chain; IDR models use 2 to 16, inert filler chains more
 HARD_BEAD_LIMIT = 10**8            # guards against typos only
 PHASE_SEPARATION_DEPTH = 1.5       # scaffold-scaffold contact depth (kT); see docs/PROJECT_STATUS.md
 MAX_GENES = 256
@@ -866,7 +867,7 @@ def validate_config(config):
         p = obj(p, f"proteins[{k}]")
         path = f"proteins[{k}]"
         count = number(p.get("count"), path + ".count", 0, HARD_BEAD_LIMIT, True)
-        beads = number(p.get("idr_beads"), path + ".idr_beads", 2, 16, True)
+        beads = number(p.get("idr_beads"), path + ".idr_beads", 2, MAX_PROTEIN_CHAIN_BEADS, True)
         number(p.get("valence"), path + ".valence", 0, 16, True)
         number(p.get("diffusion"), path + ".diffusion", 0, 5)
         number(p.get("radius"), path + ".radius", 0.1, 1)

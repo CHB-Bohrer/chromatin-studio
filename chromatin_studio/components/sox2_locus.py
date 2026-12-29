@@ -119,7 +119,7 @@ STUDY = {
                   "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "flank_kb": 0, "partial_every": 200,
                   "cases": ["extrusion", "bare"], "replicas": 1, "seed": 3405, "engine": "numpy", "reaction_interval": 1,
                   "burn_in_units": None, "checkpoint_dir": None, "checkpoint_minutes": 20, "platform": None,
-                  "device_index": None, "long_range_kb": 500, "surroundings_particles": None, "compact_from_replica": None,
+                  "device_index": None, "long_range_kb": 500, "surroundings_particles": None, "surroundings_chain_beads": None, "compact_from_replica": None,
                   "companion_replicas": None, "start_order": None},
         # Exploratory: fits a cloud session. Extrusion and unloading run 16 times
         # faster than the 1 kb clock allows (processivity unchanged) and dt is
@@ -129,7 +129,7 @@ STUDY = {
                   "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "flank_kb": 0, "partial_every": 250,
                   "cases": ["extrusion", "bare"], "replicas": 4, "seed": 3405, "engine": "numpy", "reaction_interval": 1,
                   "burn_in_units": None, "checkpoint_dir": None, "checkpoint_minutes": 20, "platform": None,
-                  "device_index": None, "long_range_kb": 500, "surroundings_particles": None, "compact_from_replica": None,
+                  "device_index": None, "long_range_kb": 500, "surroundings_particles": None, "surroundings_chain_beads": None, "compact_from_replica": None,
                   "companion_replicas": None, "start_order": None},
         # Contact map and distances. Extrusion and unloading run 4 times faster than
         # the clock allows, so a replica spans three cohesin residences while a
@@ -140,7 +140,7 @@ STUDY = {
                      "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "flank_kb": 0, "partial_every": 250,
                      "cases": ["extrusion", "bare"], "replicas": 8, "seed": 3405, "engine": "numpy", "reaction_interval": 1,
                   "burn_in_units": None, "checkpoint_dir": None, "checkpoint_minutes": 20, "platform": None,
-                  "device_index": None, "long_range_kb": 500, "surroundings_particles": None, "compact_from_replica": None,
+                  "device_index": None, "long_range_kb": 500, "surroundings_particles": None, "surroundings_chain_beads": None, "compact_from_replica": None,
                   "companion_replicas": None, "start_order": None},
         # Physical ratio of extrusion to polymer motion (550 bp/s per leg, 273 s
         # residence at 3.40 ms per unit) at the baseline time step: relaxation
@@ -151,7 +151,7 @@ STUDY = {
                      "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "flank_kb": 0, "partial_every": 250,
                      "cases": ["extrusion", "bare"], "replicas": 6, "seed": 3405, "engine": "numpy", "reaction_interval": 1,
                   "burn_in_units": None, "checkpoint_dir": None, "checkpoint_minutes": 20, "platform": None,
-                  "device_index": None, "long_range_kb": 500, "surroundings_particles": None, "compact_from_replica": None,
+                  "device_index": None, "long_range_kb": 500, "surroundings_particles": None, "surroundings_chain_beads": None, "compact_from_replica": None,
                   "companion_replicas": None, "start_order": None},
         # The scale meant for results. Extrusion at its physical speed, the baseline
         # time step, the compiled engine, and the locus (with 250 kb of plain chain
@@ -173,7 +173,8 @@ STUDY = {
                        "engine": "compiled",
                        "reaction_interval": 64, "burn_in_units": 200000.0, "checkpoint_dir": None,
                        "checkpoint_minutes": 20, "platform": None, "device_index": None, "long_range_kb": 125,
-                       "surroundings_particles": 13000, "compact_from_replica": 4, "companion_replicas": 4,
+                       "surroundings_particles": 13000, "surroundings_chain_beads": None,
+                       "compact_from_replica": 4, "companion_replicas": 4,
                        # Which jobs start first when there are more jobs than workers (``job_order``).
                        # The bare chain goes first: nothing in it depends on the 1 kb clock, which sets
                        # the cohesin speed in simulation units and is still preliminary.
@@ -200,9 +201,11 @@ def build_config(params, case, seed):
                                max_capture=params["ctcf_max_capture"], half_signal=params["ctcf_half_signal"],
                                flank_kb=params.get("flank_kb", 0))
     if params.get("surroundings_particles"):
-        # The one shared way to give a region surroundings: inert filler beads in a larger sphere.
+        # The one shared way to give a region surroundings: inert filler in a larger sphere, as free
+        # beads or, with ``surroundings_chain_beads``, joined into inert chains of that many beads.
         from ..surroundings import with_surroundings
-        config = with_surroundings(config, particles=int(params["surroundings_particles"]))
+        config = with_surroundings(config, particles=int(params["surroundings_particles"]),
+                                   chain_beads=int(params.get("surroundings_chain_beads") or 1))
     config["simulation"]["dt"] = params["dt"] * case.get("dt_factor", 1.0)
     config["seed"] = int(seed)
     return validated(config)
@@ -256,6 +259,8 @@ def _signature(params, case, seed, every, burn, start="walk"):
                                  # added after the first production replicas had started; a plain-start
                                  # replica keeps the signature it had then
                                  "scale_name", "compact_from_replica", "companion_replicas", "start_order"})
+    if not params.get("surroundings_chain_beads"):
+        keys = [k for k in keys if k != "surroundings_chain_beads"]   # free filler beads: the signature it always had
     record = {"params": {k: params[k] for k in keys}, "case": case["id"], "seed": int(seed),
               "every": int(every), "burn": int(burn), "series": SERIES_NAMES}
     if start != "walk":
@@ -279,6 +284,12 @@ def _shorter_burn_in(stored, wanted, step):
     if not int(old["burn"]) < int(new["burn"]) or int(step) > int(new["burn"]):
         return None
     return int(old["burn"])
+
+
+def _filler_form(record):
+    """How a report words the filler of a run: free beads swell the chain, chains of beads screen it."""
+    size = int(record.get("filler_chain_beads", 1) or 1)
+    return f" joined into chains of {size}" if size > 1 else " (free beads, which swell the chain)"
 
 
 def _stem(case, seed):
@@ -474,6 +485,7 @@ def simulate(params, case, seed, save_partial):
         return {"beads": n, "chain_beads": int(sim.n_chromatin), "dt": sim.dt, "cutoffs": cutoffs, "map_cutoff": cutoffs[map_index], "map_bin": block,
                 "samples": samples, "steps_done": int(sim.step_count), "time_done": float(sim.time),
                 "particles": int(len(sim.positions)), "confinement_radius": float(config["simulation"]["confinement_radius"]),
+                "filler_chain_beads": int(params.get("surroundings_chain_beads") or 1),
                 "burn_in_units": burn * sim.dt, "engine": params.get("engine", "numpy"),
                 "reaction_interval": interval if params.get("engine", "numpy") != "numpy" else 1,
                 "resumed_from_checkpoint": resumed, "start": start, "study_versions": versions,
@@ -915,7 +927,7 @@ def analyze(params, results):
     first = pooled[main][0]
     filler = first.get("particles", 0) - first.get("chain_beads", first["beads"])
     conditional = (f"Conditional on {nm} nm per bead ({KB1_CLOCK['status']}) and on "
-                   + (f"a {first['chain_beads'] / 1000:g} Mb chain among {filler} inert filler beads. " if filler > 0
+                   + (f"a {first['chain_beads'] / 1000:g} Mb chain among {filler} inert filler beads{_filler_form(first)}. " if filler > 0
                       else f"one {first.get('chain_beads', first['beads']) / 1000:g} Mb chain in its own sphere. "))
     floor_note = ("Both sides are mean square 3D distances above the pair that is 14 kb apart (Alexander's line with "
                   "1-112 kb deleted; in the model " + entry["floor_from"] + "). ")
@@ -1079,7 +1091,8 @@ def analyze(params, results):
                         "One {:g} Mb chain in a density-0.3 sphere{}; a 2 Mb chain alone is confined beyond about "
                         "100 kb (docs/JUSUF2026.md).".format(
                             record.get("chain_beads", record["beads"]) / 1000,
-                            " with {} inert filler beads".format(record["particles"] - record["chain_beads"])
+                            " with {} inert filler beads{}".format(record["particles"] - record["chain_beads"],
+                                                                     _filler_form(record))
                             if record.get("particles", 0) > record.get("chain_beads", record["beads"]) else ""),
                         "CTCF capture probability = max x s / (s + half), s = peak signal over the genome-wide median "
                         "(an assumption; parameters ctcf_max_capture and ctcf_half_signal)."]
