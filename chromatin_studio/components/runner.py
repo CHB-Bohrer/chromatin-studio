@@ -129,11 +129,21 @@ def run(study_id, output, *, scale="standard", replicas=None, jobs=1, seed=None,
     work = [(study_id, params, case, replica, int(params["seed"]) + 1000 * index + replica, str(output))
             for index, case in enumerate(_cases(module, params)) if case in cases
             for replica in range(int(params["replicas"]))]
+    # A study may say which of its jobs start first (``job_order``: smaller first), so that its
+    # longest jobs do not begin last and leave workers idle at the end. Only the order in which
+    # jobs start changes; the seed of a job follows its case and replica as before.
+    rank = getattr(module, "job_order", None)
+    order = sorted(range(len(work)), key=lambda i: (rank(params, work[i][2], work[i][3], work[i][4]), i)) \
+        if rank is not None else list(range(len(work)))
+    queue = [work[i] for i in order]
     if jobs > 1 and len(work) > 1:
         with multiprocessing.get_context("spawn").Pool(min(int(jobs), len(work))) as pool:
-            outcomes = pool.map(_job, work, chunksize=1)
+            started = pool.map(_job, queue, chunksize=1)
     else:
-        outcomes = [_job(item) for item in work]
+        started = [_job(item) for item in queue]
+    outcomes = [None] * len(work)
+    for index, outcome in zip(order, started):
+        outcomes[index] = outcome
     report = analyze(output)
     report["job_outcomes"] = outcomes
     return report

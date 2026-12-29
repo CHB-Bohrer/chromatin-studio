@@ -276,6 +276,27 @@ def _shorter_burn_in(stored, wanted, step):
     return int(old["burn"])
 
 
+def _stem(case, seed):
+    return f"sox2_locus-{case['id']}-seed{int(seed)}"
+
+
+def job_order(params, case, replica, seed):
+    """Which jobs the runner starts first (smaller first). Seeds and results do not depend on it.
+
+    A half-time-step companion takes twice the steps of any other replica, and a
+    replica that has a checkpoint has part of its run behind it. With more jobs
+    than workers, starting the longest first keeps every worker busy to the end:
+    for the full ``production`` set on six workers the companions would otherwise
+    start last and run on four workers while two stand idle, about a quarter
+    longer in wall-clock time. Only whether the checkpoint file exists is looked
+    at; nothing is opened.
+    """
+    companion = case.get("dt_factor", 1.0) < 1.0
+    folder = params.get("checkpoint_dir")
+    begun = bool(folder) and (Path(folder) / (_stem(case, seed) + ".cschk")).exists()
+    return (0 if companion else 1, 1 if begun else 0)
+
+
 class _Store:
     """Engine checkpoint plus the running sums of one replica, written so that a pair always matches.
 
@@ -288,7 +309,7 @@ class _Store:
     def __init__(self, folder, case, seed):
         self.folder = Path(folder)
         self.folder.mkdir(parents=True, exist_ok=True)
-        stem = f"sox2_locus-{case['id']}-seed{int(seed)}"
+        stem = _stem(case, seed)
         self.engine, self.sums, self.next = (self.folder / f"{stem}{end}" for end in (".cschk", ".sums.npz", ".sums.next.npz"))
 
     def save(self, engine, arrays):
