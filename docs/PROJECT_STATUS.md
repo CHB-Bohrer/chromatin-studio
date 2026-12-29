@@ -1,10 +1,22 @@
 # Chromatin Studio project status
 
-Last reviewed: **2026-12-28**. Application: **0.10.0**. Configuration format: **0.1**.
+Last reviewed: **2026-12-29**. Application: **0.10.0**. Configuration format: **0.1**.
 
 The application is a functioning local research prototype with a visual model builder, coupled simulation, live inspection, tests and an editable tutorial. The latest completed feature work is the 1 kb bead interior: nucleosome sites inside each 1 kb bead, with the 1 kb model as the default. The current development task is preparing the project for sharing and making its state understandable to future contributors.
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
+
+## Clock at 150 kb: halfway reading; second kind of start added to the 70,000-bead runner (2026-12-29)
+
+**Reported from the owner's PC (relayed; the printout has not been read here; preliminary).** At 500,000 production units per trajectory the 150-bead vector reaches 1/e at about 193,000 time units, in a run 2.6 times that long, so the relaxation time is not resolved by the standard's rule (a run of at least 10). Split R-hat 1.435 against the limit of 1.1. Stage 1 (1,000,000 units) therefore covers about 5 relaxation times and ends about 2026-12-30.
+
+**What the standard then needs.** 15 relaxation times (5 discarded, 10 sampled) are about 2.9 million time units per trajectory, and two families of starting states; both saved trajectories begin from the model's own fold. Cheapest set that meets it: one trajectory of each family, each 2.9 million units, chain segments as replicas (33 per trajectory, two separate runs, as the standard allows). That is seed 1 continued by about 1.8 million units and a new trajectory from a compact start, about 4.7 million units of new simulation; continuing seed 2 as well would add 1.8 million and is not required. The numbers move with the relaxation time, which is still an estimate.
+
+**Built.** `run_70k.py --start compact` (the seed's fold with every coordinate multiplied by 0.6, the compact start of the component studies) and `--mode fromstart` (no burn-in inside the run; frames from the first state on, so the analysis sets the burn-in and the approach to the stationary state can be seen). A continuation keeps and records the start. `--platform` exists for tests only. The walk start and `prodcont` compute what they did before; the engine and the frozen source are untouched.
+
+**Checked here.** `tests/test_run_70k_start.py` (4 tests, 2,600 beads, OpenMM 8.6.1 CPU platform, real runs of the script): first frame equals the walk's scaled by 0.6; frames begin at time 0; coordinates finite; bonds recover and the chain swells; `prodcont` continues it without repeating the start frame and keeps the start record; `long_70k.py` reads the run; a continuation refuses `--start`. A 300-unit trial of the same chain: bonds back at 1.01 within 10 units (largest 1.26, as in the walk run), radius of gyration 4.5 to 8.95 against 7.5 to 9.2 for the walk start. **Not run on a GPU, not at 70,000 beads**; the first segment on the card is 1,000 units and is to be looked at (memory of the card, largest bond, radius of gyration rising) before the driver continues it.
+
+**Next.** Read the printout of the halfway analysis and report the preliminary refit to the owner; before the final analysis, `sampling_70k.py` needs to drop the discarded frames and compare the two start families.
 
 ## Research-grade standard: how a companion case must be sampled (2026-12-28)
 
