@@ -424,6 +424,32 @@ class JobOrderTests(unittest.TestCase):
                              [f"{case}-r{replica}" for case in ("extrusion", "bare", "extrusion_half_dt")
                               for replica in range(3)])
 
+    def test_start_order_groups_jobs_and_leaves_checkpoints_valid(self):
+        production = runner.parameters("sox2_locus", "production")
+        self.assertEqual(production["start_order"][0], "bare:begun")
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "sox2_locus-bare-seed4405.cschk").write_bytes(b"")
+            (Path(folder) / "sox2_locus-extrusion-seed3405.cschk").write_bytes(b"")
+            params = dict(production, checkpoint_dir=folder)
+            cases = {name: {"id": name, **study.CASES[name]} for name in ("extrusion", "bare", "extrusion_half_dt")}
+            jobs = [(name, replica, 3405 + 1000 * index + replica)
+                    for index, name in enumerate(cases) for replica in range(2)]
+            started = sorted(jobs, key=lambda job: study.job_order(params, cases[job[0]], job[1], job[2]))
+            self.assertEqual([(name, replica) for name, replica, _ in started],
+                             [("bare", 0), ("bare", 1), ("extrusion_half_dt", 0), ("extrusion_half_dt", 1),
+                              ("extrusion", 1), ("extrusion", 0)])
+            # A case named without a state takes every replica of it; unlisted cases start last.
+            params["start_order"] = ["extrusion"]
+            started = sorted(jobs, key=lambda job: study.job_order(params, cases[job[0]], job[1], job[2]))
+            self.assertEqual([name for name, _, _ in started][:2], ["extrusion", "extrusion"])
+            params["start_order"] = ["bare:later"]
+            with self.assertRaises(ValueError):
+                study.job_order(params, cases["bare"], 0, 4405)
+        # The order is not part of what a checkpoint must match.
+        plain = dict(production, start_order=None)
+        self.assertEqual(study._signature(production, {"id": "bare", **study.CASES["bare"]}, 4405, 3200, 9600),
+                         study._signature(plain, {"id": "bare", **study.CASES["bare"]}, 4405, 3200, 9600))
+
     def test_a_study_without_the_hook_keeps_the_plan_order(self):
         calls = []
         with tempfile.TemporaryDirectory() as folder:
