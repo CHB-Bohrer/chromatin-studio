@@ -383,6 +383,57 @@ class RelaxationPeekTests(unittest.TestCase):
         self.assertTrue(found["resolved"])
 
 
+class JobOrderTests(unittest.TestCase):
+    def test_longest_jobs_start_first_and_seeds_do_not_move(self):
+        with tempfile.TemporaryDirectory() as folder:
+            checkpoints = Path(folder) / "checkpoints"
+            checkpoints.mkdir()
+            params = tiny(cases=["extrusion", "bare", "extrusion_half_dt"], replicas=3, companion_replicas=2,
+                          checkpoint_dir=str(checkpoints))
+            # Replica 0 of the main case and of the bare chain have a run behind them.
+            for name in ("sox2_locus-extrusion-seed3405.cschk", "sox2_locus-bare-seed4405.cschk"):
+                (checkpoints / name).write_bytes(b"")
+            begun = study.job_order(params, {"id": "extrusion", **study.CASES["extrusion"]}, 0, 3405)
+            fresh = study.job_order(params, {"id": "extrusion", **study.CASES["extrusion"]}, 1, 3406)
+            half = study.job_order(params, {"id": "extrusion_half_dt", **study.CASES["extrusion_half_dt"]}, 0, 5405)
+            self.assertLess(half, fresh)
+            self.assertLess(fresh, begun)
+            self.assertEqual(len(list(checkpoints.iterdir())), 2)   # nothing created, nothing removed
+
+            calls = []
+
+            def job(arguments):
+                calls.append((arguments[2]["id"], arguments[3], arguments[4]))
+                return {"job": f"{arguments[2]['id']}-r{arguments[3]}"}
+
+            overrides = {key: params[key] for key in ("cases", "replicas", "companion_replicas", "checkpoint_dir",
+                                                      "run_units", "sample_units", "burn_in_units")}
+            with mock.patch.object(runner, "_job", job), mock.patch.object(runner, "analyze", lambda output: {}):
+                report = runner.run("sox2_locus", Path(folder) / "out", scale="smoke", overrides=overrides)
+            started = [(case, replica) for case, replica, _ in calls]
+            self.assertEqual(started[:3], [("extrusion_half_dt", 0), ("extrusion_half_dt", 1), ("extrusion_half_dt", 2)])
+            self.assertEqual(started[3:7], [("extrusion", 1), ("extrusion", 2), ("bare", 1), ("bare", 2)])
+            self.assertEqual(started[7:], [("extrusion", 0), ("bare", 0)])
+            # Seeds follow the case and the replica, whatever the order.
+            self.assertEqual({(case, replica): seed for case, replica, seed in calls},
+                             {(case, replica): 3405 + 1000 * index + replica
+                              for index, case in enumerate(["extrusion", "bare", "extrusion_half_dt"])
+                              for replica in range(3)})
+            # The outcomes come back in the plan's order.
+            self.assertEqual([outcome["job"] for outcome in report["job_outcomes"]],
+                             [f"{case}-r{replica}" for case in ("extrusion", "bare", "extrusion_half_dt")
+                              for replica in range(3)])
+
+    def test_a_study_without_the_hook_keeps_the_plan_order(self):
+        calls = []
+        with tempfile.TemporaryDirectory() as folder:
+            with mock.patch.object(runner, "_job", lambda a: calls.append((a[2]["id"], a[3])) or {}), \
+                    mock.patch.object(runner, "analyze", lambda output: {}), \
+                    mock.patch.object(study, "job_order", None):
+                runner.run("sox2_locus", Path(folder) / "out", scale="smoke", replicas=2)
+        self.assertEqual(calls, [("extrusion", 0), ("extrusion", 1), ("bare", 0), ("bare", 1)])
+
+
 class StartAndCompanionTests(unittest.TestCase):
     def test_second_start_kind_and_half_time_step_companion(self):
         base = tiny(compact_from_replica=1, companion_replicas=1)
