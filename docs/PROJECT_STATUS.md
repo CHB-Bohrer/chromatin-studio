@@ -6,6 +6,16 @@ The application is a functioning local research prototype with a visual model bu
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
 
+## Clock at 150 kb: halfway printout read; fits unchanged by doubling the run; length of the run set by R-hat (2026-12-29, later)
+
+**Read here** (printout of the analysis on the owner's PC, 2026-12-29 01:06 to 01:24 local time, main c6684f1, both commands exit 0; **preliminary**; no simulation or analysis of data ran in the cloud). 5,001 frames per trajectory, no repeated frame at any of the 11 joins. The 150-bead vector reaches 1/e at 192,662 time units (run 2.6 of those, not resolved); ⟨R²(150)⟩ = 296.6, second half against first −0.67% (z −0.47, 66 chain segments); split R-hat 1.435; largest change between first and last tenth −8.18% at 515 beads (z −2.74). Label preliminary: relaxation time, burn-in (0.52), production (2.6), stationarity, starts.
+
+**Fits (in-plane error free).** Windows 30 to 300 / 420 / 600 / 900 s: 1A2 4.927 / 5.249 / 5.730 / 6.447 ms; 1B1 5.711 / 6.169 / 6.665 / 7.308 ms; 1F4 5.320 / 5.510 / 5.814 / 6.129 ms. At 30 to 300 s the values from half the frames were 4.931, 5.715 and 5.322 ms: unchanged within 0.1%. The log RMSE rises with the window and the simulated curve is steeper than the measured one at long lags (paper Section 11, new paragraph). So the long run gives the label and the long lags; it does not change the short-window numbers, and the growth with the window is a difference in shape between the bare chain and the measurement.
+
+**Length of the run.** The PC session noted that R-hat is a separate criterion. Its two readings follow R-hat² − 1 proportional to one over the analysed length (2.035 at 250,000 units, 1.059 at 500,000), which gives 1.1 at about 2.5 million analysed units and about 1.13 at the 1.93 million that 15 relaxation times leave after burn-in. Planned length is therefore about 3.5 million units per trajectory (5 relaxation times discarded, 2.5 million analysed), for seed 1 and for the compact-start seed 3: about 6.0 million units of new simulation, about 11.6 days at the 21,500 units per hour the PC reports without pauses. A two-point estimate; to be redone at 1 and 2 million units on frames after the discarded part. The owner was told on 2026-12-29 that the run is now about two weeks instead of 8 to 10 days, and the halfway numbers.
+
+**Next.** `sampling_70k.py`: `--frames` and the comparison of the two start families, before the reading at 1,000,000 units.
+
 ## Clock at 150 kb: halfway reading; second kind of start added to the 70,000-bead runner (2026-12-29)
 
 **Reported from the owner's PC (relayed; the printout has not been read here; preliminary).** At 500,000 production units per trajectory the 150-bead vector reaches 1/e at about 193,000 time units, in a run 2.6 times that long, so the relaxation time is not resolved by the standard's rule (a run of at least 10). Split R-hat 1.435 against the limit of 1.1. Stage 1 (1,000,000 units) therefore covers about 5 relaxation times and ends about 2026-12-30.
