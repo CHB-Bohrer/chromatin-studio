@@ -44,6 +44,10 @@ ap.add_argument("--pair-stride", type=int, default=20, help="use every N-th star
 ap.add_argument("--separations", default="1,2,5,10,20,50,100,200,300,515,1000,2000")
 ap.add_argument("--wall-onset-kb", type=float, default=448.0, help="separation at which this chain's sphere shortens distances")
 ap.add_argument("--burn-in-units", type=float, default=None, help="burn-in before the first saved frame; default: from the manifest")
+ap.add_argument("--discard-units", type=float, default=None,
+                help="time from the start of each run that is left out as burn-in, the run's own unsaved burn-in included; "
+                     "frames before it are dropped, per trajectory (default: every saved frame is used)")
+ap.add_argument("--use-units", type=float, default=None, help="analyse at most this much time after the discarded part")
 a = ap.parse_args()
 sys.path.insert(0, a.src)
 from chromatin_studio import sampling  # noqa: E402
@@ -77,6 +81,22 @@ def load(folders):
     return parts, joins, manifests
 
 
+def start_kind(manifests):
+    """Kind of starting state of a trajectory: run_70k.py records it from 2026-12-29 on; every earlier run began from the walk."""
+    return (manifests[0].get("start") or {}).get("kind", "walk")
+
+
+def window(parts, first, count):
+    """Frames ``first`` to ``first + count`` of a trajectory held in parts."""
+    out, at = [], 0
+    for part in parts:
+        lo, hi = max(first - at, 0), min(first + count - at, len(part))
+        if hi > lo:
+            out.append(part[lo:hi])
+        at += len(part)
+    return out
+
+
 def frames_of(parts):
     for part in parts:
         for start in range(0, len(part), 100):
@@ -87,6 +107,20 @@ def analyze(folders):
     parts, joins, manifests = load(folders)
     first = manifests[0]
     beads, interval = int(first["beads"]), float(first["frame_interval_reduced"])
+    burn = first.get("burn_in") or {}
+    burn_units = a.burn_in_units
+    if burn_units is None:
+        burn_units = burn.get("end_time", burn.get("units"))
+        if burn_units is None and burn.get("end_step") is not None:
+            burn_units = float(burn["end_step"]) * float(first["dt"])
+    saved, dropped = sum(len(p) for p in parts), 0
+    if a.discard_units is not None:
+        dropped = min(saved, max(0, math.ceil((a.discard_units - (burn_units or 0.0)) / interval - 1e-9)))
+    keep = saved - dropped if a.use_units is None else min(saved - dropped, int(a.use_units / interval + 1e-9) + 1)
+    if keep < 2:
+        raise SystemExit(f"{folders[-1]}: fewer than 2 frames are left after --discard-units and --use-units")
+    parts = window(parts, dropped, keep)
+    burn_units = (burn_units or 0.0) + dropped * interval if (burn_units is not None or dropped) else None
     total = sum(len(p) for p in parts)
     starts = np.arange(a.edge, beads - a.edge - max(a.sep, max(SEPARATIONS)))
     if len(starts) < a.seg // 2:
@@ -110,13 +144,7 @@ def analyze(folders):
             else:
                 r2_scales[j - 1, :, row:row + n] = per_segment
         row += n
-    burn = first.get("burn_in") or {}
-    burn_units = a.burn_in_units
-    if burn_units is None:
-        burn_units = burn.get("end_time", burn.get("units"))
-        if burn_units is None and burn.get("end_step") is not None:
-            burn_units = float(burn["end_step"]) * float(first["dt"])
-    return {"folders": [os.path.basename(os.path.normpath(f)) for f in folders], "seed": first.get("seed"), "dt": first.get("dt"),
+    return {"start": start_kind(manifests), "frames_saved": int(saved), "frames_dropped_as_burn_in": int(dropped), "folders": [os.path.basename(os.path.normpath(f)) for f in folders], "seed": first.get("seed"), "dt": first.get("dt"),
             "beads": beads, "frames": int(total), "frame_interval": interval, "joins": joins, "burn_in_units": burn_units,
             "segments": len(segments), "vectors": vectors, "r2_probe": r2_probe, "r2_scales": r2_scales}
 
@@ -160,11 +188,23 @@ worst = max(tested, key=lambda x: abs(x["z"])) if tested else None
 # 5. the label
 production = (frames - 1) * interval
 tau = relaxation["tau"] if relaxation["tau"] is not None else relaxation["lower_bound"]
-burn_units = runs[0]["burn_in_units"]
+known = [r["burn_in_units"] for r in runs if r["burn_in_units"] is not None]
+burn_units = min(known) if len(known) == len(runs) else None          # the trajectory with the least time left out decides
+
+# 6. two families of starting states: <R^2> at the probe separation, time average per chain segment, family against family
+kinds = sorted({r["start"] for r in runs})
+starts = {"kinds": {r["folders"][-1]: r["start"] for r in runs}, "z": None, "families": {}}
+by_kind = {kind: np.concatenate([r["r2_probe"][:, :frames].mean(axis=1) for r in runs if r["start"] == kind]) for kind in kinds}
+for kind, values in by_kind.items():
+    starts["families"][kind] = {"mean": float(values.mean()), "sem": float(values.std(ddof=1) / math.sqrt(len(values))), "segments": int(len(values))}
+if len(kinds) == 2:
+    one, two = (starts["families"][kind] for kind in kinds)
+    starts.update(relative_difference=float((two["mean"] - one["mean"]) / one["mean"]), second_minus_first=kinds[::-1],
+                  z=float((two["mean"] - one["mean"]) / math.hypot(one["sem"], two["sem"])))
 block = sampling.grade(
     kind="steady_state", scale="production", tau=tau, tau_source="measured", tau_resolved=relaxation["resolved"],
     burn_in=burn_units, production=production, replicas=sum(r["segments"] for r in runs), independent_starts=True,
-    reference=True, drift_z=drift["z"], rhat=diagnostics["rhat"], tests=1,
+    reference=True, drift_z=drift["z"], rhat=diagnostics["rhat"], start_z=starts["z"], tests=1,
     largest_separation_kb=float(a.sep), wall_onset_kb=a.wall_onset_kb, provenance_clean=True,
     recorded={"time_step": "0.004 against 0.002 within 0.8% on the 2,000-bead chain with the same forces (PROJECT_STATUS 2026-12-06)"},
     not_applicable={"precision": "a fitted estimate reported with its own interval"})
@@ -182,6 +222,7 @@ report = {
                            "vectors hardly turned over: the average then rests on the starting ensemble of chain segments, not on time."},
     "drift_probe": {**drift, "quarters": quarters, "integrated_time": diagnostics["tau_int"],
                     "integrated_time_resolved": diagnostics["tau_int_resolved"], "split_rhat_over_segments": diagnostics["rhat"]},
+    "starts": starts,
     "all_scales_first_tenth_against_last_tenth": scales,
     "largest_scale_difference": worst,
     "sampling": block,
@@ -200,6 +241,15 @@ if relaxation["tau"] is None:
 else:
     print(f"{a.sep}-bead vector: 1/e at {relaxation['tau']:,.0f} time units; run is {relaxation['duration_over_tau']:.1f} of those; resolved: {relaxation['resolved']}")
 print(f"drift of <R^2({a.sep})>, second half against first: {100 * drift['relative_difference']:+.2f}% (z {drift['z']:+.2f} over {drift['segments']} chain segments)")
+for r in runs:
+    if r["frames_dropped_as_burn_in"] or r["frames"] < r["frames_saved"]:
+        print(f"  {r['folders'][-1]} ({r['start']} start): {r['frames_dropped_as_burn_in']} of {r['frames_saved']} saved frames left out as burn-in, "
+              f"{r['frames']} analysed; time left out since the start of the run {r['burn_in_units']:,.0f}")
+if starts["z"] is None:
+    print(f"starting states: one family only ({', '.join(kinds)})")
+else:
+    print(f"starting states, <R^2({a.sep})> {kinds[1]} against {kinds[0]}: {100 * starts['relative_difference']:+.2f}% (z {starts['z']:+.2f}; "
+          + "; ".join(f"{kind} {v['mean']:.1f} +/- {v['sem']:.1f}, {v['segments']} segments" for kind, v in starts["families"].items()) + ")")
 if worst:
     print(f"largest change between first and last tenth: {100 * worst['relative_difference']:+.2f}% at {worst['separation_beads']} beads (z {worst['z']:+.2f})")
 print(block["summary"])
