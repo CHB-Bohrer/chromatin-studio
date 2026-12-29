@@ -10,11 +10,19 @@ Modes
     "budget reached, not levelled").
     Production: --prod-units units, float32 frames (all beads) every --frame-units units to
     coords.f32 (frames x beads x 3), frame 0 = first production state.
+  fromstart: no burn-in inside the run. Frames are saved from the first state on (frame 0 = the start, time 0) for
+    --prod-units units, so the approach to the stationary state is on disk and the analysis sets the burn-in.
+    Continued by prodcont like any production. Meant for a run from a second kind of start (--start compact).
   prodcont: continue an interrupted production (--continue-from DIR, the previous segment).
     Starts from the last whole frame of DIR/coords.f32 (float32), with a new noise seed
     (seed + 1,000,003 x segment), and writes the frames that follow it (not the start frame)
     until the original production target (burn-in end + --prod-units) is reached. The
     analyzer concatenates segments listed in manifest["previous_segments"].
+Starts (--start, not with prodcont)
+  walk    : the model's own initial fold for this seed (the default; every run before 2026-12-29).
+  compact : that fold with every bead moved toward the centre of the sphere by --compact-scale (0.6), the second
+    kind of start of the research-grade standard, as in the component studies. Distances at every scale begin at
+    0.6 of the walk's; the bounded soft core and the bonds push the chain back out.
 Output is never overwritten. Not an RNG-exact restart format.
 """
 import argparse, hashlib, json, math, os, platform, sys, time
@@ -27,7 +35,10 @@ p.add_argument("--src", required=True, type=Path)
 p.add_argument("--model", required=True, type=Path)
 p.add_argument("--seed", required=True, type=int, help="model seed: sets the initial fold and the noise stream")
 p.add_argument("--dt", type=float, required=True)
-p.add_argument("--mode", choices=["dtcheck", "burnprod", "prodcont"], required=True)
+p.add_argument("--mode", choices=["dtcheck", "burnprod", "fromstart", "prodcont"], required=True)
+p.add_argument("--start", choices=["walk", "compact"], default="walk", help="kind of starting state (not with prodcont)")
+p.add_argument("--compact-scale", type=float, default=0.6, help="--start compact: factor applied to every coordinate")
+p.add_argument("--platform", default="CUDA", help="OpenMM platform; anything but CUDA is for tests of this script without a GPU")
 p.add_argument("--units", type=float, default=0, help="dtcheck: reduced units to run")
 p.add_argument("--frame-units", type=float, required=True)
 p.add_argument("--check-units", type=float, default=1000)
@@ -39,6 +50,10 @@ p.add_argument("--prod-units", type=float, default=250000)
 p.add_argument("--output", required=True, type=Path)
 p.add_argument("--continue-from", type=Path, help="prodcont: the interrupted (or previous) production segment")
 a = p.parse_args()
+if a.mode == "prodcont" and a.start != "walk":
+    sys.exit("--start applies to a new run; a continuation keeps the start of the run it continues")
+if not 0 < a.compact_scale < 1:
+    sys.exit("--compact-scale must lie between 0 and 1")
 sys.path.insert(0, str(a.src))
 import chromatin_studio
 from chromatin_studio.openmm_native import NativePolymerSimulation
@@ -61,11 +76,17 @@ if a.mode == "prodcont":
     frames_prev = (a.continue_from / "coords.f32").stat().st_size // (nb * 3 * 4)
     start = np.memmap(a.continue_from / "coords.f32", dtype=np.float32, mode="r").reshape(-1, nb, 3)[frames_prev - 1].astype(float)
     t_last = prev.get("segment_start_time", prev["production_start_time"]) + (frames_prev - 1 + (1 if prev.get("segment") else 0)) * prev["frame_interval_reduced"]
-    sim = NativePolymerSimulation(config, platform="CUDA", precision="mixed", noise_seed=a.seed + 1_000_003 * segment)
+    sim = NativePolymerSimulation(config, platform=a.platform, precision="mixed", noise_seed=a.seed + 1_000_003 * segment)
     sim.set_positions(start)
     sim._sim.step_count, sim._sim.time = int(round(t_last / a.dt)), float(t_last)
+    start_record = prev.get("start", {"kind": "walk"})
 else:
-    sim = NativePolymerSimulation(config, platform="CUDA", precision="mixed")
+    sim = NativePolymerSimulation(config, platform=a.platform, precision="mixed")
+    start_record = {"kind": "walk"}
+    if a.start == "compact":
+        sim.set_positions(a.compact_scale * np.asarray(sim.positions, dtype=float))
+        start_record = {"kind": "compact", "scale": a.compact_scale,
+                        "what": "the seed's initial fold with every coordinate multiplied by the scale (centre of the sphere fixed)"}
 init_s = time.monotonic() - t0
 n = sim.n_chromatin
 SEP, EDGE = 515, 1000
@@ -83,7 +104,7 @@ def now():
 
 
 manifest = {"purpose": "70k-bead jusuf2026 bare chain, source geometry (35 x 2 Mb, density 0.3 sphere): " + a.mode,
-            "status": "running", "started_utc": now(), "seed": a.seed, "dt": a.dt, "beads": n, "mode": a.mode,
+            "status": "running", "started_utc": now(), "seed": a.seed, "dt": a.dt, "beads": n, "mode": a.mode, "start": start_record,
             "model_path": str(a.model), "model_fingerprint_with_dt_seed": config_fingerprint(config),
             "init_seconds": init_s, "args": {k: str(v) for k, v in vars(a).items()},
             "application_version": chromatin_studio.__version__, "backend": sim.backend_metadata,
@@ -150,6 +171,26 @@ try:
                 write_manifest()
         coords.close()
         manifest.update(production_frames=k)
+    elif a.mode == "fromstart":
+        manifest.update(burn_in={"verdict": "none: frames are saved from the first state; the analysis sets the burn-in",
+                                 "end_time": float(sim.time), "end_step": sim.step_count},
+                        production_start_time=float(sim.time), frame_interval_reduced=a.frame_units,
+                        coords_file="coords.f32 (float32, frames x beads x 3); frame k at production_start_time + k*frame_interval; frame 0 is the starting state")
+        write_manifest()
+        coords = open(a.output / "coords.f32", "xb")
+        fs = steps_for(a.frame_units); target = sim.step_count + steps_for(a.prod_units)
+        _, x = record("prod"); coords.write(x.astype(np.float32).tobytes()); coords.flush()
+        k = 0
+        while sim.step_count < target:
+            sim.step(fs); k += 1
+            _, x = record("prod"); coords.write(x.astype(np.float32).tobytes()); coords.flush()
+            if k % 50 == 0:
+                el = time.monotonic() - started
+                manifest.update(production_frames=k + 1, elapsed_seconds=el, steps_per_second=sim.step_count / el,
+                                eta_hours=(target - sim.step_count) / (sim.step_count / el) / 3600)
+                write_manifest()
+        coords.close()
+        manifest.update(production_frames=k + 1)
     else:
         cs = steps_for(a.check_units)
         hist = [record("burn")[0]]
