@@ -12,6 +12,7 @@
 | `analysis/extra_checks.py` | Short validation analyses no component study covers (ideal chain, binding, marks, tethers). |
 | `analysis/collect.py` | Copies the small, figure-relevant parts of run outputs into `data/` and regenerates the table. |
 | `analysis/research_grade.py`, `data/research-grade-audit.json` | The facts of the run behind every result, and the script that grades them with `chromatin_studio/sampling.py` and writes `data/research-grade-table.md` and `data/research-grade-reruns.md`. `data/relaxation-1kb.json` is the measured relaxation time of the bare 1 kb chain against separation (figure `val-relaxation`). |
+| `analysis/window_independence.py`, `data/influence-window-independence.json` | Check of the CTCF scan's statistics from the raw results of a finished run: are the time windows of one replicate independent samples, and what do the counts become with the replicate as the sample. Reads the run folder, runs no simulation. |
 | `figures/make_figures.py` | Draws every figure from `data/`. Redraws only figures whose data or drawing code changed (`figures/.figure-cache.json`). |
 | `figures/*.png` | Interface screenshots (real captures). |
 | `build.py`, `style.css` | Assemble the sections and print the PDF. |

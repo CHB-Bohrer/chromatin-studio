@@ -8,6 +8,8 @@ regenerates data/checks-table.md, the summary table included in Section 10.
 
 Expected layout under --runs (any subset is fine; missing items keep their old data file):
     <study>/report.json          component studies (python -m chromatin_studio.components run ...)
+    region_influence_ctcf/report.json   the CTCF scan of region_influence run on its own (research scale);
+                                 kept beside the study's earlier report as component-region_influence_ctcf.json
     reference-results.json       python -m chromatin_studio.benchmarks --output ...
     extra.json                   docs/paper/analysis/extra_checks.py --output ...
 """
@@ -19,7 +21,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 DATA = HERE.parent / "data"
 STUDIES = ["polymer_wlc", "protein_diffusion", "nucleosome_turnover", "telegraph_transcription",
-           "cohesin_extrusion", "environment_size", "strand_crossing", "region_influence", "sox2_locus"]
+           "cohesin_extrusion", "environment_size", "strand_crossing", "region_influence", "region_influence_ctcf",
+           "sox2_locus"]
 KEEP = ["study", "title", "question", "scale", "analyzed_utc", "application_version", "source_matches_current",
         "changed_since_run", "complete_jobs", "expected_jobs", "check_summary", "checks", "findings", "figures", "grade",
         "summary"]
@@ -37,6 +40,7 @@ TABLE = [
     ("extra:tethers", "Envelope tethers, two-state and mark gate", "6"),
     ("telegraph_transcription", "Promoter bursting (telegraph model)", "7"),
     ("region_influence", "Influence readout: known effects found, control arm clean", "10"),
+    ("region_influence_ctcf", "Influence readout: CTCF scan at research scale", "10"),
     ("strand_crossing", "Strand crossing at several soft-core heights", "10"),
     ("environment_size", "Environment size: wall effect on distances and contacts", "10"),
 ]

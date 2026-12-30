@@ -54,6 +54,8 @@ import hashlib
 import json
 import math
 import os
+import socket
+import sys
 import time
 import warnings
 from pathlib import Path
@@ -304,7 +306,7 @@ def job_order(params, case, replica, seed):
     (it has none). Jobs in no listed group start last. Within a group, and without
     ``start_order``, the longest go first: a half-time-step companion takes twice
     the steps of any other replica, and a replica with a checkpoint has part of
-    its run behind it. With more jobs than workers the order decides how long the
+    its run behind it. Among equals the two kinds of start alternate. With more jobs than workers the order decides how long the
     whole set takes: for the full ``production`` set on six workers plan order
     leaves two workers idle at the end and takes about a quarter longer. Only
     whether the checkpoint file exists is looked at; nothing is opened.
@@ -319,7 +321,14 @@ def job_order(params, case, replica, seed):
             raise ValueError(f"start_order: '{entry}' is not a case id, optionally followed by ':begun' or ':fresh'.")
     mine = (case["id"], f"{case['id']}:{'begun' if begun else 'fresh'}")
     group = next((index for index, entry in enumerate(groups) if entry in mine), len(groups))
-    return (group, 0 if companion else 1, 1 if begun else 0)
+    # Then the two kinds of start in turn (replica 0, the first compact one, replica 1, the next compact
+    # one, ...): whatever part of a case has run so far then holds both kinds, which the comparison between
+    # starts and any early reading need.
+    compact = params.get("compact_from_replica")
+    turn = replica if compact is None else 2 * replica if replica < compact else 2 * (replica - compact) + 1
+    listed = list(params.get("cases") or [])
+    place = listed.index(case["id"]) if case["id"] in listed else len(listed)       # cases stay in plan order
+    return (group, 0 if companion else 1, 1 if begun else 0, place, turn)
 
 
 class _Store:
@@ -344,6 +353,9 @@ class _Store:
         os.replace(scratch, self.next)
         checkpoint.save(engine, self.engine, note="sox2_locus component study")
         os.replace(self.next, self.sums)
+        claim = self.engine.with_suffix(".lock")
+        if claim.exists():
+            os.utime(claim)            # renew the claim on this replica (``claim_replica``)
 
     def load(self, signature, params):
         from .. import checkpoint
@@ -376,7 +388,96 @@ class _Store:
         raise ValueError(f"{self.engine} has no matching sums file; move it away to start this replica afresh.")
 
 
+# A claim that has not been renewed for this many checkpoint intervals counts as abandoned.
+LOCK_GRACE = 3.0
+
+
+def _process_alive(pid):
+    """Whether a process with this id exists on this machine. When that cannot be told: True."""
+    try:
+        pid = int(pid)
+        if sys.platform == "win32":
+            # os.kill(pid, 0) would terminate the process on Windows; ask for its exit code instead.
+            import ctypes
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            handle = kernel.OpenProcess(0x1000, False, pid)          # PROCESS_QUERY_LIMITED_INFORMATION
+            if not handle:
+                return ctypes.get_last_error() == 5                  # access denied: it exists
+            try:
+                code = ctypes.c_ulong()
+                return bool(kernel.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == 259   # STILL_ACTIVE
+            finally:
+                kernel.CloseHandle(handle)
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except Exception:                  # no permission, an odd platform, a damaged claim: assume it runs
+        return True
+
+
+def claim_replica(folder, stem, checkpoint_minutes=20.0):
+    """Mark one replica of ``folder`` as being run by this process; refuse if a live process holds it.
+
+    Two processes on one replica would overwrite each other's checkpoint and sums, silently. That happens
+    more easily than it sounds: stopping the runner does not stop its worker processes, which run on as
+    orphans, and the same command started again would run the same replicas beside them. The claim is a
+    small file ``<stem>.lock`` (process id, machine, time) that every checkpoint save renews. A claim
+    counts as held while its process exists on this machine and it was renewed within ``LOCK_GRACE``
+    checkpoint intervals; an abandoned one (a killed job, a restart of the machine) is replaced.
+    Returns the path to hand to ``release_replica``.
+    """
+    path = Path(folder) / f"{stem}.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    mine = {"pid": os.getpid(), "host": socket.gethostname(), "claimed_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    limit = LOCK_GRACE * 60.0 * float(checkpoint_minutes or 20.0) + 120.0
+    for _attempt in range(3):
+        try:
+            handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                other, age = json.loads(path.read_text(encoding="utf-8")), time.time() - path.stat().st_mtime
+            except (OSError, ValueError):
+                time.sleep(0.5)        # being written or removed at this moment
+                continue
+            held = age < limit and (other.get("host") != mine["host"] or _process_alive(other.get("pid")))
+            if held and other.get("pid") != mine["pid"]:
+                raise RuntimeError(
+                    f"{path.name}: this replica is being run by process {other.get('pid')} on {other.get('host')} "
+                    f"(claimed {other.get('claimed_utc')}, renewed {age / 60:.0f} minutes ago). Two processes on one "
+                    f"replica destroy its checkpoint. Stop that process first (the runner's worker processes "
+                    f"outlive the runner), or wait {limit / 60:.0f} minutes after its last save.")
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            continue
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            json.dump(mine, stream)
+        return path
+    raise RuntimeError(f"{path.name}: could not claim the replica (the claim file keeps changing).")
+
+
+def release_replica(path):
+    """Give a claim back, if it is still this process's."""
+    try:
+        if path is not None and json.loads(Path(path).read_text(encoding="utf-8")).get("pid") == os.getpid():
+            os.remove(path)
+    except (OSError, ValueError):
+        pass
+
+
 def simulate(params, case, seed, save_partial):
+    """One replica. With a checkpoint folder the replica is claimed first, so that it cannot run twice at once."""
+    claim = (claim_replica(params["checkpoint_dir"], _stem(case, seed), params.get("checkpoint_minutes"))
+             if params.get("checkpoint_dir") else None)
+    try:
+        return _simulate(params, case, seed, save_partial)
+    finally:
+        release_replica(claim)
+
+
+def _simulate(params, case, seed, save_partial):
     annotation = sox2_annotation()
     config = build_config(params, case, seed)
     cutoffs = [float(c) for c in params["cutoffs"]]

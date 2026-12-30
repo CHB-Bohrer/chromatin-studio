@@ -1,6 +1,6 @@
 {
  "standard_version": 1,
- "as_of": "2026-12-25",
+ "as_of": "2026-12-29",
  "note": "Facts of the run behind every simulation result in the paper, taken from docs/PROJECT_STATUS.md and the collected reports. The label is computed from these facts by chromatin_studio.sampling.grade (python docs/paper/analysis/research_grade.py). After a rerun change the facts, never a label.",
  "relaxation_law": {
   "model": "bare 1 kb chain (Jusuf 2026 mechanics), 2,000 beads in its density-0.3 sphere",
@@ -518,28 +518,30 @@
    "id": "influence_ctcf",
    "result": "Influence readout: deleting each CTCF site (1D extrusion)",
    "section": "10",
-   "run": "8 replicates, burn-in 4.3 and production 171 cohesin lifetimes",
-   "basis": "docs/paper/data/component-region_influence.json. Cohesin lifetime 7,500 time units from the configured unloading rate. The reaction interval (4.0) was not halved. The run started before its branch was merged.",
+   "run": "16 replicates, burn-in 5.3 and production 171 cohesin lifetimes; 16 more at half the reaction interval",
+   "basis": "docs/paper/data/component-region_influence_ctcf.json: research scale, owner's PC, 2026-12-29, NumPy engine, source frozen at commit 6a50435 (the six source hashes of the plan match that commit). Cohesin lifetime 7,500 time units from the configured unloading rate. Drift and half-interval z as the report states them, with windows as the unit; with the replica as the unit they are 1.83 and 2.14 (docs/paper/data/influence-window-independence.json), also within the limit.",
    "facts": {
     "kind": "paired",
-    "scale": "standard",
+    "scale": "research",
     "tau": 7500.0,
     "tau_source": "analytical",
-    "burn_in": 32000.0,
+    "burn_in": 40000.0,
     "production": 1280000.0,
-    "replicas": 8,
+    "replicas": 16,
     "independent_starts": true,
+    "drift_z": 2.097,
+    "timestep_z": 2.006,
+    "tests": 14,
     "control_clean": true,
-    "provenance_clean": false,
+    "provenance_clean": true,
     "not_applicable": {
-     "system_size": "1D lattice, no confining wall",
-     "stationarity": "constant-rate kinetics with a known spectrum; memory of the start is below 1% after the burn-in",
-     "starts": "constant-rate kinetics with a known spectrum; memory of the start is below 1% after the burn-in"
+     "starts": "frozen coordinates: the only state is the cohesin lattice, which starts empty and is renewed within one residence time",
+     "system_size": "a 1D process on the lattice with frozen coordinates; no confining wall acts on it",
+     "precision": "the checks are counts of detected sites, without an allowed deviation of a mean"
     }
    },
-   "rerun": "influence",
    "report": {
-    "file": "component-region_influence.json",
+    "file": "component-region_influence_ctcf.json",
     "result": "ctcf_scan"
    }
   },
@@ -709,11 +711,11 @@
   {
    "id": "influence",
    "name": "Influence readout",
-   "settles": "CTCF deletion scan (1D) from merged code with the reaction interval halved; three sticky domains (3D)",
-   "size": "CTCF scan: 16 replicates plus a companion at half the interval. Domains (research scale as built, 2026-12-26): three 16 kb domains held by 48 bridging readers on a 96 kb chain among about 2,900 filler beads; 16 replicas, each 5 estimated relaxation times before the fork and 1 + 10 per arm for 4 arms; 8-replica companions with a 10 kT core, doubled surroundings, half the time step and half the reaction interval. The relaxation time is measured in the run (estimate 9,000 time units; check it in the first finished replicas)",
+   "settles": "Three sticky domains (3D). The CTCF deletion scan (1D) was rerun at research scale on 2026-12-29 and is research grade",
+   "size": "Domains (research scale as built, 2026-12-26): three 16 kb domains held by 48 bridging readers on a 96 kb chain among about 2,900 filler beads; 16 replicas, each 5 estimated relaxation times before the fork and 1 + 10 per arm for 4 arms; 8-replica companions with a 10 kT core, doubled surroundings, half the time step and half the reaction interval. The relaxation time is measured in the run (estimate 9,000 time units; check it in the first finished replicas)",
    "machine": "Owner's PC (processor), compiled engine, exact checkpoints",
-   "cost": "CTCF scan about 15 core-hours. Domains about 1,050 core-hours (single runs of about a day), from timings of each case on one cloud core scaled to the PC",
-   "core_hours": 1065
+   "cost": "Domains about 1,050 core-hours (single runs of about a day), from timings of each case on one cloud core scaled to the PC; on hold since 2026-12-29 until the kind of surroundings is settled (free filler beads swell the chain)",
+   "core_hours": 1050
   },
   {
    "id": "experiments",

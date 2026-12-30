@@ -18,6 +18,10 @@ from .neighbors import GrowingNeighbors, neighbor_pairs
 from .stability import warn_if_unstable
 
 
+# How often one protein chain is grown again from a new start when it gets trapped during placement.
+CHAIN_REGROWTHS = 200
+
+
 def _probability(rate, dt):
     return -np.expm1(-np.asarray(rate) * dt)
 
@@ -343,7 +347,9 @@ class Simulation:
                 sites = max(0, min(size, sites))
                 stickers = set(self.rng.choice(size, sites, replace=False).tolist()) if sites else set()
                 last = None
-                for bead in range(size):
+                regrown = 0
+                bead = 0
+                while bead < size:
                     point = None
                     for _attempt in range(150):
                         proposal = self._random_position() if last is None else last + 2 * radius * self._random_direction()
@@ -354,6 +360,16 @@ class Simulation:
                         if growing.is_clear(proposal, radius):
                             point = proposal
                             break
+                    if point is None and bead > 0 and regrown < CHAIN_REGROWTHS:
+                        # A growing chain can walk into a pocket with no free neighbouring site. Take this
+                        # molecule's beads back and grow it again from a new random start. Draws are made only
+                        # after a failure, so every model that initialized before keeps its conformation.
+                        for index in reversed(indices):
+                            growing.remove(index)
+                        del positions[indices[0]:], radii[indices[0]:], diffusion[indices[0]:]
+                        del self.protein_particles[-len(indices):], self.idr_bonds[-(len(indices) - 1) or len(self.idr_bonds):]
+                        indices, last, bead, regrown = [], None, 0, regrown + 1
+                        continue
                     if point is None:
                         # Fail visibly instead of distorting a chain or silently clipping.
                         raise ValueError("Could not initialize particles without severe overlaps. Increase confinement radius or reduce counts/radii.")
@@ -368,6 +384,7 @@ class Simulation:
                     if last is not None:
                         self.idr_bonds.append((index - 1, index, 20.0, 2 * radius))
                     last = point
+                    bead += 1
                 self.molecules.append({"species": species_id, "indices": indices,
                                        "valence": int(protein.get("valence", 1))})
                 if size > 1:
