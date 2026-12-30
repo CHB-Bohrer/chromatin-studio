@@ -106,6 +106,33 @@ class SurroundingsTest(unittest.TestCase):
         bonds = np.array([np.linalg.norm(sim.positions[a] - sim.positions[b]) for a, b, _, _ in sim.idr_bonds])
         self.assertLess(bonds.max(), 2.5)        # the chains hold together
 
+    def test_a_filler_chain_trapped_during_placement_is_grown_again(self):
+        # Found by rehearsing the Sox2 production model with filler chains of 100: one seed in five walked a
+        # chain into a pocket and the model did not initialize. The chain is now taken back and grown again.
+        from unittest import mock
+
+        from chromatin_studio import engine
+        from chromatin_studio.components import runner, sox2_locus
+
+        params = dict(runner.parameters("sox2_locus", "production"), surroundings_chain_beads=100)
+        case = {"id": "bare", **sox2_locus.CASES["bare"]}
+        trapped, free = sox2_locus.build_config(params, case, 4410), sox2_locus.build_config(params, case, 4405)
+        with mock.patch.object(engine, "CHAIN_REGROWTHS", 0):
+            with self.assertRaises(ValueError):
+                Simulation(trapped)
+            before = Simulation(free).positions.copy()
+        sim = Simulation(trapped)
+        n = sim.n_chromatin
+        self.assertEqual((len(sim.positions), len(sim.molecules), len(sim.protein_chains), len(sim.idr_bonds)),
+                         (13000, 105, 105, 105 * 99))
+        self.assertEqual([p["index"] for p in sim.protein_particles], list(range(n, 13000)))
+        self.assertTrue(all(b == a + 1 for a, b, _, _ in sim.idr_bonds))
+        bonds = np.linalg.norm(sim.positions[[b for _, b, _, _ in sim.idr_bonds]]
+                               - sim.positions[[a for a, _, _, _ in sim.idr_bonds]], axis=1)
+        self.assertTrue(np.allclose(bonds, 1.0))
+        # A model that initialized before is not touched: no random number is drawn unless a chain is trapped.
+        np.testing.assert_array_equal(Simulation(free).positions, before)
+
     def test_arguments(self):
         with self.assertRaises(ValueError):
             surroundings.with_surroundings(bare(), 600, chain_beads=0)

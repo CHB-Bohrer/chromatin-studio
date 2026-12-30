@@ -5,6 +5,7 @@ import importlib.util
 import json
 from pathlib import Path
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -270,6 +271,14 @@ class GradeTests(unittest.TestCase):
         self.assertIn("time_step", unmet(extrusion_half_dt=self.group(rng, replicas=4, shift=3.0)))
         self.assertEqual(unmet(bare=[]), {"system_size", "surroundings", "bare_companion"})
         self.assertEqual(unmet(bare=[dict(r, r2_sum=(0.7 * np.asarray(r["r2_sum"])).tolist()) for r in good["bare"]]), {"system_size", "surroundings"})
+        # Stage 1 of the production runs: right at 125 kb, 16% too large at 50 kb. The rule tests every separation.
+        swollen = np.where(np.asarray(study.R2_SEPARATIONS) == 50, 1.16, 1.0)
+        self.assertEqual(unmet(bare=[dict(r, r2_sum=(swollen * np.asarray(r["r2_sum"])).tolist()) for r in good["bare"]]),
+                         {"surroundings"})
+        below = np.where(np.asarray(study.R2_SEPARATIONS) < sox2_grade.SURROUNDINGS_FROM_KB, 1.3, 1.0)
+        short, _ = self.grade(dict(good, bare=[dict(r, r2_sum=(below * np.asarray(r["r2_sum"])).tolist()) for r in good["bare"]]))
+        self.assertEqual(short["label"], "research_grade", short["summary"])       # separations below 5 kb are not tested
+        self.assertEqual([row["separation_kb"] for row in short["surroundings"]], [5, 10, 20, 50, 100, 125])
 
         # The bare chain is a companion case: it has to be sampled well enough for its <R^2> to count.
         def failing(**changed):
@@ -465,6 +474,14 @@ class JobOrderTests(unittest.TestCase):
         self.assertEqual(study._signature(production, {"id": "bare", **study.CASES["bare"]}, 4405, 3200, 9600),
                          study._signature(plain, {"id": "bare", **study.CASES["bare"]}, 4405, 3200, 9600))
 
+    def test_the_two_kinds_of_start_alternate_within_a_case(self):
+        params = dict(runner.parameters("sox2_locus", "production"), checkpoint_dir=None)
+        bare = {"id": "bare", **study.CASES["bare"]}
+        order = sorted(range(8), key=lambda r: study.job_order(params, bare, r, 4405 + r))
+        self.assertEqual(order, [0, 4, 1, 5, 2, 6, 3, 7])          # four workers on eight replicas: 0, 1 plain, 4, 5 compact
+        plain = dict(params, compact_from_replica=None)
+        self.assertEqual(sorted(range(8), key=lambda r: study.job_order(plain, bare, r, 4405 + r)), list(range(8)))
+
     def test_a_study_without_the_hook_keeps_the_plan_order(self):
         calls = []
         with tempfile.TemporaryDirectory() as folder:
@@ -473,6 +490,153 @@ class JobOrderTests(unittest.TestCase):
                     mock.patch.object(study, "job_order", None):
                 runner.run("sox2_locus", Path(folder) / "out", scale="smoke", replicas=2)
         self.assertEqual(calls, [("extrusion", 0), ("extrusion", 1), ("bare", 0), ("bare", 1)])
+
+
+def load_tool(name):
+    folder = Path(__file__).resolve().parent.parent / "tools" / "calibration" / "sox2-locus"
+    import sys
+    sys.path.insert(0, str(folder))          # the table imports the reader that lies beside it
+    try:
+        spec = importlib.util.spec_from_file_location(name, folder / f"{name}.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(str(folder))
+    return module
+
+
+class DistanceTableTests(unittest.TestCase):
+    """The table that decides whether a new set starts: its verdict follows the rule written beforehand."""
+
+    SEPARATIONS = [1, 2, 5, 10, 20, 50, 100, 125]
+
+    def verdict(self, factor, kinds=("walk", "compact", "walk", "compact"), complete=True, spheres=2, at=None,
+                with_series=True, seed=1):
+        import contextlib
+        import io
+
+        table = load_tool("distance_table")
+        reference, _, _ = table.reference_values(table.REFERENCE, self.SEPARATIONS)
+        rng = np.random.default_rng(seed)
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            (folder / "run" / "raw").mkdir(parents=True)
+            for replica, kind in enumerate(kinds):
+                scale = np.full(len(self.SEPARATIONS), 1.0)
+                if at is None:
+                    scale *= factor
+                else:
+                    scale[self.SEPARATIONS.index(at)] *= factor
+                rows = reference * scale * (1.0 + 0.004 * rng.standard_normal((40, len(self.SEPARATIONS))))
+                series = {"names": [f"r2_{s}" for s in self.SEPARATIONS], "values": rows.tolist()}
+                if not with_series:
+                    series = None
+                observables = {"samples": 100, "r2_sum": list(100 * rows.mean(axis=0)), "r2_separations": self.SEPARATIONS,
+                               "series": series,
+                               "start": kind, "time_done": 300.0, "burn_in_units": 100.0, "particles": 13000,
+                               "chain_beads": 2500, "filler_chain_beads": 100, "confinement_radius": 21.789}
+                name = f"bare-r{replica}.json" if complete else f"bare-r{replica}.partial.json"
+                (folder / "run" / "raw" / name).write_text(json.dumps(
+                    {"case": {"id": "bare"}, "replica": replica, "complete": complete, "observables": observables}))
+            runs = []
+            for run in range(spheres):
+                (folder / f"ws{run}").mkdir()
+                moments = np.arange(1, 41) * 10.0
+                values = reference * (1.0 + 0.002 * rng.standard_normal((40, len(self.SEPARATIONS))))
+                np.savez(folder / f"ws{run}" / "series.npz", time=moments, r2=values, separations=self.SEPARATIONS)
+                runs.append(str(folder / f"ws{run}"))
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                verdict = table.main([str(folder / "run")] + (["--whole-sphere"] + runs if runs else []))
+        return verdict, printed.getvalue()
+
+    def test_the_rule_is_the_one_written_before_the_check(self):
+        table = load_tool("distance_table")
+        self.assertEqual((table.RULE_FROM, table.RULE_TO, table.RULE_REFERENCE, table.RULE_Z), (2, 50, 0.03, 2.0))
+
+    def test_a_chain_that_matches_passes_and_a_swollen_one_fails(self):
+        verdict, printed = self.verdict(1.0)
+        self.assertEqual(verdict, "PASSES")
+        self.assertIn("PRELIMINARY", printed)
+        self.assertNotIn("so far", printed)
+        self.assertEqual(self.verdict(1.16, at=50)[0], "FAILS")            # stage 1's excess at 50 beads
+        self.assertEqual(self.verdict(1.16, at=125)[0], "PASSES")          # beyond 50 beads the rule does not decide
+        self.assertEqual(self.verdict(1.05)[0], "FAILS")
+
+    def test_what_cannot_be_tested_leaves_the_check_incomplete(self):
+        self.assertEqual(self.verdict(1.0, kinds=("walk", "walk", "walk"))[0], "INCOMPLETE")
+        self.assertEqual(self.verdict(1.0, spheres=0)[0], "INCOMPLETE")
+        self.assertEqual(self.verdict(1.0, with_series=False)[0], "INCOMPLETE")
+
+    def test_a_matching_chain_rarely_fails_and_the_limit_is_the_standards(self):
+        table = load_tool("distance_table")
+        self.assertAlmostEqual(float(table.allowed(5, 1e9)), 2.608, places=2)        # the standard's limit for five
+        self.assertAlmostEqual(float(table.allowed(1, 1e9)), 2.0, places=3)
+        self.assertGreater(float(table.allowed(5, 6)), 3.5)                          # few blocks: Student's t
+        verdicts = [self.verdict(1.0, seed=seed)[0] for seed in range(40)]
+        self.assertLessEqual(verdicts.count("FAILS"), 8)                              # about 9% expected; 75% before
+        self.assertEqual(self.verdict(1.02, kinds=("walk", "walk", "compact", "compact"), seed=5)[0], "FAILS")
+        verdict, printed = self.verdict(1.0, complete=False)
+        self.assertEqual(verdict, "PASSES")
+        self.assertIn("so far (4 of 4 replicas still running: not the deciding reading)", printed)
+
+
+class ReplicaClaimTests(unittest.TestCase):
+    """One replica, one process: a second process on the same checkpoint would destroy it."""
+
+    def test_a_replica_held_by_a_live_process_is_refused_and_an_abandoned_claim_is_replaced(self):
+        import os
+        import subprocess
+        import sys
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as folder:
+            claim = study.claim_replica(folder, "sox2_locus-bare-seed1")
+            self.assertEqual(json.loads(claim.read_text())["pid"], os.getpid())
+            self.assertEqual(study.claim_replica(folder, "sox2_locus-bare-seed1"), claim)        # our own: taken again
+            study.release_replica(claim)
+            self.assertFalse(claim.exists())
+
+            def write(pid, age=0.0):
+                claim.write_text(json.dumps({"pid": pid, "host": study.socket.gethostname(), "claimed_utc": "then"}))
+                os.utime(claim, (time.time() - age, time.time() - age))
+
+            write(os.getppid())                                  # another process that is alive
+            with self.assertRaises(RuntimeError) as refused:
+                study.claim_replica(folder, "sox2_locus-bare-seed1")
+            self.assertIn("worker processes", str(refused.exception))
+            study.release_replica(claim)                         # not ours: left alone
+            self.assertTrue(claim.exists())
+            listed = load_tool("who_runs").claims(folder)
+            self.assertEqual([(row["stem"], row["pid"], row["alive"]) for row in listed],
+                             [("sox2_locus-bare-seed1", os.getppid(), True)])
+            write(os.getppid(), age=study.LOCK_GRACE * 20 * 60 + 300)      # alive, but not renewed for three intervals
+            self.assertEqual(json.loads(study.claim_replica(folder, "sox2_locus-bare-seed1").read_text())["pid"], os.getpid())
+            gone = subprocess.Popen([sys.executable, "-c", "pass"])
+            gone.wait()
+            write(gone.pid)                                      # a process that no longer exists
+            self.assertEqual(json.loads(study.claim_replica(folder, "sox2_locus-bare-seed1").read_text())["pid"], os.getpid())
+
+    def test_a_run_claims_its_replica_renews_the_claim_and_gives_it_back(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as folder:
+            params = tiny(checkpoint_dir=folder, checkpoint_minutes=0.0)
+            seen = []
+            original = study._Store.save
+
+            def save(store, engine, arrays):
+                original(store, engine, arrays)
+                seen.append(store.engine.with_suffix(".lock").exists())
+
+            with mock.patch.object(study._Store, "save", save):
+                study.simulate(params, CASE, 21, lambda observables: None)
+            self.assertTrue(seen and all(seen))
+            self.assertEqual(list(Path(folder).glob("*.lock")), [])
+            held = study.claim_replica(folder, study._stem(CASE, 21))
+            held.write_text(json.dumps({"pid": __import__("os").getppid(), "host": study.socket.gethostname()}))
+            with self.assertRaises(RuntimeError):
+                study.simulate(params, CASE, 21, lambda observables: None)
 
 
 class StartAndCompanionTests(unittest.TestCase):

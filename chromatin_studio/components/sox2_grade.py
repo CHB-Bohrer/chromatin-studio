@@ -17,8 +17,10 @@ system size       the bare chain's <R^2> at the largest separation compared agai
                   than five times the volume of these surroundings.
 
 Three conditions of this study are added to the standard's criteria and can only lower the
-label: extrusion at its physical speed, the baseline time step, and that bare-chain <R^2>
-within 10% of the large chain (a z test passes trivially when both errors are large).
+label: extrusion at its physical speed, the baseline time step, and the bare-chain <R^2>
+within 10% of the large chain at every recorded separation from 5 kb to the largest one
+compared (a z test passes trivially when both errors are large, and one separation is not
+enough: the chain among free filler beads passed at 125 kb while 16% too large at 50 kb).
 Two more apply the standard's rules for companion cases: the bare chain must itself be sampled
 well enough for its <R^2> to count (``bare_companion``, which also asks that the large-chain
 reference is research grade at that separation), and the half-time-step case must not be
@@ -42,6 +44,7 @@ from .run_sizing import precision_ratio, provenance, replica_mean_sem, worst, z_
 
 BASELINE_DT = 0.004
 SURROUNDINGS_TOLERANCE = 0.10
+SURROUNDINGS_FROM_KB = 5            # the rule tests every recorded separation from here to the largest compared
 # The quantities that the checks against data rest on.
 HEADLINE = {"r2_125": "window-averaged distance at 125 kb", "d2_alexander_sox2_scr": "Sox2 - SCR distance (Alexander)",
             "d2_alexander_control": "control pair distance", "d2_alexander_scr_control": "SCR - control distance",
@@ -325,10 +328,18 @@ def grade_report(params, pooled, main, checks, extrusion_cases):
     _add(grade, "baseline_time_step", params["dt"] <= BASELINE_DT + 1e-12, float(params["dt"]), f"dt <= {BASELINE_DT:g}",
          "time step no larger than the baseline's")
     if size:
-        worst_ratio = max(size, key=lambda row: abs(row["ratio"] - 1.0))
+        # Every recorded separation from SURROUNDINGS_FROM_KB to the largest one compared, not that one alone:
+        # stage 1 of the production runs passed at 125 kb (9%) while the chain among free filler beads was
+        # 16% too large at 50 kb. The standard's size test above keeps its own separations.
+        recorded = sorted({int(s) for record in bare for s in record.get("r2_separations", [])
+                           if SURROUNDINGS_FROM_KB <= s <= reach})
+        every = size + [surroundings(bare, s) for s in recorded if s not in {row["separation_kb"] for row in size}]
+        worst_ratio = max(every, key=lambda row: abs(row["ratio"] - 1.0))
         _add(grade, "surroundings", abs(worst_ratio["ratio"] - 1.0) <= SURROUNDINGS_TOLERANCE,
              round(worst_ratio["ratio"], 3), f"within {SURROUNDINGS_TOLERANCE:.0%} of the 70,000-bead chain",
-             f"bare-chain <R^2> at {worst_ratio['separation_kb']} kb over the large-chain value")
+             f"bare-chain <R^2> over the large-chain value at every recorded separation from {SURROUNDINGS_FROM_KB} kb; "
+             f"largest deviation at {worst_ratio['separation_kb']} kb")
+        size = sorted(every, key=lambda row: row["separation_kb"])
     else:
         _add(grade, "surroundings", False, None, f"within {SURROUNDINGS_TOLERANCE:.0%} of the 70,000-bead chain",
              "not tested: needs the bare case")
