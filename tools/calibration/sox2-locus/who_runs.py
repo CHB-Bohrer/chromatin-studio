@@ -31,7 +31,7 @@ def claims(folder):
         here = record.get("host") == study.socket.gethostname()
         rows.append({"stem": path.name[:-len(".lock")], "pid": record.get("pid"), "host": record.get("host"),
                      "claimed_utc": record.get("claimed_utc"), "minutes_since_renewed": age / 60.0,
-                     "alive": study._process_alive(record.get("pid")) if here else None})
+                     "alive": study._claim_holder_lives(record) if here else None})
     return rows
 
 

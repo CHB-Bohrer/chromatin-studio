@@ -597,8 +597,8 @@ class ReplicaClaimTests(unittest.TestCase):
             study.release_replica(claim)
             self.assertFalse(claim.exists())
 
-            def write(pid, age=0.0):
-                claim.write_text(json.dumps({"pid": pid, "host": study.socket.gethostname(), "claimed_utc": "then"}))
+            def write(pid, age=0.0, **more):
+                claim.write_text(json.dumps({"pid": pid, "host": study.socket.gethostname(), "claimed_utc": "then", **more}))
                 os.utime(claim, (time.time() - age, time.time() - age))
 
             write(os.getppid())                                  # another process that is alive
@@ -612,6 +612,19 @@ class ReplicaClaimTests(unittest.TestCase):
                              [("sox2_locus-bare-seed1", os.getppid(), True)])
             write(os.getppid(), age=study.LOCK_GRACE * 20 * 60 + 300)      # alive, but not renewed for three intervals
             self.assertEqual(json.loads(study.claim_replica(folder, "sox2_locus-bare-seed1").read_text())["pid"], os.getpid())
+            # the same id after a restart of the machine: another process, started at another time
+            started = study._process_started(os.getppid())
+            if sys.platform in ("win32", "linux"):
+                self.assertIsNotNone(started)
+            started = started or 0
+            write(os.getppid(), started=started or None)
+            with self.assertRaises(RuntimeError):
+                study.claim_replica(folder, "sox2_locus-bare-seed1")
+            if started:
+                self.assertEqual(started, study._process_started(os.getppid()))
+                write(os.getppid(), started=started + 1)
+                taken = json.loads(study.claim_replica(folder, "sox2_locus-bare-seed1").read_text())
+                self.assertEqual((taken["pid"], taken["started"]), (os.getpid(), study._process_started(os.getpid())))
             gone = subprocess.Popen([sys.executable, "-c", "pass"])
             gone.wait()
             write(gone.pid)                                      # a process that no longer exists

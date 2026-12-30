@@ -416,6 +416,48 @@ def _process_alive(pid):
         return True
 
 
+def _process_started(pid):
+    """When the process with this id started, as a number that differs between two processes; None if unknown.
+
+    A process id alone does not identify a process: after a crash and restart of the machine the id in a
+    leftover claim can belong to an unrelated program. Id and start time together do.
+    """
+    try:
+        pid = int(pid)
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel.OpenProcess.restype = wintypes.HANDLE
+            kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+            kernel.GetProcessTimes.argtypes = (wintypes.HANDLE,) + (ctypes.POINTER(wintypes.FILETIME),) * 4
+            kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+            handle = kernel.OpenProcess(0x1000, False, pid)          # PROCESS_QUERY_LIMITED_INFORMATION
+            if not handle:
+                return None
+            try:
+                created, ended, in_kernel, in_user = (wintypes.FILETIME() for _ in range(4))
+                if not kernel.GetProcessTimes(handle, ctypes.byref(created), ctypes.byref(ended),
+                                              ctypes.byref(in_kernel), ctypes.byref(in_user)):
+                    return None
+                return (created.dwHighDateTime << 32) | created.dwLowDateTime
+            finally:
+                kernel.CloseHandle(handle)
+        text = Path(f"/proc/{pid}/stat").read_text()
+        return int(text.rsplit(")", 1)[1].split()[19])               # field 22: start time in clock ticks since boot
+    except Exception:
+        return None
+
+
+def _claim_holder_lives(claim):
+    """Whether the process that wrote ``claim`` still exists here: its id exists and, where both are known,
+    it started when the claim says. Unknown counts as alive (the time since the last renewal then decides)."""
+    if not _process_alive(claim.get("pid")):
+        return False
+    then, now = claim.get("started"), _process_started(claim.get("pid"))
+    return then is None or now is None or then == now
+
+
 def claim_replica(folder, stem, checkpoint_minutes=20.0):
     """Mark one replica of ``folder`` as being run by this process; refuse if a live process holds it.
 
@@ -425,11 +467,14 @@ def claim_replica(folder, stem, checkpoint_minutes=20.0):
     small file ``<stem>.lock`` (process id, machine, time) that every checkpoint save renews. A claim
     counts as held while its process exists on this machine and it was renewed within ``LOCK_GRACE``
     checkpoint intervals; an abandoned one (a killed job, a restart of the machine) is replaced.
+    The process is identified by its id and its start time, so an id that another program received
+    after a restart of the machine does not keep a claim alive.
     Returns the path to hand to ``release_replica``.
     """
     path = Path(folder) / f"{stem}.lock"
     path.parent.mkdir(parents=True, exist_ok=True)
-    mine = {"pid": os.getpid(), "host": socket.gethostname(), "claimed_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    mine = {"pid": os.getpid(), "started": _process_started(os.getpid()), "host": socket.gethostname(),
+            "claimed_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     limit = LOCK_GRACE * 60.0 * float(checkpoint_minutes or 20.0) + 120.0
     for _attempt in range(3):
         try:
@@ -440,7 +485,7 @@ def claim_replica(folder, stem, checkpoint_minutes=20.0):
             except (OSError, ValueError):
                 time.sleep(0.5)        # being written or removed at this moment
                 continue
-            held = age < limit and (other.get("host") != mine["host"] or _process_alive(other.get("pid")))
+            held = age < limit and (other.get("host") != mine["host"] or _claim_holder_lives(other))
             if held and other.get("pid") != mine["pid"]:
                 raise RuntimeError(
                     f"{path.name}: this replica is being run by process {other.get('pid')} on {other.get('host')} "
