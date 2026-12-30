@@ -8,7 +8,7 @@ Every simulation result in this project carries one of three sampling labels. Th
 | **Preliminary** | At least one criterion is not met or was not assessed. The number may be reported, with this word next to it, and may not be used as a conclusion, a calibration target or the input of a fit. |
 | **Pipeline test** (`smoke`) | Shows that the code runs. Its numbers are not evidence. |
 
-The label is separate from the evidence level (numerical, analytical, experimental; [COMPONENT_STUDIES.md](COMPONENT_STUDIES.md)) and from pass or fail. A preliminary run can pass and a research-grade run can fail. Standard version 1, adopted 2026-12-25 at the owner's request ("make these simulations research grade"). Shared code: `chromatin_studio/sampling.py`.
+The label is separate from the evidence level (numerical, analytical, experimental; [COMPONENT_STUDIES.md](COMPONENT_STUDIES.md)) and from pass or fail. A preliminary run can pass and a research-grade run can fail. Standard version 1 was adopted 2026-12-25 at the owner's request ("make these simulations research grade"). Version 1.1 (2026-12-30, the owner's choice) adds one thing: a smallest relevant difference of 1% for the time-step and size checks (criteria 5 and 6; "A clear but small difference" below). Shared code: `chromatin_studio/sampling.py`.
 
 ## Why a run can finish fast and still be wrong
 
@@ -26,8 +26,8 @@ All apply to a result, not to a study: one study can hold a research-grade numbe
 | 2 | **Burn-in and independence of the start.** | Discard at least 5 τ. Two different families of starting states (for example compact and extended) agree within 2 combined standard errors. The second half of the production agrees with the first. | A single slow mode has decayed to under 1% after 5 τ, but a chain segment inside a longer chain relaxes with a power-law tail, so no fixed multiple is safe alone: equilibrium results must not depend on the start (Grossfield et al. 2018), and distances must be checked on every length scale, not only the largest (Auhl et al. 2003). Janke (2008) suggests waiting about 20 exponential autocorrelation times when τ is not well known. |
 | 3 | **Production length.** | At least 10 τ per replica (per arm after the fork, in paired designs). | Each replica must see its slowest motion turn over several times (Chodera 2016; Grossfield et al. 2018). |
 | 4 | **Independent replicas and honest error bars.** | At least 8 replicas, each with its own seed and its own starting state; at least 16 when another calibration is fitted to the number. Errors are standard errors over replicas (or over blocks at least 2 τ long), never over frames, with n stated and a 95% interval from Student's t. Well separated chains or segments of one large system count as replicas if there are at least 2 separate runs. | 5 to 10 replicas is the published minimum (Knapp et al. 2018); below 10 all points should be shown (Grossfield et al. 2018); repeats that share a start are not independent (Gapsys and de Groot 2020). The standard error from n replicas is itself known only to 1/√(2(n−1)): 71% for 2, 27% for 8, 18% for 16. Blocking: Flyvbjerg and Petersen (1989). |
-| 5 | **Time step.** | Halving Δt, and halving the reaction interval K (or K = 1), changes the headline observables by less than 2 combined standard errors. | The scheme is operator split and its averages carry a time-step error (Leimkuhler and Matthews 2013); it is a numerical parameter, not a model parameter. |
-| 6 | **System size.** | Doubling the chain or its environment changes the headline observables by less than 2 combined standard errors, or the claim uses only separations below the measured onset of the wall effect (`environment_size`). | A chain alone in its sphere is distorted beyond a separation set by the sphere (Section 10 of the paper). Apparent size effects must be told from noise with replicas (Gapsys and de Groot 2020). |
+| 5 | **Time step.** | Halving Δt, and halving the reaction interval K (or K = 1), changes each headline observable by less than 2 combined standard errors, or by an amount that is clear but small: the difference plus 2 standard errors is at most 1% of the value (version 1.1). | The scheme is operator split and its averages carry a time-step error (Leimkuhler and Matthews 2013); it is a numerical parameter, not a model parameter. |
+| 6 | **System size.** | Doubling the chain or its environment changes each headline observable by less than 2 combined standard errors or by a clear but small amount (as in criterion 5), or the claim uses only separations below the measured onset of the wall effect (`environment_size`). | A chain alone in its sphere is distorted beyond a separation set by the sphere (Section 10 of the paper). Apparent size effects must be told from noise with replicas (Gapsys and de Groot 2020). |
 | 7 | **The check could have failed.** | The standard error of the run is at most half the deviation the check allows. A pass obtained through the "3 × SEM" allowance is **inconclusive**, not a pass. Tolerances are fixed before the run and never changed to pass. | Otherwise noise decides the outcome. |
 | 8 | **Provenance.** | Run from a frozen copy of merged code; seeds, engine, backend, precision and Δt recorded; raw output kept; no "code changed since the run" flag on files that affect the simulation. | So that a number can be reproduced and attributed. |
 
@@ -43,6 +43,15 @@ All apply to a result, not to a study: one study can hold a research-grade numbe
 - Constant-rate kinetics with a known spectrum (two-state turnover, the telegraph promoter, extrusion on a lattice) need no second starting state and no drift test once the burn-in exceeds 5 τ.
 - A 1D lattice has no confining wall.
 - A fitted estimate reported with its own interval has no acceptance window (criterion 7).
+
+**A clear but small difference (version 1.1, 2026-12-30).** A finite time step always changes an average a little, and so does a finite system. A test of "no difference within 2 standard errors" therefore fails as soon as a run is precise enough, and a noisier run of the same model would pass. The case that raised it: the 1 kb chain of the contact calibration, where the mean square bond length is 0.052% ± 0.006% larger at half the time step (8 standard errors) while the other 14 observables agree within 1.8. The owner was given three options on 2026-12-30 (count differences under 1% as met; keep the rule; tie the margin to each check's own window) and chose the first. The rule:
+
+- Criteria 5 and 6 only. An observable is met when its difference is within 2 combined standard errors (with several observables, the 5% level shared among them, as before), **or** when the relative difference plus 2 relative standard errors is at most 1% of the value. The bound counts, not the difference: 0.9% ± 0.1% is not met.
+- A difference accepted the second way is a known error of the number. It is stored in the grade (`small_differences`) and printed with the number wherever the number is reported.
+- The two-start and drift tests keep the plain rule. At equilibrium their true difference is zero, so a clear difference there is a finding, however small.
+- An observable without a usable relative scale (a difference or a quantity that can be zero) has only the first route.
+- Why 1%, argued without the case that raised it: the audit of 2026-12-25 had already counted the two clocks' time-step checks as met at 0.5% and 0.8%; the bead length itself differs by 7 to 8% between the clones of the 150 kb data; distance checks in the studies use 10% windows; and the update rule's own error on the stiffest term, the bond, at Δt = 0.004 is of the order of 0.1% (an estimate), so 1% does not wave through a time step that is set wrongly. A check that fixed its own allowed deviation before the run (for example the displacement benchmark's 5%) keeps it.
+- What it changed: none of the 30 audited labels (none failed criterion 5 or 6 on a measured difference). It does not make any run shorter.
 
 **Companion cases (clarified 2026-12-28; no threshold changed).** The case at half the time step, the case at double size, and any case that exists only to supply one criterion of another result (for example a bare chain compared with a larger reference chain) are checks, not results. Version 1 asks of them a difference in standard errors, and `sampling.grade` takes only that value; it did not say how the companion itself must be sampled. It must be sampled like this:
 
@@ -90,14 +99,15 @@ from chromatin_studio import sampling
 
 relaxation = sampling.vector_relaxation(vectors, sample_interval)   # (replicas, samples, pairs, 3)
 series = sampling.series_diagnostics(values, sample_interval)       # (replicas, samples)
-half_dt = sampling.compare(mean, sem, mean_half_dt, sem_half_dt)    # also for doubled size, second start
+half_dt = [{"observable": name, **sampling.compare(mean_half_dt[name], sem_half_dt[name], mean[name], sem[name])}
+           for name in headline]                                    # the same for the doubled size
 block = sampling.grade(kind="steady_state", scale=scale, tau=relaxation["tau"], tau_source="measured",
                        tau_resolved=relaxation["resolved"], burn_in=..., production=..., replicas=...,
-                       independent_starts=True, drift_z=series["drift_z"], start_z=..., timestep_z=half_dt["z"],
-                       size_z=..., precision_ratio=..., provenance_clean=...)
+                       independent_starts=True, drift_z=series["drift_z"], start_z=..., tests=len(headline),
+                       timestep_checks=half_dt, size_checks=..., precision_ratio=..., provenance_clean=...)
 ```
 
-Put `block` into the report as `summary["sampling"]`. Whatever is not passed counts as not assessed, and the label is then preliminary. `sampling.check_power(check)` says whether one check record could have failed. `sampling.equilibrated_separation(...)` gives the largest separation a run is equilibrated to; a polymer result states it.
+Put `block` into the report as `summary["sampling"]`. Whatever is not passed counts as not assessed, and the label is then preliminary. `timestep_z` and `size_z` (the worst z alone) still work and have only the 2 standard error route; pass the records to use the 1% route, and print `block["small_differences"]` next to the numbers they belong to. `sampling.check_power(check)` says whether one check record could have failed. `sampling.equilibrated_separation(...)` gives the largest separation a run is equilibrated to; a polymer result states it.
 
 **Scales.** `smoke` stays a pipeline test. A scale that is meant to produce results is sized from the measured τ: burn-in 5 τ, production 10 τ, 8 replicas with two families of starts, plus one case at half the time step and one at double size. Shorter scales (`pilot`, and any `standard` that falls short) stay useful for finding errors and are labelled preliminary.
 

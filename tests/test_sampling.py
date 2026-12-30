@@ -239,5 +239,82 @@ class Grade(unittest.TestCase):
             sampling.grade(kind="other")
 
 
+class SmallDifference(unittest.TestCase):
+    """Version 1.1 (owner's choice of 2026-12-30): a time-step or size difference that is clear
+    but whose bound stays under 1% of the value counts as met and is reported with the number."""
+    base = {k: v for k, v in Grade.full.items() if k not in ("timestep_z", "size_z")}
+
+    def record(self, name, value, relative_difference, relative_sem):
+        """A ``compare`` record of a case that differs from ``value`` by the given relative amounts."""
+        other = value * (1.0 + relative_difference)
+        sem = value * relative_sem / math.sqrt(2.0)
+        return {"observable": name, **sampling.compare(other, sem, value, sem)}
+
+    def criterion(self, block, identifier):
+        return next(c for c in block["criteria"] if c["id"] == identifier)
+
+    def contact_case(self, bond=(0.00052, 0.00006)):
+        rng = np.random.default_rng(3)
+        checks = [self.record(f"R2 at {s} kb", 10.0 * s, 0.004 * z, 0.004) for s, z in zip(range(2, 16), rng.uniform(-1.8, 1.8, 14))]
+        return [self.record("R2 at 1 kb", 1.027, *bond)] + checks
+
+    def test_a_clear_difference_of_a_twentieth_of_a_percent_is_met_and_reported(self):
+        checks = self.contact_case()
+        self.assertGreater(checks[0]["z"], 8.0)                                  # far outside any z limit
+        block = sampling.grade(**self.base, timestep_checks=checks, size_z=0.3)
+        found = self.criterion(block, "time_step")
+        self.assertEqual(found["status"], "met")
+        self.assertEqual([e["observable"] for e in found["small_differences"]], ["R2 at 1 kb"])
+        self.assertEqual(block["label"], "research_grade")
+        self.assertEqual(block["small_differences"][0]["criterion"], "time_step")
+        self.assertAlmostEqual(block["small_differences"][0]["relative_difference"], 0.00052, places=5)
+        self.assertIn("accepted as below 1%", block["summary"])
+        self.assertIn("R2 at 1 kb", block["summary"])
+        self.assertAlmostEqual(found["found"], checks[0]["z"], places=2)          # the worst z stays visible
+
+    def test_the_bound_counts_not_the_difference(self):
+        """0.9% +/- 0.1% could be 1.1%: not met. 0.7% +/- 0.1% is at most 0.9%: met."""
+        for relative, status in ((0.009, "not_met"), (0.007, "met"), (-0.007, "met"), (0.02, "not_met")):
+            block = sampling.grade(**self.base, timestep_checks=[self.record("slope", -1.2, relative, 0.001)], size_z=0.3)
+            self.assertEqual(self.criterion(block, "time_step")["status"], status, relative)
+        self.assertEqual(block["label"], "preliminary")
+        self.assertIn("time_step", block["unmet"])
+        self.assertEqual(block["small_differences"], [])
+
+    def test_a_noisy_agreement_is_met_as_before_and_reports_nothing(self):
+        block = sampling.grade(**self.base, timestep_checks=[self.record("contacts", 0.1, 0.05, 0.04)], size_z=0.3)
+        found = self.criterion(block, "time_step")
+        self.assertEqual((found["status"], found["small_differences"]), ("met", []))
+        self.assertNotIn("accepted", block["summary"])
+
+    def test_the_worst_of_several_shares_the_five_percent_level(self):
+        checks = self.contact_case() + [self.record("contacts at 50 kb", 0.01, 2.5 * 0.05, 0.05)]     # z 2.5 of 16
+        self.assertEqual(self.criterion(sampling.grade(**self.base, timestep_checks=checks, size_z=0.3), "time_step")["status"], "met")
+        alone = sampling.grade(**self.base, timestep_checks=checks[-1:], size_z=0.3)
+        self.assertEqual(self.criterion(alone, "time_step")["status"], "not_met")
+
+    def test_size_has_the_same_route_and_the_other_checks_do_not(self):
+        block = sampling.grade(**self.base, timestep_z=0.5, size_checks=self.contact_case())
+        self.assertEqual(self.criterion(block, "system_size")["status"], "met")
+        self.assertEqual(block["small_differences"][0]["criterion"], "system_size")
+        for name in ("start_checks", "drift_checks"):
+            with self.assertRaises(TypeError):
+                sampling.grade(**self.base, timestep_z=0.5, size_z=0.3, **{name: self.contact_case()})
+
+    def test_a_bare_z_value_has_no_such_route(self):
+        block = sampling.grade(**self.base, timestep_z=8.0, size_z=0.3)
+        self.assertEqual(self.criterion(block, "time_step")["status"], "not_met")
+        self.assertNotIn("small_differences", self.criterion(block, "time_step"))
+        self.assertEqual(block["small_differences"], [])
+
+    def test_nothing_run_and_no_scale(self):
+        block = sampling.grade(**self.base, timestep_checks=[], size_z=0.3)
+        self.assertEqual(self.criterion(block, "time_step")["status"], "not_assessed")
+        zero = {"observable": "net flux", **sampling.compare(0.004, 0.0005, -0.004, 0.0005)}          # mean of |values| is tiny
+        self.assertEqual(self.criterion(sampling.grade(**self.base, timestep_checks=[zero], size_z=0.3), "time_step")["status"], "not_met")
+        exact = {"observable": "count", **sampling.compare(3.0, 0.0, 3.0, 0.0)}
+        self.assertEqual(self.criterion(sampling.grade(**self.base, timestep_checks=[exact], size_z=0.3), "time_step")["status"], "met")
+
+
 if __name__ == "__main__":
     unittest.main()
