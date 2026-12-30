@@ -33,6 +33,8 @@ STYLE = {"coarse_walled": ("#1f77b4", "-", "1 kb chain, the reference's wall"),
 FBN2_NM2_PER_KB = 0.42e6 / 515          # <R^2> = 0.42 um^2 at 515 kb, RAD21-depleted mESC (Gabriele et al. 2022)
 CUT = str(D["cutoffs_nm"][0])
 models = {k: D["models"][k] for k in STYLE if k in D["models"]}
+SHORT = {k for k, m in D["models"].items() if "short run" in str(m.get("run", ""))}      # a summary can mix run lengths
+STYLE = {k: (c, ls, label + (", short run" if k in SHORT else "")) for k, (c, ls, label) in STYLE.items()}
 MAIN = "coarse_walled" if "coarse_walled" in models else "coarse"        # the 1 kb chain compared in the same volume
 
 fig, axes = plt.subplots(2, 3, figsize=(10.5, 6.4))
@@ -75,17 +77,19 @@ ax = axes[0, 2]
 n_sep = len(models[MAIN]["contacts"][CUT]["P"])
 edges = np.unique(np.round(np.logspace(0, np.log10(n_sep), 22)).astype(int))
 for coarse, fine, colour, ls, label in [("coarse", "fine_legacy", STYLE["fine_legacy"][0], "--", "before: stiff reference, own wall"),
-                                        ("coarse", "fine", "#f7b77a", ":", "zigzag reference, own wall"),
+                                        ("coarse", "fine_short" if "fine_short" in D["models"] else "fine", "#f7b77a", ":",
+                                         "zigzag reference, own wall"),
                                         ("coarse_walled", "fine", STYLE["fine"][0], "-", "zigzag reference, same wall")]:
-    if coarse not in models or fine not in models:
+    if coarse not in D["models"] or fine not in D["models"]:
         continue
-    Pc = np.array(models[coarse]["contacts"][CUT]["P"])
-    Pf = np.array(models[fine]["contacts"][CUT]["P"])
+    Pc = np.array(D["models"][coarse]["contacts"][CUT]["P"])          # fine_short: the short run that goes with "coarse"
+    Pf = np.array(D["models"][fine]["contacts"][CUT]["P"])
     xs, ys = [], []
     for lo, hi in zip(edges[:-1], edges[1:]):
         xs.append(np.sqrt(lo * (hi - 1)) if hi - 1 > lo else lo)
         ys.append(Pc[lo - 1:hi - 1].mean() / Pf[lo - 1:hi - 1].mean())
-    ax.loglog(xs, ys, color=colour, ls=ls, lw=1.3, marker="o", ms=2.5, label=label)
+    ax.loglog(xs, ys, color=colour, ls=ls, lw=1.3, marker="o", ms=2.5,
+              label=label + (", short runs" if {coarse, fine} & SHORT else ""))
 ax.axhline(1, color="0.5", ls="--", lw=0.8)
 ax.axhspan(1 / 1.4, 1.4, color="k", alpha=0.05, lw=0)
 ax.set_yticks([0.3, 0.5, 1, 2, 4], ["0.3", "0.5", "1", "2", "4"])
