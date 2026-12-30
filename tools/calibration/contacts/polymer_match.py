@@ -54,6 +54,7 @@ MODELS = {"coarse": COARSE, "coarse_walled": COARSE_WALLED, "fine": FINE, "fine_
 NEAR = 5                                   # separations up to this many kb count as chain neighbours
 BINS = [(2, 2), (3, 3), (4, 5), (6, 10), (11, 20), (21, 50), (51, 100), (101, 200), (201, 400)]   # kb, inclusive
 R2_SEPARATIONS = (1, 2, 3, 5, 10, 20, 50)
+SERIES_BLOCKS = 40                         # stretches of the production kept per replica and observable (split R-hat)
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
 
 
@@ -80,14 +81,46 @@ def nearest_neighbours(x, nm):
     return np.concatenate(dist), np.concatenate(sep)
 
 
+def replica_starts(fractions, replicas):
+    """One starting fraction per replica: the values given, in equal blocks (0.85 1.3 with 8 replicas: four of each)."""
+    fractions = [float(f) for f in np.atleast_1d(fractions)]
+    if replicas % len(fractions):
+        raise ValueError(f"{replicas} replicas cannot be split evenly over {len(fractions)} kinds of start")
+    return np.repeat(fractions, replicas // len(fractions))
+
+
+def headline_names(M):
+    """Names of the values headline() returns, the same names polymer_grade.py gives its observables."""
+    bins = [b for b in BINS if b[0] < M]
+    return ([f"P {lo}-{hi} kb" if hi > lo else f"P {lo} kb" for lo, hi in bins]
+            + [f"R2 {s} kb" for s in R2_SEPARATIONS if s < M])
+
+
+def headline(x, group, nm, cutoff_nm):
+    """Per replica, from one set of positions: contact probability at the first cutoff in the separation
+    bins, then <R^2(s)> in nm^2 at the listed separations. (B, K), in the order of headline_names()."""
+    B = x.shape[0]
+    beads = x.reshape(B, -1, group, 3).mean(2)
+    M = beads.shape[1]
+    r2 = [((beads[:, s:] - beads[:, :-s]) ** 2).sum(-1) for s in range(1, M)]          # r2[s - 1]: (B, M - s)
+    cut2 = (cutoff_nm / nm) ** 2
+    p_s = np.array([(v < cut2).mean(1) for v in r2])                                    # (M - 1, B)
+    out = [p_s[lo - 1:min(hi, M - 1)].mean(0) for lo, hi in BINS if lo < M]
+    out += [r2[s - 1].mean(1) * nm ** 2 for s in R2_SEPARATIONS if s < M]
+    return np.array(out).T
+
+
 def run_model(name, p, a, log):
     n = a.beads * p["group"]
     radius = chain_cpu.confinement_radius(p, n, a.mM)
     dt = a.ddt / p["diffusion"] if p["group"] > 1 else a.coarse_dt
     steps = (a.warmup, a.production) if p["group"] > 1 else (a.coarse_warmup, a.coarse_production)
+    starts = replica_starts(a.start_fraction, a.replicas)
     chain = chain_cpu.Chain(np.zeros((a.replicas, n), dtype=int), np.zeros((1, 1)), p, radius, dt=dt, seed=a.seed,
-                            start_fraction=a.start_fraction)
-    res = chain_cpu.run(chain, warmup_steps=steps[0], production_steps=steps[1], sample_every=a.sample_every,
+                            start_fraction=starts if len(set(starts)) > 1 else float(starts[0]))
+    series_fn = lambda x: headline(x, p["group"], p["nm_per_unit"], CUTOFFS_NM[0])
+    first = series_fn(chain.x)                    # the starting walks themselves: do two kinds of start begin apart?
+    res = chain_cpu.run(chain, series_fn=series_fn, warmup_steps=steps[0], production_steps=steps[1], sample_every=a.sample_every,
                         cutoffs_nm=CUTOFFS_NM, log=log, label=name, far_sep=a.far_sep,
                         monomer_cutoffs_nm=NUCLEOSOME_CUTOFFS_NM if p["group"] > 1 and not a.no_nucleosome_contacts else (),
                         checkpoint=os.path.join(a.out, f"checkpoint-{name.replace(':', '_').replace('=', '_')}.npz"),
@@ -96,7 +129,8 @@ def run_model(name, p, a, log):
     P = res["counts"].sum(0) / res["samples"].sum()                       # (cutoff, B, M, M)
     Ph = res["counts"] / res["samples"][:, None, None, None, None]       # per production half
     r2, r2_se = mean_se([by_separation(res["mean_sq_distance"][b]) * nm ** 2 for b in range(B)])
-    out = dict(name=name, params=p, radius_nm=radius * nm, replicas=B, beads=M, dt=dt, start_fraction=a.start_fraction,
+    out = dict(name=name, params=p, radius_nm=radius * nm, replicas=B, beads=M, dt=dt,
+               start_fraction=float(starts[0]) if len(set(starts)) == 1 else sorted(set(starts.tolist())),
                warmup_steps=steps[0], production_steps=steps[1], sample_every=a.sample_every, seconds=res["seconds"],
                separation_kb=list(range(1, M)), r2_nm2=r2.tolist(), r2_nm2_se=r2_se.tolist(), contacts={})
     for k, cut in enumerate(CUTOFFS_NM):
@@ -114,7 +148,9 @@ def run_model(name, p, a, log):
                           r2_nm2=r2_rep[:, [s - 1 for s in R2_SEPARATIONS if s < M]].tolist(),
                           P={str(cut): [[[float(by_separation(Ph[h, k, b])[lo - 1:min(hi, M - 1)].mean()) for lo, hi in bins]
                                          for b in range(B)] for h in (0, 1)] for k, cut in enumerate(CUTOFFS_NM)},
-                          contacts_per_bead=res["contact_series"].T.round(3).tolist())
+                          contacts_per_bead=res["contact_series"].T.round(3).tolist(),
+                          start_fraction=starts.tolist(), headline=headline_names(M), first_sample=first.tolist(),
+                          block_means=block_means(res["observable_series"]).tolist())
     hist = res["far_pair_hist"].sum(0)                                    # (B, bins)
     edges = np.arange(hist.shape[1] + 1) * res["far_bin_nm"]
     shell = 4 / 3 * np.pi * (edges[1:] ** 3 - edges[:-1] ** 3)
@@ -151,6 +187,14 @@ def run_model(name, p, a, log):
                                   nearest_is_next=float((sep == 1).mean()),
                                   nearest_is_second_next=float((sep == 2).mean()))
     return out
+
+
+def block_means(series, blocks=SERIES_BLOCKS):
+    """(samples, B, K) -> (B, blocks, K): means over equal stretches of the production, for split R-hat per observable."""
+    T = (series.shape[0] // blocks) * blocks
+    if T == 0:
+        return np.swapaxes(series, 0, 1)
+    return np.swapaxes(series[:T].reshape(blocks, T // blocks, *series.shape[1:]).mean(1), 0, 1)
 
 
 def paper_copy(result, path):
@@ -203,8 +247,9 @@ def main():
     ap.add_argument("--sample-every", type=int, default=500)
     ap.add_argument("--far-sep", type=int, default=100, help="pairs at least this many kb apart count as far")
     ap.add_argument("--seed", type=int, default=2026)
-    ap.add_argument("--start-fraction", type=float, default=0.85,
-                    help="the starting walk fills this fraction of the radius (1.3: a swollen start that the wall pushes in)")
+    ap.add_argument("--start-fraction", type=float, nargs="+", default=[0.85],
+                    help="the starting walk fills this fraction of the radius (1.3: a swollen start that the wall pushes in). "
+                         "Two values split the replicas into two families of starts in one run (0.85 1.3: half of each)")
     ap.add_argument("--checkpoint-min", type=float, default=10.0, help="minutes between saved states (a rerun continues)")
     ap.add_argument("--no-nucleosome-contacts", action="store_true",
                     help="skip the nucleosome-level contact count of 200 bp chains (every pair of nucleosomes per sample)")

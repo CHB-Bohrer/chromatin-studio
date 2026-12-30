@@ -355,7 +355,8 @@ def _sample_monomer_contacts(X, group, cut2, out):
 
 class Chain:
     """B replicas of an N-monomer chain. ``classes``: (B, N) ints; ``table``: one class-by-class depth
-    table, or a list of tables with ``table_of`` giving each replica's table."""
+    table, or a list of tables with ``table_of`` giving each replica's table. ``start_fraction``: one
+    value, or one per replica (two families of starting states in one run)."""
 
     def __init__(self, classes, table, params, radius, dt, seed=0, table_of=None, skin=1.2, start_fraction=0.85,
                  list_capacity=256):
@@ -372,7 +373,11 @@ class Chain:
         # Neighbour pairs kept per monomer. 256 is about 20 times the mean density of the calibration chains inside the
         # list radius: a dense marked domain fits, a chain collapsing into a point (chain_params.collapse_depth) does not.
         self.list_capacity = int(list_capacity)
-        self.x = self._grow(start_fraction)
+        fraction = np.atleast_1d(np.asarray(start_fraction, dtype=np.float64))
+        if fraction.size not in (1, self.B):
+            raise ValueError(f"start_fraction needs one value or one per replica ({self.B}), got {fraction.size}")
+        self.start_fraction = np.broadcast_to(fraction, (self.B,)).copy()
+        self.x = self._grow(self.start_fraction)
         self.rng_state = np.zeros((self.B, 4), dtype=np.uint64)      # one xoshiro256++ stream per replica
         for b, sd in enumerate(self.rng.integers(1, 2 ** 62, self.B)):
             _rng_seed(int(sd), self.rng_state[b])
@@ -385,7 +390,8 @@ class Chain:
         The walk stays within ``fraction`` of the radius: 0.85 is the standard start, which is more
         compact than the relaxed chain; 1.3 is a swollen one that the wall pushes in, for checking
         that results do not depend on the start."""
-        b, lim = self.p["bond_length"], fraction * self.radius
+        b = self.p["bond_length"]
+        lim = (np.atleast_1d(np.asarray(fraction, dtype=np.float64)) * self.radius).reshape(-1, 1)      # per replica
         x = np.zeros((self.B, self.N, 3))
         for i in range(1, self.N):
             step = self.rng.standard_normal((self.B, 3))
@@ -428,7 +434,7 @@ class Chain:
 
 def run(chain, *, warmup_steps, production_steps, sample_every, cutoffs_nm, log=print, label="",
         monomer_separations=101, far_sep=None, far_bin_nm=2.0, far_max_nm=120.0, chunk=20000,
-        monomer_cutoffs_nm=(), checkpoint=None, checkpoint_s=600.0):
+        monomer_cutoffs_nm=(), checkpoint=None, checkpoint_s=600.0, series_fn=None):
     """Warm up, then sample. Returns the arrays of chain_gpu.run plus the extra accumulators.
 
     ``checkpoint``: a file path. The run saves its whole state there every ``checkpoint_s`` seconds
@@ -442,6 +448,10 @@ def run(chain, *, warmup_steps, production_steps, sample_every, cutoffs_nm, log=
     ``monomer_contacts``: for each cutoff and bead pair, the mean number of monomer pairs (one
     monomer in each bead) closer than the cutoff, the nucleosome-level contact count a
     ligation experiment sums over a bin pair (within-bead pairs on the diagonal).
+
+    ``series_fn``: a function of the positions (B, N, 3) that returns (B, K) values. It is called at
+    every sample and the values come back as ``observable_series`` (samples, B, K), for checks that
+    need a time series of an observable per replica (split R-hat).
     """
     p = chain.p
     nm = p["nm_per_unit"]
@@ -462,9 +472,15 @@ def run(chain, *, warmup_steps, production_steps, sample_every, cutoffs_nm, log=
     t0 = time.time()
     state = dict(counts=counts, dist_sum=dist_sum, dist2_sum=dist2_sum, mono2=mono2, far_hist=far_hist,
                  sep_hist=sep_hist, mono_contacts=mono_contacts, series=series)
+    obs_series = None
+    if series_fn is not None:
+        obs_series = np.zeros((n_samples,) + np.shape(series_fn(chain.x)))
+        state["obs_series"] = obs_series
+    # A run with one kind of start keeps the key it had before starts could differ, so its saved states stay valid.
+    mixed = [] if np.all(chain.start_fraction == chain.start_fraction[0]) else [chain.start_fraction.tolist()]
     key = np.array(json.dumps([chain.B, chain.N, warmup_steps, production_steps, sample_every, list(cutoffs_nm), chain.seed,
                                chain.dt, chain.radius, sorted(chain.p.items()), chain.cls.tolist() if chain.cls.any() else 0,
-                               chain.tables.tolist()], default=float))
+                               chain.tables.tolist()] + mixed, default=float))
     done, first = 0, 0
 
     def save(done, s_next):
@@ -479,6 +495,9 @@ def run(chain, *, warmup_steps, production_steps, sample_every, cutoffs_nm, log=
                 raise ValueError(f"{checkpoint} belongs to a different run (chain, lengths, time step or seed differ); "
                                  "delete it or use another output folder")
             for name, arr in state.items():
+                if name not in ck:
+                    raise ValueError(f"{checkpoint} was saved without '{name}' (an older version of this script); "
+                                     "delete it or use another output folder")
                 arr[...] = ck[name]
             chain.x[...] = ck["x"]
             chain.rng_state[...] = ck["rng_state"]
@@ -514,6 +533,8 @@ def run(chain, *, warmup_steps, production_steps, sample_every, cutoffs_nm, log=
         series[s] = (2 * (counts[half][0].sum(axis=(1, 2)) - before) - 2 * M) / M     # i <= j filled, diagonal always in contact
         if len(mcut2):
             _sample_monomer_contacts(chain.x, p["group"], mcut2, mono_contacts)
+        if obs_series is not None:
+            obs_series[s] = series_fn(chain.x)
         samples[half] += 1
         if (s + 1) % max(1, n_samples // 5) == 0:
             lm, lx = chain.bond_stats()
@@ -535,4 +556,4 @@ def run(chain, *, warmup_steps, production_steps, sample_every, cutoffs_nm, log=
                 separation_hist=sep_hist,
                 monomer_contacts=(sym(mono_contacts) / total).astype(np.float32),
                 monomer_cutoffs_nm=np.array(monomer_cutoffs_nm),
-                list_max=chain.list_max)
+                observable_series=obs_series, list_max=chain.list_max)
