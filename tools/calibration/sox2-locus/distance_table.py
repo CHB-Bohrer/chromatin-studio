@@ -28,6 +28,9 @@ separation the study records, for runs that are finished or still going:
   Student's t for their small number. Taken separation by separation with errors over two
   replicas per start, a chain that matches perfectly would have failed in about three
   cases out of four (simulated with independent separations).
+  Both limits are printed: Student's t, which the verdict uses, and the normal limit of
+  the standard as it stands (2.61 for five separations), with a line that says whether
+  the outcome depends on the choice.
 
 Read-only, one process, writes nothing. Files of a running job are opened with full
 sharing (``relaxation_peek.read_shared``), so reading here cannot make the job's next save
@@ -299,6 +302,8 @@ def main(argv=None):
     worst = max(tested, key=lambda k: abs(mean[k] - 1.0))
     outcomes.append(("large chain", bool(abs(mean[worst] - 1.0) <= RULE_REFERENCE),
                      f"largest deviation {100 * (mean[worst] - 1.0):+.1f}% at {separations[worst]} beads"))
+    normal = float(allowed(len(tested), 1e12))     # the same shared level with the normal distribution (many samples)
+    normal_met = []
     for name, statistic, freedom, missing in (
             ("whole-sphere chain", sphere_z, sphere_freedom, f"no whole-sphere runs with samples, or a replica with fewer than {2 * BLOCKS} recorded blocks"),
             ("two starts", start_z, start_freedom, f"needs two replicas of each kind of start, each with {2 * BLOCKS} recorded blocks or more")):
@@ -307,15 +312,23 @@ def main(argv=None):
             continue
         limit = allowed(len(tested), freedom)
         worst = max(tested, key=lambda k: abs(statistic[k]) / limit[k])
+        largest = max(tested, key=lambda k: abs(statistic[k]))
+        normal_met.append(bool(abs(statistic[largest]) <= normal))
         outcomes.append((name, bool(abs(statistic[worst]) <= limit[worst]),
-                         f"worst {statistic[worst]:+.2f} at {separations[worst]} beads (allowed {limit[worst]:.2f})"))
+                         f"worst {statistic[worst]:+.2f} at {separations[worst]} beads (allowed {limit[worst]:.2f}); "
+                         f"by the normal limit {normal:.2f}: largest {statistic[largest]:+.2f} at {separations[largest]} beads, "
+                         f"{'met' if normal_met[-1] else 'NOT MET'}"))
     for name, met, detail in outcomes:
         print(f"  {name:<20s} {'not tested' if met is None else 'met' if met else 'NOT MET':<10s} {detail}")
     verdict = ("FAILS" if any(met is False for _, met, _ in outcomes)
                else "INCOMPLETE" if any(met is None for _, met, _ in outcomes) else "PASSES")
+    other = ("FAILS" if any(met is False for _, met, _ in outcomes[:1]) or not all(normal_met)
+             else "INCOMPLETE" if any(met is None for _, met, _ in outcomes) else "PASSES")
     running = sum(1 for record in records if not record["_complete"])
     print(f"  check: {verdict}" + (f" so far ({running} of {len(records)} replicas still running: not the deciding reading)"
                                    if running else ""))
+    print(f"  with the normal limit in place of Student's t (the standard's limit as it stands; fewer blocks make it too tight): "
+          f"{other}" + ("" if other == verdict else "   <-- THE OUTCOME DEPENDS ON THE LIMIT"))
     print("\nNote: a reading of runs that are short or still going. The first-half/second-half line shows whether the chain "
           "still drifts; separations whose pairs relax slower than the sampled time are not equilibrated, whatever the "
           "table says. Not a result.")
