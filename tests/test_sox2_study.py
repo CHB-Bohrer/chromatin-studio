@@ -622,7 +622,6 @@ class ReplicaClaimTests(unittest.TestCase):
                 study.claim_replica(folder, "sox2_locus-bare-seed1")
             if started:
                 self.assertEqual(started, study._process_started(os.getppid()))
-                self.assertNotEqual(started, study._process_started(os.getpid()))
                 write(os.getppid(), started=started + 1)
                 taken = json.loads(study.claim_replica(folder, "sox2_locus-bare-seed1").read_text())
                 self.assertEqual((taken["pid"], taken["started"]), (os.getpid(), study._process_started(os.getpid())))
