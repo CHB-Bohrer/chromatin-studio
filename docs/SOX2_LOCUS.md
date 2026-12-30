@@ -72,7 +72,7 @@ The windows are stated before the runs and are not tuned. Contact radius 3 beads
 
 ## What counts as a result (added 2026-12-25)
 
-The owner asked for research-grade simulations and distrusts runs that finish fast. Every report of this study therefore carries a **label**, `research_grade`, `preliminary` or `smoke`, and its first finding states it. The label is the project's shared standard, computed by its one implementation, `chromatin_studio.sampling.grade` (standard version 1), and stored in the report as `summary["sampling"]` with every criterion, what was found and what was required. This study does not keep criteria of its own in place of it; `chromatin_studio/components/sox2_grade.py` only gathers what the standard asks for and adds three conditions that can lower the label and never raise it. A threshold is never changed to make a run pass.
+The owner asked for research-grade simulations and distrusts runs that finish fast. Every report of this study therefore carries a **label**, `research_grade`, `preliminary` or `smoke`, and its first finding states it. The label is the project's shared standard, computed by its one implementation, `chromatin_studio.sampling.grade` (standard version 1.1 since 2026-12-30), and stored in the report as `summary["sampling"]` with every criterion, what was found and what was required. This study does not keep criteria of its own in place of it; `chromatin_studio/components/sox2_grade.py` only gathers what the standard asks for and adds three conditions that can lower the label and never raise it. A threshold is never changed to make a run pass.
 
 | Criterion | Requirement | How this study measures it |
 | --- | --- | --- |

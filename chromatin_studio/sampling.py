@@ -26,9 +26,9 @@ import math
 import numpy as np
 from scipy import stats
 
-STANDARD_VERSION = 1
+STANDARD_VERSION = 1.1      # 1.1 (2026-12-30, owner's choice): smallest relevant difference for time step and size
 
-# Thresholds of standard version 1. Change them only together with
+# Thresholds of the standard. Change them only together with
 # docs/RESEARCH_GRADE.md and STANDARD_VERSION; a threshold is never changed
 # to make one result pass.
 BURN_IN_TAU = 5.0            # burn-in of at least 5 relaxation times
@@ -41,6 +41,7 @@ MIN_REPLICAS_REFERENCE = 16  # a number that something else is fitted to
 MAX_Z = 2.0                  # agreement within 2 combined standard errors
 MAX_RHAT = 1.1               # split R-hat between replicas (Gelman and Rubin 1992)
 MAX_PRECISION_RATIO = 0.5    # standard error at most half the allowed deviation
+SMALL_DIFFERENCE = 0.01      # time step and size only: a difference whose bound |d| + 2 SE is under 1% of the value
 
 LABELS = ("research_grade", "preliminary", "smoke")
 KINDS = ("steady_state", "relaxation", "paired")
@@ -375,9 +376,58 @@ def _z_criterion(identifier, z, tests, what):
                       note=f"{what}; worst of {tests} observable(s)")
 
 
+def _difference_criterion(identifier, checks, tests, what):
+    """Time step and system size, from one ``compare`` record per headline observable.
+
+    An observable is met when its difference is within the z limit of ``_z_criterion``, or
+    when the difference is clear but small: |relative difference| + 2 relative standard
+    errors at most ``SMALL_DIFFERENCE`` (version 1.1). A finite time step or system always
+    changes an average a little, so a precise enough run would fail a pure test of "no
+    difference"; the second route says the change is known and below what matters. Each
+    difference accepted that way is returned in ``small_differences`` and belongs next to
+    the number wherever it is reported. Starts and drift have no such route: at equilibrium
+    their true difference is zero."""
+    records = [dict(check) for check in checks]
+    if not records:
+        return _criterion(identifier, "not_assessed", required=f"|z| <= {MAX_Z:g}", note=f"{what}: not run")
+    tests = max(1, int(tests), len(records))
+    limit = MAX_Z if tests == 1 else float(stats.norm.isf(stats.norm.sf(MAX_Z) / tests))
+    small, failed, worst = [], [], None
+    for index, record in enumerate(records):
+        name = str(record.get("observable") or f"observable {index + 1}")
+        z = record.get("z")
+        relative, relative_sem = record.get("relative_difference"), record.get("relative_combined_sem")
+        if z is not None and (worst is None or abs(float(z)) > abs(worst)):
+            worst = float(z)
+        if z is not None and abs(float(z)) <= limit:
+            continue
+        if z is None and not record.get("difference"):
+            continue                                   # identical values with no scatter
+        entry = {"observable": name, "z": None if z is None else round(float(z), 3),
+                 "relative_difference": None if relative is None else float(relative),
+                 "relative_combined_sem": None if relative_sem is None else float(relative_sem)}
+        bounded = relative is not None and relative_sem is not None \
+            and abs(float(relative)) + MAX_Z * float(relative_sem) <= SMALL_DIFFERENCE
+        (small if bounded else failed).append(entry)
+    required = f"|z| <= {limit:.2f}, or |difference| + {MAX_Z:g} SE <= {100 * SMALL_DIFFERENCE:g}% of the value"
+    note = f"{what}; {len(records)} observable(s)"
+    if small:
+        note += "; clear but small, accepted: " + ", ".join(
+            f"{e['observable']} {100 * e['relative_difference']:+.3g}% +/- {100 * e['relative_combined_sem']:.2g}%" for e in small)
+    if failed:
+        note += "; not met: " + ", ".join(
+            e["observable"] + ("" if e["relative_difference"] is None else f" {100 * e['relative_difference']:+.3g}%")
+            + ("" if e["z"] is None else f" (z {e['z']:+.2f})") for e in failed)
+    record = _criterion(identifier, "not_met" if failed else "met", found=None if worst is None else round(worst, 3),
+                        required=required, note=note)
+    record["small_differences"] = small
+    return record
+
+
 def grade(*, kind="steady_state", scale=None, tau=None, tau_source=None, tau_resolved=None,
           burn_in=None, production=None, replicas=None, independent_starts=None, reference=False,
           drift_z=None, start_z=None, rhat=None, timestep_z=None, size_z=None, tests=1,
+          timestep_checks=None, size_checks=None,
           largest_separation_kb=None, wall_onset_kb=None, equilibrated_to_kb=None,
           precision_ratio=None, control_clean=None, provenance_clean=None, not_applicable=None,
           recorded=None):
@@ -408,6 +458,14 @@ def grade(*, kind="steady_state", scale=None, tau=None, tau_source=None, tau_res
                     the time step (and half the reaction interval); doubled
                     chain or environment. ``tests`` is how many observables
                     the worst one was picked from.
+    timestep_checks, size_checks
+                    instead of ``timestep_z`` / ``size_z``: one ``compare``
+                    record per headline observable (with an ``observable``
+                    name). Each is met within the z limit, or when its
+                    difference is clear but its bound, |relative difference|
+                    + 2 standard errors, is at most ``SMALL_DIFFERENCE`` (1%).
+                    Differences accepted the second way are listed in the
+                    block as ``small_differences``; print them with the number.
     largest_separation_kb, wall_onset_kb
                     alternative to ``size_z``: the claim stays below the
                     separation where the confining wall changes distances.
@@ -512,6 +570,8 @@ def grade(*, kind="steady_state", scale=None, tau=None, tau_source=None, tau_res
     # 5. Time step.
     if "time_step" in waived:
         criteria.append(_criterion("time_step", "not_applicable", note=waived["time_step"]))
+    elif timestep_checks is not None:
+        criteria.append(_difference_criterion("time_step", timestep_checks, tests, "half the time step and reaction interval"))
     elif "time_step" in documented and timestep_z is None:
         criteria.append(_criterion("time_step", "met", found="recorded", note=documented["time_step"]))
     else:
@@ -520,6 +580,8 @@ def grade(*, kind="steady_state", scale=None, tau=None, tau_source=None, tau_res
     # 6. System size.
     if "system_size" in waived:
         criteria.append(_criterion("system_size", "not_applicable", note=waived["system_size"]))
+    elif size_checks is not None:
+        criteria.append(_difference_criterion("system_size", size_checks, tests, "doubled chain or environment"))
     elif size_z is not None:
         criteria.append(_z_criterion("system_size", size_z, tests, "doubled chain or environment"))
     elif "system_size" in documented:
@@ -570,6 +632,9 @@ def grade(*, kind="steady_state", scale=None, tau=None, tau_source=None, tau_res
 
     if equilibrated_to_kb is None and largest_separation_kb is not None and not unmet:
         equilibrated_to_kb = float(largest_separation_kb)
+    small = [{"criterion": c["id"], **entry} for c in criteria for entry in c.get("small_differences", ())]
+    accepted = "; ".join(f"{e['criterion'].replace('_', ' ')} changes {e['observable']} by "
+                         f"{100 * e['relative_difference']:+.3g}% +/- {100 * e['relative_combined_sem']:.2g}%" for e in small)
     reasons = "; ".join(f"{c['id']} {c['status'].replace('_', ' ')}"
                         + (f" ({c['found']} found, {c['required']} required)" if c["found"] is not None else "")
                         for c in criteria if c["id"] in unmet)
@@ -577,5 +642,6 @@ def grade(*, kind="steady_state", scale=None, tau=None, tau_source=None, tau_res
             "tau": None if tau is None else float(tau), "tau_source": tau_source,
             "equilibrated_to_kb": None if equilibrated_to_kb is None else float(equilibrated_to_kb),
             "largest_separation_kb": None if largest_separation_kb is None else float(largest_separation_kb),
-            "unmet": unmet, "summary": f"{label.replace('_', ' ')}" + (f": {reasons}" if reasons else ""),
-            "criteria": criteria}
+            "unmet": unmet, "summary": f"{label.replace('_', ' ')}" + (f": {reasons}" if reasons else "")
+            + (f" [{accepted}, accepted as below {100 * SMALL_DIFFERENCE:g}%]" if accepted else ""),
+            "small_differences": small, "criteria": criteria}
