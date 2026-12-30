@@ -15,6 +15,9 @@ separation the study records, for runs that are finished or still going:
   that a chain that is still drifting shows;
 * with ``--whole-sphere``, the same against one chain filling the same sphere
   (``whole_sphere_chain.py``): the like-for-like reference, same engine and same wall;
+* the exponent of the mean square distance and the contact-decay slopes at 5 to 20 and
+  5 to 50 kb, per window with the error over replicas, beside the reference chain's
+  exponent and the Micro-C slopes (not part of the verdict);
 * a verdict by the rule written down before the check was run (``docs/SOX2_LOCUS.md``):
   from 2 to 50 beads the mean is within 3% of the large chain and, if whole-sphere runs
   are given, within two standard errors of them, and the two kinds of start agree within
@@ -115,6 +118,65 @@ def difference(first, second):
     total = spread_a + spread_b
     freedom = total ** 2 / (spread_a ** 2 / (len(first) - 1) + spread_b ** 2 / (len(second) - 1))
     return (first.mean(axis=0) - second.mean(axis=0)) / np.sqrt(total), freedom
+
+
+WINDOWS = ((5, 20), (5, 50))          # beads (kb): the windows the exponents are fitted in
+MICROC = Path(__file__).resolve().parents[3] / "references" / "sox2" / "microc_ps_1kb.csv"
+
+
+def slope(separation, value, low, high):
+    """Unweighted log-log slope of ``value`` against ``separation`` within [low, high]; nan with under 3 points."""
+    separation, value = np.asarray(separation, dtype=float), np.asarray(value, dtype=float)
+    keep = (separation >= low) & (separation <= high) & np.isfinite(value) & (value > 0)
+    if keep.sum() < 3:
+        return float("nan")
+    return float(np.polyfit(np.log(separation[keep]), np.log(value[keep]), 1)[0])
+
+
+def contact_curve(record, k):
+    """Contact probability against separation in beads for the record's k-th cutoff (the study's ``_model_ps``)."""
+    n = record["beads"]
+    counts = np.asarray(record["ps"][k], dtype=float)
+    return counts / np.maximum(1, n - np.arange(n)) / record["samples"]
+
+
+def exponents(records, separations, reference):
+    """Printed lines: distance exponent and contact-decay slopes per window, mean and s.e. over replicas."""
+    lines = []
+    head = "".join(f"{f'{low}-{high} kb':>18s}" for low, high in WINDOWS)
+    lines.append(f"  {'':<44s}{head}")
+
+    def line(label, per_replica):
+        cells = ""
+        for column in np.asarray(per_replica, dtype=float).T:
+            column = column[np.isfinite(column)]
+            if not len(column):
+                cells += f"{'-':>18s}"
+            elif len(column) == 1:
+                cells += f"{column[0]:>18.3f}"
+            else:
+                cells += f"{column.mean():>9.3f} +- {column.std(ddof=1) / math.sqrt(len(column)):.3f}"
+        lines.append(f"  {label:<44s}{cells}")
+
+    points = [s for s in separations if WINDOWS[-1][0] <= s <= WINDOWS[-1][1]]
+    lines.append(f"  distance: <R^2> ~ s^exponent, fitted at the recorded separations {points} within each window")
+    line("  large chain (reference)", [[slope(separations, reference, *window) for window in WINDOWS]])
+    line(f"  bare chain here ({len(records)} replicas)",
+         [[slope(separations, np.asarray(r["r2_sum"], dtype=float) / r["samples"], *window) for window in WINDOWS]
+          for r in records])
+    if all(r.get("ps") and r.get("cutoffs") for r in records):
+        lines.append("  contacts: P(s) ~ s^slope, every separation in the window, unweighted (as the study's report)")
+        if MICROC.exists():
+            import csv
+            with MICROC.open(newline="") as handle:
+                data = [float(row["balanced_frequency"]) if row["balanced_frequency"] else float("nan")
+                        for row in csv.DictReader(handle)]
+            line("  Micro-C (Hsieh 2020, references/sox2)", [[slope(np.arange(len(data)), data, *window) for window in WINDOWS]])
+        for k, cutoff in enumerate(records[0]["cutoffs"]):
+            curves = [contact_curve(r, k) for r in records]
+            line(f"  bare chain here, contact radius {cutoff:g}",
+                 [[slope(np.arange(len(c)), c, *window) for window in WINDOWS] for c in curves])
+    return lines
 
 
 def whole_sphere(folders, skip):
@@ -220,6 +282,13 @@ def main(argv=None):
         if all(own):
             sphere_z, sphere_freedom = difference(np.asarray([block for run in own for block in run]) / reference, blocks_ws)
             print(row("  difference / error from time blocks", sphere_z, "{:8.2f}"))
+
+    print("\nexponents (PRELIMINARY like everything here; the contact radius is in bead diameters, 1.5 = 32 nm at 21.3 nm per bead):")
+    for text in exponents(records, separations, reference):
+        print(text)
+    for run in spheres:
+        values = [slope(separations, run["mean"], *window) for window in WINDOWS]
+        print(f"  {'  whole-sphere chain ' + Path(run['folder']).name + ', distance':<44s}" + "".join(f"{v:>18.3f}" for v in values))
 
     tested = [k for k, s in enumerate(separations) if RULE_FROM <= s <= RULE_TO]
     print(f"\nrule (written before the check): from {RULE_FROM} to {RULE_TO} beads, within {RULE_REFERENCE:.0%} of the large chain; "
