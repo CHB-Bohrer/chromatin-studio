@@ -532,7 +532,8 @@ class DistanceTableTests(unittest.TestCase):
                 if not with_series:
                     series = None
                 observables = {"samples": 100, "r2_sum": list(100 * rows.mean(axis=0)), "r2_separations": self.SEPARATIONS,
-                               "series": series,
+                               "series": series, "beads": 2500, "cutoffs": [1.5],
+                               "ps": [(100 * 1000.0 * np.arange(1, 2501) ** -1.5).tolist()],
                                "start": kind, "time_done": 300.0, "burn_in_units": 100.0, "particles": 13000,
                                "chain_beads": 2500, "filler_chain_beads": 100, "confinement_radius": 21.789}
                 name = f"bare-r{replica}.json" if complete else f"bare-r{replica}.partial.json"
@@ -559,6 +560,11 @@ class DistanceTableTests(unittest.TestCase):
         self.assertEqual(verdict, "PASSES")
         self.assertIn("PRELIMINARY", printed)
         self.assertNotIn("so far", printed)
+        table = load_tool("distance_table")
+        self.assertAlmostEqual(table.slope([5, 10, 20, 50], [5 ** 1.1, 10 ** 1.1, 20 ** 1.1, 50 ** 1.1], 5, 50), 1.1)
+        self.assertTrue(np.isnan(table.slope([5, 10, 20, 50], [1, 2, 3, 4], 30, 50)))
+        self.assertIn("exponents (PRELIMINARY", printed)
+        self.assertIn("contact radius 1.5", printed)
         self.assertEqual(self.verdict(1.16, at=50)[0], "FAILS")            # stage 1's excess at 50 beads
         self.assertEqual(self.verdict(1.16, at=125)[0], "PASSES")          # beyond 50 beads the rule does not decide
         self.assertEqual(self.verdict(1.05)[0], "FAILS")
