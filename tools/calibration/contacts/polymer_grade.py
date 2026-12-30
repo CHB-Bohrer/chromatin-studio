@@ -9,8 +9,11 @@ shared with every study. For each model of MAIN_DIR/polymer-match.json this scri
 * the number of replicas (each has its own seed and its own starting walk);
 * second half against first half, and the split R-hat of the contacts per bead;
 * if given, the same model from a different starting state (``--other-start DIR``), at half the
-  time step (``--half-dt DIR``) and as a doubled chain (``--double DIR``): the worst difference
-  over the headline observables in combined standard errors.
+  time step (``--half-dt DIR``) and as a doubled chain (``--double DIR``): the difference of every
+  headline observable in combined standard errors. For the half step and the doubled chain the
+  standard (version 1.1) also accepts a difference that is clear but small, its size plus two
+  standard errors at most 1% of the value; such a difference is printed and belongs next to the
+  number wherever it is reported. The comparison of starting states has no such route.
 
 The half-step and the doubled case are companion cases (docs/RESEARCH_GRADE.md, "Companion cases").
 Each must show that it is equilibrated in itself: replicas from two kinds of start
@@ -146,15 +149,26 @@ def companion_checks(model, max_kb, cutoff):
     return out
 
 
-def worst_z(a, b):
-    """Largest |difference| / combined standard error over the observables both runs have."""
+def worst_z(main, other):
+    """Other run minus main run, per observable both have; and the largest |difference| / combined standard error."""
     rows = {}
-    for name in a:
-        if name in b:
-            sa, sb = sampling.replica_stats(a[name]), sampling.replica_stats(b[name])
-            rows[name] = sampling.compare(sa["mean"], sa["sem"], sb["mean"], sb["sem"])
+    for name in main:
+        if name in other:
+            sm, so = sampling.replica_stats(main[name]), sampling.replica_stats(other[name])
+            rows[name] = sampling.compare(so["mean"], so["sem"], sm["mean"], sm["sem"])
     zs = [abs(r["z"]) for r in rows.values() if r["z"] is not None]
     return (max(zs) if zs else None), rows
+
+
+def difference_records(rows):
+    """One record per observable for ``sampling.grade(timestep_checks=..., size_checks=...)`` (standard 1.1)."""
+    return [{"observable": name, **row} for name, row in rows.items()]
+
+
+def small_difference_text(entry):
+    what = {"time_step": "at half the time step", "system_size": "in the doubled chain"}.get(entry.get("criterion"), "")
+    return (f"{entry['observable']} changes by {100 * entry['relative_difference']:+.2g}% "
+            f"+/- {100 * entry['relative_combined_sem']:.1g}% {what}").rstrip()
 
 
 def main():
@@ -198,27 +212,29 @@ def main():
         zs = [abs(z) for z in drift.values() if z is not None]
         series = np.array(model["replica"]["contacts_per_bead"])
         diag = sampling.series_diagnostics(series, sample_interval=model.get("sample_every", 1))
-        checks, detail, companions, notes = {}, {}, {}, []
+        checks, detail, companions, notes, records = {}, {}, {}, [], {}
         for key, other in others.items():
             if name in other["models"] and "replica" in other["models"][name]:
                 z, rows = worst_z(obs, observables(other["models"][name], max_kb, cutoff)[0])
                 checks[key], detail[key] = z, rows
                 if key in COMPANIONS:
+                    records[key] = difference_records(rows)
                     companions[key] = companion_checks(other["models"][name], max_kb, cutoff)
                     if companions[key] is None:
                         notes.append(f"{key}: the companion run has one kind of start, so it does not show that it is "
                                      f"equilibrated in itself; its difference ({z:.2f}) is reported and the criterion is not assessed")
-                        checks[key] = None
+                        records[key] = None
                     elif not companions[key]["equilibrated"]:
                         notes.append(f"{key}: the companion run is not shown to be equilibrated ({'; '.join(companions[key]['failed'])}); "
                                      f"its difference ({z:.2f}) is reported and the criterion is not assessed")
-                        checks[key] = None
+                        records[key] = None
         src = D.get("source") or {}
         block = sampling.grade(kind="steady_state", scale=a.scale, tau=tau, tau_source="measured" if rel else None,
                                tau_resolved=resolved, burn_in=burn, production=prod, replicas=model["replicas"],
                                independent_starts=True, reference=name in REFERENCES,
                                drift_z=max(zs) if zs else None, rhat=diag["rhat"], start_z=checks.get("starts"),
-                               timestep_z=checks.get("time_step"), size_z=checks.get("system_size"), tests=max(1, len(obs)),
+                               timestep_checks=records.get("time_step"), size_checks=records.get("system_size"),
+                               tests=max(1, len(obs)),
                                largest_separation_kb=max_kb, equilibrated_to_kb=eq_to,
                                provenance_clean=None if src.get("dirty") is None else not src["dirty"],
                                not_applicable={"precision": "a measured curve with its standard error, not a pass or fail check"})
@@ -249,6 +265,8 @@ def main():
                           f"end z {r['end_z']:+5.2f} (s.e. {100 * r['end_relative_sem']:.2f}%)   power {power}   R-hat {r['rhat']:.3f}")
         for note in notes:
             print("   " + note)
+        for entry in block.get("small_differences", ()):
+            print("   clear but under 1%, accepted and reported with the number: " + small_difference_text(entry))
     with open(os.path.join(a.main, "polymer-match.json"), "w") as fh:
         json.dump(D, fh, default=float)
 

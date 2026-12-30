@@ -230,3 +230,25 @@ class CompanionChecks(unittest.TestCase):
 
     def test_one_kind_of_start_is_not_a_companion_check(self):
         self.assertIsNone(self.grade.companion_checks(self.model(starts=(0.85,)), 5, "32.0"))
+
+    def test_clear_but_small_difference_is_met_and_reported(self):
+        """Standard 1.1: a half-step or size difference under 1% counts as met and is listed; a larger one does not."""
+        from chromatin_studio import sampling
+        rng = np.random.default_rng(5)
+        main = {"R2 1 kb": 466.0 * (1 + 1e-4 * rng.standard_normal(16)), "P 3 kb": 0.25 * (1 + 0.01 * rng.standard_normal(16))}
+        half = {"R2 1 kb": 466.0 * (1.0005 + 1e-4 * rng.standard_normal(8)), "P 3 kb": 0.25 * (1 + 0.01 * rng.standard_normal(8))}
+        z, rows = self.grade.worst_z(main, half)
+        self.assertGreater(z, 5)
+        self.assertGreater(rows["R2 1 kb"]["difference"], 0)                # companion minus main
+        records = self.grade.difference_records(rows)
+        common = dict(kind="steady_state", tau=1.0, tau_source="measured", tau_resolved=True, burn_in=6, production=11,
+                      replicas=16, independent_starts=True, drift_z=0.5, rhat=1.01, start_z=0.5, tests=2)
+        block = sampling.grade(timestep_checks=records, **common)
+        step = next(c for c in block["criteria"] if c["id"] == "time_step")
+        self.assertEqual(step["status"], "met")
+        self.assertEqual([e["observable"] for e in block["small_differences"]], ["R2 1 kb"])
+        self.assertRegex(self.grade.small_difference_text(block["small_differences"][0]), r"^R2 1 kb changes by \+0\.0[45]\d*% \+/- ")
+        self.assertIn("at half the time step", self.grade.small_difference_text(block["small_differences"][0]))
+        half["P 3 kb"] = half["P 3 kb"] * 1.05
+        block = sampling.grade(timestep_checks=self.grade.difference_records(self.grade.worst_z(main, half)[1]), **common)
+        self.assertEqual(next(c for c in block["criteria"] if c["id"] == "time_step")["status"], "not_met")
