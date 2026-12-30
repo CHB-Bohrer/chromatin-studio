@@ -564,6 +564,14 @@ class DistanceTableTests(unittest.TestCase):
         self.assertAlmostEqual(table.slope([5, 10, 20, 50], [5 ** 1.1, 10 ** 1.1, 20 ** 1.1, 50 ** 1.1], 5, 50), 1.1)
         self.assertTrue(np.isnan(table.slope([5, 10, 20, 50], [1, 2, 3, 4], 30, 50)))
         self.assertIn("exponents (PRELIMINARY", printed)
+        self.assertIn("with the normal limit in place of Student's t", printed)
+        self.assertNotIn("DEPENDS ON THE LIMIT", printed)
+        between = [self.verdict(1.0, seed=seed)[1] for seed in range(60)]
+        self.assertTrue(any("DEPENDS ON THE LIMIT" in text for text in between))      # the two limits can disagree
+        for text in between:
+            if "DEPENDS ON THE LIMIT" in text:                                         # and only one way: normal is tighter
+                self.assertIn("check: PASSES", text)
+                self.assertIn("Student's t (the standard's limit as it stands; fewer blocks make it too tight): FAILS", text)
         self.assertIn("contact radius 1.5", printed)
         self.assertEqual(self.verdict(1.16, at=50)[0], "FAILS")            # stage 1's excess at 50 beads
         self.assertEqual(self.verdict(1.16, at=125)[0], "PASSES")          # beyond 50 beads the rule does not decide
