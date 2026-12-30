@@ -231,6 +231,85 @@ class CompanionChecks(unittest.TestCase):
     def test_one_kind_of_start_is_not_a_companion_check(self):
         self.assertIsNone(self.grade.companion_checks(self.model(starts=(0.85,)), 5, "32.0"))
 
+    def test_starting_difference_from_an_ensemble_of_walks(self):
+        """Whether the families begin apart is judged from many walks; the run's own first sample is kept beside it."""
+        model = self.model()
+        rng = np.random.default_rng(2)
+        noisy = np.array(model["replica"]["first_sample"]) * (1 + 0.6 * rng.standard_normal((8, 6)))
+        model["replica"]["first_sample"] = noisy.tolist()                    # 4 + 4 single walks: too noisy to show it
+        base = np.array([0.5, 0.25, 0.12, 450.0, 1000.0, 1700.0])
+        names = model["replica"]["headline"]
+        ensemble = dict(settings=dict(walks_per_start=64, seed=5),
+                        observables={n: dict(difference=(0.0 if n == "R2 1 kb" else -0.5 * base[k]), combined_sem=0.02 * base[k],
+                                             z=(None if n == "R2 1 kb" else -25.0)) for k, n in enumerate(names)})
+        alone = self.grade.companion_checks(model, 5, "32.0")
+        c = self.grade.companion_checks(model, 5, "32.0", ensemble)
+        self.assertLess(len(alone["begin_apart"]), 5)
+        self.assertEqual(c["begin_together"], ["R2 1 kb"])
+        self.assertEqual(len(c["begin_apart"]), 5)
+        self.assertEqual(c["start_source"], "64-walk ensemble")
+        self.assertEqual(c["start_ensemble"]["walks_per_start"], 64)
+        row = c["observables"]["R2 3 kb"]
+        self.assertAlmostEqual(row["start_over_value"], -0.5, delta=0.15)
+        self.assertEqual(row["first_difference"], alone["observables"]["R2 3 kb"]["first_difference"])
+        self.assertTrue(c["equilibrated"], c["failed"])
+
+    def test_start_test_must_be_able_to_show_the_change_that_matters(self):
+        c = self.grade.companion_checks(self.model(), 5, "32.0")
+        self.assertEqual(c["imprecise"], [])
+        self.assertEqual(c["relevant_change"], self.grade.RELEVANT_CHANGE)
+        strict = self.grade.companion_checks(self.model(), 5, "32.0", relevant=1e-4)   # no run is that precise
+        self.assertFalse(strict["equilibrated"])
+        self.assertEqual(sorted(strict["imprecise"]), sorted(strict["begin_apart"]))
+        row = strict["observables"]["R2 3 kb"]
+        self.assertFalse(row["precise"])
+        self.assertAlmostEqual(row["detectable_relative"], (strict["z_limit"] + 0.84) * row["end_relative_sem"])
+
+    def test_size_check_of_the_ratio(self):
+        """The ratio of the two chains in the doubled system against the main system, errors of all four runs carried."""
+        def run(coarse, fine, seed):
+            rng = np.random.default_rng(seed)
+            def chain(P):
+                values = np.array(P) * (1 + 0.004 * rng.standard_normal((2, 8, 3)))
+                return dict(replica=dict(bins_kb=[[2, 2], [3, 3], [4, 5]], r2_separations_kb=[1], r2_nm2=np.full((8, 1), 400.0).tolist(),
+                                         P={"32.0": values.tolist()}))
+            return dict(models=dict(coarse_walled=chain(coarse), fine=chain(fine)))
+        main = run([0.50, 0.25, 0.12], [0.60, 0.20, 0.10], 1)
+        same = run([0.40, 0.20, 0.096], [0.48, 0.16, 0.08], 2)               # both chains lose 20%: the ratio is unchanged
+        moved = run([0.40, 0.20, 0.096], [0.48, 0.16, 0.10], 3)              # the last bin's ratio moves by 20%
+        records = self.grade.ratio_records(main, same, 5, "32.0")
+        self.assertEqual([r["observable"] for r in records], ["ratio 2 kb", "ratio 3 kb", "ratio 4-5 kb"])
+        self.assertAlmostEqual(records[0]["ratio_main"], 0.5 / 0.6, delta=0.01)
+        self.assertTrue(all(abs(r["z"]) < 3 for r in records))
+        self.assertAlmostEqual(records[0]["relative_combined_sem"], 0.004 * 2 / np.sqrt(16), delta=0.001)
+        records = self.grade.ratio_records(main, moved, 5, "32.0")
+        self.assertGreater(abs(records[2]["z"]), 10)
+        self.assertAlmostEqual(records[2]["relative_difference"], -0.2, delta=0.03)
+        del moved["models"]["fine"]
+        self.assertIsNone(self.grade.ratio_records(main, moved, 5, "32.0"))
+
+    def test_ratio_label_needs_both_doubled_runs(self):
+        def graded(equilibrated):
+            block = dict(label="preliminary", unmet=["system_size"])
+            return dict(block=block, companions=dict(system_size=dict(equilibrated=equilibrated)), records={}, max_kb=5)
+        def run(P_fine):
+            rng = np.random.default_rng(4)
+            def chain(P):
+                return dict(replica=dict(bins_kb=[[2, 2], [3, 3], [4, 5]], r2_separations_kb=[1], r2_nm2=np.full((8, 1), 400.0).tolist(),
+                                         P={"32.0": (np.array(P) * (1 + 0.004 * rng.standard_normal((2, 8, 3)))).tolist()}))
+            return dict(models=dict(coarse_walled=chain([0.5, 0.25, 0.12]), fine=chain(P_fine)))
+        main, same, moved = run([0.6, 0.2, 0.1]), run([0.6, 0.2, 0.1]), run([0.6, 0.2, 0.125])
+        both = dict(coarse_walled=graded(True), fine=graded(True))
+        self.assertEqual(self.grade.grade_ratio(main, same, both, "32.0")["label"], "research_grade")
+        out = self.grade.grade_ratio(main, moved, both, "32.0")
+        self.assertEqual((out["label"], out["unmet"]), ("preliminary", ["system_size"]))
+        self.assertEqual([r["met_up_to_here"] for r in out["size_checks"]], [True, True, False])
+        one = dict(coarse_walled=graded(True), fine=graded(False))
+        self.assertEqual(self.grade.grade_ratio(main, same, one, "32.0")["unmet"], ["system_size"])
+        self.assertEqual(self.grade.grade_ratio(main, None, both, "32.0")["unmet"], ["system_size"])
+        both["fine"]["block"]["unmet"] = ["system_size", "time_step"]
+        self.assertEqual(self.grade.grade_ratio(main, same, both, "32.0")["unmet"], ["time_step"])
+
     def test_clear_but_small_difference_is_met_and_reported(self):
         """Standard 1.1: a half-step or size difference under 1% counts as met and is listed; a larger one does not."""
         from chromatin_studio import sampling
