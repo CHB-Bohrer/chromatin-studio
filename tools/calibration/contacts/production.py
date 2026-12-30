@@ -22,7 +22,8 @@ Order (most important first):
   relax-1kb, relax-200bp     relaxation times tau(s) of the two unmarked chains
   match                      16 replicas of each chain: size and contacts against separation
   match-start, match-halfdt, match-double
-                             the same from a swollen start, at half the time step, at 800 kb
+                             the same from a swollen start, at half the time step, at 800 kb; the last two are
+                             companion cases and start four replicas from each kind of start
   grade                      polymer_grade.py: the sampling block of the comparison
   reference, reference-start marked 200 bp reference, 3 mark depths x 16 replicas, two starts
   reference-grade            reference_compare.py: halves and the two starts
@@ -92,11 +93,13 @@ def cases(out, marked_factor=2.0):
         ("match-start", match("start", ["--replicas", "8", "--seed", "11", "--start-fraction", "1.3", "--coarse-warmup", str(wc),
                                         "--coarse-production", str(pc), "--warmup", str(wf), "--production", str(pf)]),
          has_models(d("start", "polymer-match.json"), "coarse_walled", "fine")),
-        ("match-halfdt", match("halfdt", ["--replicas", "8", "--seed", "12", "--coarse-dt", "0.004", "--ddt", "0.0005",
+        ("match-halfdt", match("halfdt", ["--replicas", "8", "--seed", "12", "--start-fraction", "0.85", "1.3",
+                                          "--coarse-dt", "0.004", "--ddt", "0.0005",
                                           "--coarse-warmup", str(2 * wc), "--coarse-production", str(2 * pc),
                                           "--warmup", str(2 * wf), "--production", str(2 * pf)]),
          has_models(d("halfdt", "polymer-match.json"), "coarse_walled", "fine")),
-        ("match-double", match("double", ["--replicas", "8", "--seed", "13", "--beads", "800", "--coarse-warmup", str(2 * wc),
+        ("match-double", match("double", ["--replicas", "8", "--seed", "13", "--start-fraction", "0.85", "1.3",
+                                          "--beads", "800", "--coarse-warmup", str(2 * wc),
                                           "--coarse-production", str(2 * pc), "--warmup", str(2 * wf), "--production", str(2 * pf)]),
          has_models(d("double", "polymer-match.json"), "coarse_walled", "fine")),
         ("grade", py + [os.path.join(HERE, "polymer_grade.py"), d("main"), "--relaxation", d("relax"), "--other-start", d("start"),

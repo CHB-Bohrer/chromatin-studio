@@ -145,3 +145,110 @@ class ContactChainCpu(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(HAS_NUMBA, "numba not installed")
+class TwoKindsOfStart(unittest.TestCase):
+    """Companion cases of the research-grade standard start replicas from two kinds of starting walk."""
+
+    def chain(self, start, B=6, seed=3):
+        return chain_cpu.Chain(np.zeros((B, 150), dtype=int), np.zeros((1, 1)), dict(PARAMS, group=5), 6.0, dt=0.0125, seed=seed,
+                               start_fraction=start)
+
+    def test_one_value_per_replica_and_unchanged_single_start(self):
+        single, same = self.chain(0.85), self.chain([0.85] * 6)
+        np.testing.assert_array_equal(single.x, same.x)                    # earlier runs start exactly as before
+        np.testing.assert_array_equal(single.rng_state, same.rng_state)
+        mixed = self.chain([0.85, 0.85, 0.85, 1.3, 1.3, 1.3])
+        reach = np.linalg.norm(mixed.x, axis=-1).max(1) / mixed.radius
+        self.assertTrue((reach[:3] <= 0.85 + 1e-9).all() and (reach[3:] > 0.85).all() and (reach[3:] <= 1.3 + 1e-9).all())
+        with self.assertRaises(ValueError):
+            self.chain([0.85, 1.3])
+
+    def test_mixed_starts_have_their_own_saved_state_and_series(self):
+        import polymer_match
+        self.assertEqual(polymer_match.replica_starts([0.85, 1.3], 8).tolist(), [0.85] * 4 + [1.3] * 4)
+        with self.assertRaises(ValueError):
+            polymer_match.replica_starts([0.85, 1.3], 7)
+        fn = lambda x: polymer_match.headline(x, 5, PARAMS["nm_per_unit"], 32.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            ck = os.path.join(tmp, "ck.npz")
+            kw = dict(warmup_steps=400, production_steps=1200, sample_every=200, cutoffs_nm=(32.0,), log=lambda m: None, checkpoint=ck)
+            res = chain_cpu.run(self.chain([0.85] * 3 + [1.3] * 3), series_fn=fn, **kw)
+            self.assertEqual(res["observable_series"].shape, (6, 6, len(polymer_match.headline_names(30))))
+            # the stored series is the same quantity the run accumulates: mean square distance at 1 kb
+            k = polymer_match.headline_names(30).index("R2 1 kb")
+            direct = np.array([np.diagonal(res["mean_sq_distance"][b], 1).mean() for b in range(6)]) * PARAMS["nm_per_unit"] ** 2
+            np.testing.assert_allclose(res["observable_series"][:, :, k].mean(0), direct, rtol=1e-5)
+            with self.assertRaises(ValueError):                             # one kind of start cannot continue a mixed run
+                chain_cpu.run(self.chain(0.85), series_fn=fn, **kw)
+            old = dict(kw, checkpoint=os.path.join(tmp, "old.npz"))
+            chain_cpu.run(self.chain(0.85, seed=4), **old)                  # saved without the series, as before this change
+            with self.assertRaises(ValueError):
+                chain_cpu.run(self.chain(0.85, seed=4), series_fn=fn, **old)
+
+
+class CompanionChecks(unittest.TestCase):
+    """polymer_grade.companion_checks: a half-step or doubled case must be equilibrated in itself."""
+
+    def model(self, shift=0.0, starts=(0.85, 1.3), trend=0.0, seed=0):
+        rng = np.random.default_rng(seed)
+        B, bins, seps = 8, [[2, 2], [3, 3], [4, 5]], [1, 2, 3]
+        names = ["P 2 kb", "P 3 kb", "P 4-5 kb", "R2 1 kb", "R2 2 kb", "R2 3 kb"]
+        base = np.array([0.5, 0.25, 0.12, 450.0, 1000.0, 1700.0])
+        fam = np.repeat([0.0, 1.0], B // 2)
+        blocks = base * (1 + 0.01 * rng.standard_normal((B, 40, 6)) + shift * fam[:, None, None]
+                         + trend * np.linspace(-1, 1, 40)[None, :, None])
+        first = base * (1 + 0.02 * rng.standard_normal((B, 6)) + 0.5 * fam[:, None])
+        first[:, 3] = base[3]                                               # the bond length starts the same in both families
+        P = np.stack([blocks[:, :20, :3].mean(1), blocks[:, 20:, :3].mean(1)])
+        return dict(replica=dict(bins_kb=bins, r2_separations_kb=seps, r2_nm2=blocks[:, :, 3:].mean(1).tolist(),
+                                 P={"32.0": P.tolist()}, start_fraction=np.repeat(list(starts), B // len(starts)).tolist(),
+                                 headline=names, first_sample=first.tolist(), block_means=blocks.tolist()))
+
+    def setUp(self):
+        import polymer_grade
+        self.grade = polymer_grade
+
+    def test_equilibrated_companion_passes_and_reports_what_began_apart(self):
+        c = self.grade.companion_checks(self.model(), 5, "32.0")
+        self.assertTrue(c["equilibrated"], c["failed"])
+        self.assertEqual(c["replicas_per_start"], [4, 4])
+        self.assertNotIn("R2 1 kb", c["begin_apart"])                       # begins together: not testable by the start comparison
+        self.assertIn("R2 3 kb", c["tested"])
+        self.assertLessEqual(c["observables"]["R2 3 kb"]["power"], 0.5)
+
+    def test_families_that_end_apart_fail(self):
+        c = self.grade.companion_checks(self.model(shift=0.05), 5, "32.0")
+        self.assertFalse(c["equilibrated"])
+        self.assertGreater(c["start_z"], c["z_limit"])
+
+    def test_drifting_run_fails(self):
+        c = self.grade.companion_checks(self.model(trend=0.05), 5, "32.0")
+        self.assertFalse(c["equilibrated"])
+        self.assertTrue(c["drift_z"] > c["z_limit"] or c["rhat"] > 1.1)
+
+    def test_one_kind_of_start_is_not_a_companion_check(self):
+        self.assertIsNone(self.grade.companion_checks(self.model(starts=(0.85,)), 5, "32.0"))
+
+    def test_clear_but_small_difference_is_met_and_reported(self):
+        """Standard 1.1: a half-step or size difference under 1% counts as met and is listed; a larger one does not."""
+        from chromatin_studio import sampling
+        rng = np.random.default_rng(5)
+        main = {"R2 1 kb": 466.0 * (1 + 1e-4 * rng.standard_normal(16)), "P 3 kb": 0.25 * (1 + 0.01 * rng.standard_normal(16))}
+        half = {"R2 1 kb": 466.0 * (1.0005 + 1e-4 * rng.standard_normal(8)), "P 3 kb": 0.25 * (1 + 0.01 * rng.standard_normal(8))}
+        z, rows = self.grade.worst_z(main, half)
+        self.assertGreater(z, 5)
+        self.assertGreater(rows["R2 1 kb"]["difference"], 0)                # companion minus main
+        records = self.grade.difference_records(rows)
+        common = dict(kind="steady_state", tau=1.0, tau_source="measured", tau_resolved=True, burn_in=6, production=11,
+                      replicas=16, independent_starts=True, drift_z=0.5, rhat=1.01, start_z=0.5, tests=2)
+        block = sampling.grade(timestep_checks=records, **common)
+        step = next(c for c in block["criteria"] if c["id"] == "time_step")
+        self.assertEqual(step["status"], "met")
+        self.assertEqual([e["observable"] for e in block["small_differences"]], ["R2 1 kb"])
+        self.assertRegex(self.grade.small_difference_text(block["small_differences"][0]), r"^R2 1 kb changes by \+0\.0[45]\d*% \+/- ")
+        self.assertIn("at half the time step", self.grade.small_difference_text(block["small_differences"][0]))
+        half["P 3 kb"] = half["P 3 kb"] * 1.05
+        block = sampling.grade(timestep_checks=self.grade.difference_records(self.grade.worst_z(main, half)[1]), **common)
+        self.assertEqual(next(c for c in block["criteria"] if c["id"] == "time_step")["status"], "not_met")
