@@ -20,8 +20,16 @@ Each must show that it is equilibrated in itself: replicas from two kinds of sta
 (``polymer_match.py --start-fraction 0.85 1.3``) that begin apart and end together, second half
 against first half, and the split R-hat of every compared observable. ``companion_checks`` computes
 and prints these; a companion that does not pass them does not count, and its criterion is then
-not assessed. ``start_power.py`` says beforehand whether the comparison of the two kinds of start
-could fail with the planned number of replicas.
+not assessed. Whether the two kinds of start begin apart is judged from 64 freshly grown walks per
+kind, from the generator and settings of the run (``start_power.start_ensemble``; the settings are
+recorded and the run's own first sample is printed beside it). ``start_power.py`` says beforehand
+whether the comparison of the two kinds of start could fail with the planned number of replicas.
+
+Each chain's own contact curve depends on the size of the system (a 400 kb chain in its sphere),
+so it is an intermediate quantity. The calibration's result is the contact ratio of the two chains,
+and its size criterion is graded on the ratio in the doubled system against the ratio in the main
+system (``ratio_records``, ``grade_ratio``; written as ``ratio_sampling``). It is assessed only
+when both chains have a doubled run that is shown to be equilibrated.
 
 Headline observables: the contact probability at the first cutoff in the separation bins up to
 ``--max-kb``, and <R^2(s)> at the separations up to it. Errors are over replicas. Without
@@ -43,7 +51,13 @@ sys.path.insert(0, REPO)
 from chromatin_studio import sampling  # noqa: E402
 
 REFERENCES = ("fine", "fine_legacy")          # models that something else is fitted to: 16 replicas
-COMPANIONS = ("time_step", "system_size")     # checks that must be equilibrated in themselves (the standard, "Companion cases")
+COMPANIONS = ("time_step", "system_size")
+# The smallest change of the contact ratio that matters where the calibration uses it, written down on
+# 2026-12-30 before the 200 bp doubled run: the ratio is read at the level of its departures from one
+# (15% to 33%) and the first-pass mark scores at 30% to 40%; 5% is a third of the smallest. It decides
+# only whether a comparison could have failed (its standard error at most half of this), never whether
+# it passed. Do not change it after a run.
+RELEVANT_CHANGE = 0.05     # checks that must be equilibrated in themselves (the standard, "Companion cases")
 
 
 def load(folder):
@@ -99,15 +113,36 @@ def z_limit(tests):
     return float(next(c for c in block["criteria"] if c["id"] == "stationarity")["required"].split("<=")[1])
 
 
-def companion_checks(model, max_kb, cutoff):
+def start_ensemble_for(model, mM, walks=64):
+    """The 64-walk starting difference of a companion run, from the generator and settings it used (start_power)."""
+    import start_power                                                          # needs numba: it grows the walks
+    fractions = sorted(set(float(f) for f in model["replica"]["start_fraction"]))
+    return start_power.start_ensemble(model["params"], beads=model["beads"], mM=mM, fractions=fractions, walks=walks)
+
+
+def companion_checks(model, max_kb, cutoff, ensemble=None, relevant=RELEVANT_CHANGE):
     """Is a companion case (half step, doubled chain) equilibrated in itself?
 
     Returns None when the run holds no two kinds of start. Otherwise, per compared observable:
-    the difference between the two families in the starting walks (``first``) and in the production
-    means (``end``), both with the standard error over replicas; ``power`` = standard error of the
-    final difference / difference at the start (criterion 7: at most 0.5 for the test to count; an
-    observable whose families begin together cannot be tested this way and is listed as such);
-    second half against first half; split R-hat over the stretches of the production."""
+    the difference between the two families at the start and in the production means (``end``, with
+    the standard error over replicas); ``power`` = standard error of the final difference /
+    difference at the start (criterion 7: at most 0.5 for the test to count; an observable whose
+    families begin together cannot be tested this way and is listed as such); second half against
+    first half; split R-hat over the stretches of the production.
+
+    Whether the families begin apart is a property of the two kinds of start, and the run's own
+    4 + 4 starting walks are single configurations, too noisy to show it. With ``ensemble``
+    (``start_ensemble_for``: 64 walks per family from the generator and settings of the run) the
+    starting difference is taken from there (``start_*``) and the run's own first sample is reported
+    beside it (``first_*``). Without it the first sample is used. Where the families do not begin
+    apart, the start test adds nothing and equilibration rests on the halves, the split R-hat and
+    the measured relaxation time.
+
+    The start test of an observable counts only if it could have failed: the standard error of the
+    final difference at most half of ``relevant`` (and at most half of the starting difference).
+    An observable that begins apart but is less precise is ``imprecise``: it is preliminary on the
+    start criterion, is printed with the difference the test could detect, and the companion does
+    not count at a ``max_kb`` that includes it (ruling of 2026-12-30)."""
     rep = model["replica"]
     fractions = np.array(rep.get("start_fraction", []), dtype=float)
     if len(set(fractions.tolist())) != 2 or "first_sample" not in rep:
@@ -124,10 +159,15 @@ def companion_checks(model, max_kb, cutoff):
         (fa, fb), (ea, eb) = stat(first[:, k]), stat(values)
         begin = sampling.compare(fa["mean"], fa["sem"], fb["mean"], fb["sem"])
         end = sampling.compare(ea["mean"], ea["sem"], eb["mean"], eb["sem"])
-        apart = abs(begin["difference"]) > 0 and begin["z"] is not None and abs(begin["z"]) >= sampling.MAX_Z
+        start = dict(ensemble["observables"][name]) if ensemble else begin
+        scale = 0.5 * (abs(ea["mean"]) + abs(eb["mean"]))                       # relative to the equilibrium value
+        apart = abs(start["difference"]) > 0 and start["z"] is not None and abs(start["z"]) >= sampling.MAX_Z
         row = dict(first_difference=begin["difference"], first_z=begin["z"], first_relative=begin["relative_difference"],
+                   start_difference=start["difference"], start_z=start["z"], start_sem=start["combined_sem"],
+                   start_over_value=start["difference"] / scale if scale > 0 else None,
+                   start_sem_over_value=start["combined_sem"] / scale if scale > 0 else None,
                    end_difference=end["difference"], end_z=end["z"], end_relative_sem=end["relative_combined_sem"],
-                   begins_apart=bool(apart), power=(end["combined_sem"] / abs(begin["difference"])) if apart else None,
+                   begins_apart=bool(apart), power=(end["combined_sem"] / abs(start["difference"])) if apart else None,
                    rhat=sampling.split_rhat(blocks[:, :, k]))
         if name in halves:
             diff = halves[name][1] - halves[name][0]
@@ -136,15 +176,26 @@ def companion_checks(model, max_kb, cutoff):
         rows[name] = row
     worst = lambda key: max((abs(r[key]) for r in rows.values() if r.get(key) is not None), default=None)
     limit = z_limit(len(rows))
-    tested = [n for n, r in rows.items() if r["begins_apart"] and r["power"] <= sampling.MAX_PRECISION_RATIO]
+    for r in rows.values():
+        r["detectable_relative"] = (limit + 0.84) * r["end_relative_sem"]       # 80% power at the limit in force
+        r["precise"] = bool(r["end_relative_sem"] <= sampling.MAX_PRECISION_RATIO * relevant)
+    tested = [n for n, r in rows.items() if r["begins_apart"] and r["power"] <= sampling.MAX_PRECISION_RATIO and r["precise"]]
+    imprecise = [n for n, r in rows.items() if r["begins_apart"] and n not in tested]
     out = dict(start_fractions=sorted(set(fractions.tolist())), replicas_per_start=[int(fam.sum()), int((~fam).sum())],
                observables=rows, start_z=worst("end_z"), drift_z=worst("drift_z"), rhat=worst("rhat"), z_limit=limit,
-               begin_apart=[n for n, r in rows.items() if r["begins_apart"]], tested=tested)
+               begin_apart=[n for n, r in rows.items() if r["begins_apart"]], tested=tested,
+               begin_together=[n for n, r in rows.items() if not r["begins_apart"]],
+               imprecise=imprecise, relevant_change=relevant,
+               start_source="64-walk ensemble" if ensemble else "the run's own first sample",
+               start_ensemble=ensemble["settings"] if ensemble else None)
     out["failed"] = [text for text, bad in (
         (f"the two kinds of start end {out['start_z']:.2f} standard errors apart (limit {limit:.2f})", out["start_z"] is None or out["start_z"] > limit),
         (f"second half against first half {out['drift_z']:.2f} (limit {limit:.2f})", out["drift_z"] is not None and out["drift_z"] > limit),
         (f"split R-hat {out['rhat']:.3f} above {sampling.MAX_RHAT:g}", out["rhat"] is not None and out["rhat"] > sampling.MAX_RHAT),
-        ("no compared observable begins apart with enough precision for the start test to count", not tested)) if bad]
+        ("no compared observable begins apart with enough precision for the start test to count", not tested),
+        (f"the start test could not have failed (standard error of the families' difference above "
+         f"{100 * sampling.MAX_PRECISION_RATIO * relevant:g}% of the value, half of the change that matters) for "
+         f"{', '.join(imprecise)}: preliminary on the start criterion there", bool(imprecise))) if bad]
     out["equilibrated"] = not out["failed"]
     return out
 
@@ -165,10 +216,85 @@ def difference_records(rows):
     return [{"observable": name, **row} for name, row in rows.items()]
 
 
+def ratio_records(main, double, max_kb, cutoff, numerator="coarse_walled", denominator="fine"):
+    """Size check of the calibration's result, the contact ratio of the two chains (ruling of 2026-12-30).
+
+    One ``sampling.compare`` record per separation bin up to ``max_kb``: the ratio in the doubled
+    system against the ratio in the main system, both chains in the same sphere each time, with the
+    replica errors of all four runs carried through (relative errors added in quadrature). Returns
+    None unless both chains have per-replica values in both runs."""
+    for D in (main, double):
+        for name in (numerator, denominator):
+            if name not in D["models"] or "replica" not in D["models"][name]:
+                return None
+    def ratio(D):
+        out = {}
+        num, den = (observables(D["models"][name], max_kb, cutoff)[0] for name in (numerator, denominator))
+        for name in num:
+            if name.startswith("P ") and name in den:
+                a, b = sampling.replica_stats(num[name]), sampling.replica_stats(den[name])
+                value = a["mean"] / b["mean"]
+                out[name] = (value, value * float(np.hypot(a["sem"] / a["mean"], b["sem"] / b["mean"])))
+        return out
+    small, large = ratio(main), ratio(double)
+    return [{"observable": f"ratio {name[2:]}", "ratio_main": small[name][0], "ratio_double": large[name][0],
+             **sampling.compare(large[name][0], large[name][1], small[name][0], small[name][1])}
+            for name in small if name in large]
+
+
 def small_difference_text(entry):
     what = {"time_step": "at half the time step", "system_size": "in the doubled chain"}.get(entry.get("criterion"), "")
     return (f"{entry['observable']} changes by {100 * entry['relative_difference']:+.2g}% "
             f"+/- {100 * entry['relative_combined_sem']:.1g}% {what}").rstrip()
+
+
+def grade_ratio(D, double, graded, cutoff, numerator="coarse_walled", denominator="fine"):
+    """The label of the contact ratio, the calibration's result: both chains' criteria, and system size on the ratio.
+
+    Each chain's own curve is an intermediate quantity that depends on the size of the system; the
+    size criterion of the result is graded on the ratio in the doubled system against the ratio in
+    the main system (``ratio_records``). It is assessed only when both chains have a doubled run
+    that is shown to be equilibrated in itself. Every other criterion is unmet for the ratio if it
+    is unmet for either chain."""
+    if numerator not in graded or denominator not in graded:
+        return None
+    blocks = {name: graded[name]["block"] for name in (numerator, denominator)}
+    max_kb = min(graded[name]["max_kb"] for name in (numerator, denominator))
+    unmet = sorted({c for b in blocks.values() for c in b["unmet"] if c != "system_size"})
+    lines, records = [], None
+    ready = double is not None and all((graded[name]["companions"].get("system_size") or {}).get("equilibrated")
+                                       for name in (numerator, denominator))
+    if double is None:
+        lines.append("system size: no doubled run, so the ratio's size check is not assessed")
+    else:
+        records = ratio_records(D, double, max_kb, cutoff, numerator, denominator)
+        if records is None:
+            lines.append("system size: the doubled run does not hold both chains, so the ratio's size check is not assessed")
+        elif not ready:
+            lines.append("system size: a doubled run is not shown to be equilibrated in itself, so the ratio's size check is "
+                         "reported and not assessed")
+    met = False
+    if records:
+        criterion = next(c for c in sampling.grade(size_checks=records, tests=len(records))["criteria"] if c["id"] == "system_size")
+        accepted = {e["observable"] for e in criterion.get("small_differences", ())}
+        limit, passing, met = z_limit(len(records)), True, criterion["status"] == "met"
+        for r in records:
+            ok = (r["z"] is not None and abs(r["z"]) <= limit) or r["observable"] in accepted
+            passing = passing and ok
+            r["met"], r["met_up_to_here"] = bool(ok), bool(passing)
+            lines.append(f"{r['observable']:16s} {r['ratio_main']:.3f} -> {r['ratio_double']:.3f} in the doubled system "
+                         f"({100 * r['relative_difference']:+.2f}% +/- {100 * r['relative_combined_sem']:.2f}%, z {r['z']:+.2f})"
+                         f"{'' if ok else '   differs'}")
+    if not (ready and records and met):
+        unmet.append("system_size")
+    unmet = sorted(set(unmet))
+    label = "research_grade" if not unmet else "preliminary"
+    if any(b["label"] == "pipeline_test" for b in blocks.values()):
+        label = "pipeline_test"
+    return dict(numerator=numerator, denominator=denominator, label=label, unmet=unmet, largest_separation_kb=max_kb,
+                summary=label.replace("_", " ") + (": " + ", ".join(u.replace("_", " ") for u in unmet) + " not met or not assessed" if unmet else ""),
+                size_checks=records, lines=lines, standard_version=sampling.STANDARD_VERSION,
+                note="each chain's own curve is specific to this system size; the ratio is the graded result")
 
 
 def main():
@@ -181,10 +307,13 @@ def main():
     ap.add_argument("--max-kb", type=float, default=None)
     ap.add_argument("--models", nargs="+", default=None)
     ap.add_argument("--scale", default=None, help="'smoke' marks a pipeline test")
+    ap.add_argument("--no-ensemble", action="store_true",
+                    help="judge 'begins apart' from each companion run's own first sample instead of 64 freshly grown walks")
     a = ap.parse_args()
     D = load(a.main)
     cutoff = str(D["cutoffs_nm"][0])
     others = {key: load(folder) for key, folder in (("starts", a.other_start), ("time_step", a.half_dt), ("system_size", a.double)) if folder}
+    graded = {}
     for name in a.models or list(D["models"]):
         model = D["models"][name]
         if "replica" not in model:
@@ -219,7 +348,15 @@ def main():
                 checks[key], detail[key] = z, rows
                 if key in COMPANIONS:
                     records[key] = difference_records(rows)
-                    companions[key] = companion_checks(other["models"][name], max_kb, cutoff)
+                    companion = other["models"][name]
+                    ensemble = None
+                    if len(set(companion["replica"].get("start_fraction", []))) == 2 and not a.no_ensemble:
+                        try:
+                            ensemble = start_ensemble_for(companion, other["settings"]["mM"])
+                        except ImportError as error:                            # no numba here: say so, use the first sample
+                            notes.append(f"{key}: the 64-walk starting ensemble could not be grown ({error}); "
+                                         "the run's own first sample is used for the starting difference")
+                    companions[key] = companion_checks(companion, max_kb, cutoff, ensemble)
                     if companions[key] is None:
                         notes.append(f"{key}: the companion run has one kind of start, so it does not show that it is "
                                      f"equilibrated in itself; its difference ({z:.2f}) is reported and the criterion is not assessed")
@@ -246,6 +383,7 @@ def main():
         block["companion_notes"] = notes
         block["tau_unit"] = "steps"
         model["sampling"] = block
+        graded[name] = dict(block=block, companions=companions, records=records, max_kb=max_kb)
         print(f"{name}: {block['summary']}")
         tau_text = "not measured" if tau is None else f"{tau:,.0f} steps{'' if resolved else ' (not resolved)'}"
         print(f"   largest separation {max_kb:g} kb, tau {tau_text}, "
@@ -258,15 +396,30 @@ def main():
                 print(f"      its own two kinds of start ({c['replicas_per_start'][0]} + {c['replicas_per_start'][1]} replicas): end "
                       f"{c['start_z']:.2f} apart (limit {c['z_limit']:.2f}), halves {c['drift_z']:.2f}, split R-hat {c['rhat']:.3f}; "
                       f"{len(c['begin_apart'])} of {len(c['observables'])} observables begin apart, {len(c['tested'])} with enough precision")
+                e = c.get("start_ensemble")
+                print("      starting difference from " + (f"{e['walks_per_start']} walks per family ({e['generator']}, seed {e['seed']}, start fractions "
+                      f"{e['start_fractions']}, {e['beads']} kb, {e['mM']} mM); the run's own first sample beside it" if e else c["start_source"]))
                 for obs_name, r in c["observables"].items():
                     power = "-" if r["power"] is None else f"{r['power']:.2f}"
                     first_z = "   n/a" if r["first_z"] is None else f"{r['first_z']:+6.1f}"
-                    print(f"         {obs_name:13s} start {100 * (r['first_relative'] or 0.0):+8.2f}% (z {first_z})   "
-                          f"end z {r['end_z']:+5.2f} (s.e. {100 * r['end_relative_sem']:.2f}%)   power {power}   R-hat {r['rhat']:.3f}")
+                    begin = "" if not e else (f"start {100 * (r['start_over_value'] or 0.0):+8.2f}% +/- {100 * (r['start_sem_over_value'] or 0.0):.2f}% "
+                                              f"{'apart   ' if r['begins_apart'] else 'together'}   ")
+                    print(f"         {obs_name:13s} {begin}first sample {100 * (r['first_relative'] or 0.0):+8.2f}% (z {first_z})   "
+                          f"end z {r['end_z']:+5.2f} (s.e. {100 * r['end_relative_sem']:.2f}%, detectable {100 * r['detectable_relative']:.1f}%"
+                          f"{'' if r['precise'] else ', too imprecise'})   power {power}   R-hat {r['rhat']:.3f}")
+                if c["begin_together"]:
+                    print(f"      begin together, so the start test adds nothing there (halves, split R-hat and the measured relaxation "
+                          f"time carry it): {', '.join(c['begin_together'])}")
         for note in notes:
             print("   " + note)
         for entry in block.get("small_differences", ()):
             print("   clear but under 1%, accepted and reported with the number: " + small_difference_text(entry))
+    ratio = grade_ratio(D, others.get("system_size"), graded, cutoff)
+    if ratio:
+        D["ratio_sampling"] = ratio
+        print(f"contact ratio {ratio['numerator']} / {ratio['denominator']}: {ratio['summary']}")
+        for line in ratio["lines"]:
+            print("   " + line)
     with open(os.path.join(a.main, "polymer-match.json"), "w") as fh:
         json.dump(D, fh, default=float)
 
