@@ -1,10 +1,26 @@
 # Chromatin Studio project status
 
-Last reviewed: **2026-12-29**. Application: **0.10.0**. Configuration format: **0.1**.
+Last reviewed: **2026-12-30**. Application: **0.10.0**. Configuration format: **0.1**.
 
 The application is a functioning local research prototype with a visual model builder, coupled simulation, live inspection, tests and an editable tutorial. The latest completed feature work is the 1 kb bead interior: nucleosome sites inside each 1 kb bead, with the 1 kb model as the default. The current development task is preparing the project for sharing and making its state understandable to future contributors.
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
+
+## Sox2 locus: the owner chose to rebuild the surroundings; the check for the PC is prepared and rehearsed (2026-12-30)
+
+**Decision.** On 2026-12-30 the owner chose "pause, fix surroundings, restart" for the Sox2 `production` set. The free-bead set stays paused on the PC with all its files. A check comes before any new set ([SOX2_LOCUS.md](SOX2_LOCUS.md), "Plan for the check on the PC" and "The check, prepared and rehearsed").
+
+**What ran in this session (cloud, 4 CPU cores, compiled engine; rehearsals of 128 to 448 time units on the `production` model; pipeline tests, no number of them is a result; nothing on the PC, nothing on a GPU).** The check's exact commands: start of eight replicas on four workers, a second start beside leftover workers, stop, resume, the table on finished and unfinished output, the whole-sphere driver (start, refused second start, stop, resume, extend), and the continuation with a longer burn-in into a new output folder.
+
+**Completed behavior.**
+- `chromatin_studio/engine.py`: a protein chain that is enclosed while the start is built is taken back and grown again (up to `CHAIN_REGROWTHS` = 200 times). Before, about one seed in five to eight of the production model with filler chains of 100 stopped with "Could not initialize particles" (seed 4410 among them). Starts that succeeded before are built identically (tested), so seed replay is unchanged. The engine source hash changes: exact checkpoints from earlier commits load only with those commits, as with every engine change.
+- `components/sox2_locus.py`: one process per replica. A claim file beside each checkpoint (`claim_replica`, `release_replica`), renewed at every save; a second process on a live replica is refused. Found in rehearsal: stopping the runner leaves its workers running, and a restart then ran the same replicas twice in the same files. `job_order` alternates the two kinds of start within a case, so four workers on eight replicas begin with two of each.
+- `components/sox2_grade.py`: the study's `surroundings` criterion tests every recorded separation from 5 kb, not the largest only (tolerance 10% unchanged; stricter). Stage 1 had met the old rule at 125 kb (9%) while 16% off at 50 kb.
+- New tools in `tools/calibration/sox2-locus/` (run data stays outside the repository): `whole_sphere_chain.py` (one chain filling the production sphere, resumable from an exact checkpoint), `distance_table.py` (read-only table against the 70,000-bead chain and the whole-sphere chain at every separation, with the verdict by the rule fixed on 2026-12-29; how its "two standard errors" is applied to five separations at once was fixed on 2026-12-30 before any run, after made-up matching data failed the naive form in three cases out of four: the standard's shared level, errors from time blocks, Student's t; 7% of matching made-up cases fail now), `who_runs.py` (read-only list of replica claims and their process ids).
+
+**Evidence.** Six rehearsal replicas stopped and resumed end with every recorded quantity equal to an uninterrupted run's; the whole-sphere series likewise. A second start was refused for exactly the three replicas that leftover workers held. Tests: `tests.test_sox2_study` (24 tests), and `test_surroundings`, `test_engine`, `test_fast_engines`, `test_schema`, `test_components`, `test_studies`, `test_research_scales` (130 tests), all pass locally (Python 3.13); the full suite runs in CI.
+
+**Remaining and next step.** Run the check on the PC from one pinned commit (commands sent through the coordinating session): 375,000 time units, about three days; first table after the burn-in, about one day in. The set restarts only if the check passes the rule written beforehand; then the relaxation time is measured in the new surroundings and the run length fixed. The `production` scale still defaults to free beads (`surroundings_chain_beads: None`); it is switched with the restart, not before. The 70,000-bead reference is itself still preliminary at 125 kb.
 
 ## CTCF scan of `region_influence` at research scale: research grade; windows are not quite independent samples (2026-12-29, later)
 
