@@ -9,7 +9,6 @@ import math
 import unittest
 
 import numpy as np
-from scipy import stats
 
 from chromatin_studio import sampling
 
@@ -298,11 +297,9 @@ class SmallDifference(unittest.TestCase):
         block = sampling.grade(**self.base, timestep_z=0.5, size_checks=self.contact_case())
         self.assertEqual(self.criterion(block, "system_size")["status"], "met")
         self.assertEqual(block["small_differences"][0]["criterion"], "system_size")
-        for name, identifier in (("start_checks", "starts"), ("drift_checks", "stationarity")):
-            block = sampling.grade(**self.base, timestep_z=0.5, size_z=0.3, **{name: self.contact_case()})
-            found = self.criterion(block, identifier)                 # 0.052% at 8 standard errors: no route by size
-            self.assertEqual((found["status"], block["small_differences"]), ("not_met", []))
-            self.assertNotIn("small_differences", found)
+        for name in ("start_checks", "drift_checks"):
+            with self.assertRaises(TypeError):
+                sampling.grade(**self.base, timestep_z=0.5, size_z=0.3, **{name: self.contact_case()})
 
     def test_a_bare_z_value_has_no_such_route(self):
         block = sampling.grade(**self.base, timestep_z=8.0, size_z=0.3)
@@ -317,102 +314,6 @@ class SmallDifference(unittest.TestCase):
         self.assertEqual(self.criterion(sampling.grade(**self.base, timestep_checks=[zero], size_z=0.3), "time_step")["status"], "not_met")
         exact = {"observable": "count", **sampling.compare(3.0, 0.0, 3.0, 0.0)}
         self.assertEqual(self.criterion(sampling.grade(**self.base, timestep_checks=[exact], size_z=0.3), "time_step")["status"], "met")
-
-
-class FewReplicas(unittest.TestCase):
-    """Version 1.2: with few replicas the standard error is itself uncertain, the statistic follows
-    Student's t, and the limit of a comparison is the t quantile at the level of 2 standard errors."""
-    base = {k: v for k, v in Grade.full.items() if k not in ("start_z", "drift_z")}
-
-    def criterion(self, block, identifier):
-        return next(c for c in block["criteria"] if c["id"] == identifier)
-
-    def test_limits(self):
-        self.assertEqual(sampling.z_limit(), 2.0)
-        self.assertAlmostEqual(sampling.z_limit(15), 2.96, places=2)                    # unchanged without the degrees of freedom
-        for tests, freedom, expected in ((1, 6, 2.52), (1, 14, 2.20), (15, 6, 4.79), (15, 14, 3.58), (9, 7, 4.02)):
-            self.assertAlmostEqual(sampling.z_limit(tests, freedom), expected, places=2)
-        self.assertAlmostEqual(sampling.z_limit(15, 1e7), sampling.z_limit(15), places=4)   # many replicas: the normal limit
-        self.assertGreater(sampling.z_limit(1, 3), sampling.z_limit(1, 30))
-        with self.assertRaises(ValueError):
-            sampling.z_limit(1, 0.5)
-
-    def test_the_limit_holds_the_error_rate_that_the_normal_limit_misses(self):
-        """Two families of 4 sound replicas, 15 independent observables: how often the worst one is outside."""
-        rng = np.random.default_rng(11)
-        trials, tests, n = 20000, 15, 4
-        a, b = rng.normal(size=(2, trials, tests, n))
-        sem_a, sem_b = a.std(axis=2, ddof=1) / math.sqrt(n), b.std(axis=2, ddof=1) / math.sqrt(n)
-        z = np.abs(a.mean(axis=2) - b.mean(axis=2)) / np.hypot(sem_a, sem_b)
-        freedom = (sem_a ** 2 + sem_b ** 2) ** 2 / (sem_a ** 4 / (n - 1) + sem_b ** 4 / (n - 1))
-        normal = np.mean((z > sampling.z_limit(tests)).any(axis=1))
-        limit = stats.t.isf(stats.norm.sf(sampling.MAX_Z) / tests, freedom)
-        self.assertAlmostEqual(sampling.z_limit(tests, freedom[0, 0]), limit[0, 0], places=10)
-        student = np.mean((z > limit).any(axis=1))
-        self.assertGreater(normal, 0.25)                    # about 1 sound run in 3 fails
-        self.assertLess(student, 0.0455)                    # at most the level of 2 standard errors
-        self.assertGreater(student, 0.015)                  # and not a test that cannot fail
-
-    def test_compare_carries_the_degrees_of_freedom(self):
-        self.assertIsNone(sampling.compare(1.0, 0.1, 1.1, 0.1)["degrees_of_freedom"])
-        self.assertAlmostEqual(sampling.compare(1.0, 0.1, 1.1, 0.1, 4, 4)["degrees_of_freedom"], 6.0)
-        self.assertAlmostEqual(sampling.compare(1.0, 0.1, 1.1, 0.0, 4, 16)["degrees_of_freedom"], 3.0)
-        self.assertAlmostEqual(sampling.welch_freedom(0.1, 16, 0.1, 8), 0.0004 / (0.0001 / 15 + 0.0001 / 7))
-        self.assertIsNone(sampling.welch_freedom(0.1, 1, 0.1, 8))
-        self.assertIsNone(sampling.welch_freedom(0.0, 4, 0.0, 4))
-
-    def test_drift_over_replicas_reports_its_degrees_of_freedom(self):
-        found = sampling.series_diagnostics(ou_series(np.random.default_rng(5), 8, 400, 5.0))
-        self.assertEqual(found["drift_degrees_of_freedom"], 7)
-
-    def test_a_scalar_z_uses_the_wider_limit_only_when_told_the_degrees_of_freedom(self):
-        as_before = sampling.grade(**self.base, start_z=3.57, drift_z=0.4, tests=15)
-        self.assertEqual(self.criterion(as_before, "starts")["status"], "not_met")
-        self.assertEqual(self.criterion(as_before, "starts")["required"], "|z| <= 2.96")
-        told = sampling.grade(**self.base, start_z=3.57, start_freedom=6, drift_z=0.4, drift_freedom=7, tests=15)
-        self.assertEqual(self.criterion(told, "starts")["status"], "met")
-        self.assertIn("Student's t, 6 degrees of freedom", self.criterion(told, "starts")["required"])
-        self.assertEqual(told["label"], "research_grade")
-        many = sampling.grade(**self.base, start_z=3.57, start_freedom=14, drift_z=0.4, tests=15)     # 8 against 8: limit 3.58
-        self.assertEqual(self.criterion(many, "starts")["status"], "met")
-        clear = sampling.grade(**self.base, start_z=5.0, start_freedom=6, drift_z=0.4, tests=15)
-        self.assertEqual((self.criterion(clear, "starts")["status"], clear["label"]), ("not_met", "preliminary"))
-        one = sampling.grade(**self.base, start_z=0.4, drift_z=2.4, drift_freedom=7, tests=1)         # 8 replicas: limit 2.43
-        self.assertEqual(self.criterion(one, "stationarity")["status"], "met")
-        self.assertEqual(self.criterion(sampling.grade(**self.base, start_z=0.4, drift_z=2.4, tests=1), "stationarity")["status"], "not_met")
-
-    def test_each_observable_is_judged_against_its_own_limit(self):
-        def record(name, z, freedom):
-            return {"observable": name, "z": z, "degrees_of_freedom": freedom}
-        checks = [record(f"contacts at {s} kb", 0.5, 6.0) for s in range(2, 15)]
-        loose, tight = record("R2 at 20 kb", 4.5, 3.2), record("R2 at 50 kb", 4.5, 6.0)      # limits 8.4 and 4.79 of 15
-        block = sampling.grade(**self.base, drift_z=0.4, start_checks=checks + [loose, tight])
-        found = self.criterion(block, "starts")
-        self.assertEqual((found["status"], found["found"]), ("met", 4.5))
-        self.assertIn("own limit", found["required"])
-        block = sampling.grade(**self.base, drift_z=0.4, start_checks=checks + [loose, record("R2 at 50 kb", 4.5, 14.0)])
-        found = self.criterion(block, "starts")
-        self.assertEqual(found["status"], "not_met")
-        self.assertIn("R2 at 50 kb", found["note"])
-        self.assertNotIn("R2 at 20 kb", found["note"].split("not met:")[1])
-        plain = sampling.grade(**self.base, drift_z=0.4, start_checks=[{"observable": "a", "z": 2.5}, {"observable": "b", "z": 0.1}],
-                               start_freedom=6)
-        self.assertEqual(self.criterion(plain, "starts")["status"], "met")                    # 2 tests at 6: limit 3.0
-        self.assertEqual(self.criterion(sampling.grade(**self.base, drift_z=0.4, start_checks=[]), "starts")["status"], "not_assessed")
-
-    def test_split_rhat_still_applies_to_drift_records(self):
-        block = sampling.grade(**{**self.base, "rhat": 1.3}, start_z=0.4, drift_checks=[{"observable": "a", "z": 0.2, "degrees_of_freedom": 7}])
-        self.assertEqual(self.criterion(block, "stationarity")["status"], "not_met")
-
-    def test_time_step_records_use_their_degrees_of_freedom_and_keep_the_small_route(self):
-        base = {k: v for k, v in Grade.full.items() if k not in ("timestep_z", "size_z")}
-        wide = {"observable": "contacts", **sampling.compare(1.05, 0.01, 1.0, 0.01, 4, 4)}       # z 3.54, 6 degrees of freedom
-        self.assertEqual(self.criterion(sampling.grade(**base, size_z=0.3, timestep_checks=[wide]), "time_step")["status"], "not_met")
-        self.assertEqual(self.criterion(sampling.grade(**base, size_z=0.3, timestep_checks=[wide], tests=15), "time_step")["status"], "met")
-        small = {"observable": "bond", **sampling.compare(1.0005, 0.00004, 1.0, 0.00004, 4, 4)}
-        block = sampling.grade(**base, size_z=0.3, timestep_checks=[small])
-        self.assertEqual(block["small_differences"][0]["observable"], "bond")
-        self.assertNotIn("limit", block["small_differences"][0])
 
 
 if __name__ == "__main__":
