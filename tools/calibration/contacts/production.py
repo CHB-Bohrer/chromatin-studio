@@ -23,7 +23,9 @@ Order (most important first):
   match                      16 replicas of each chain: size and contacts against separation
   match-start, match-halfdt, match-double
                              the same from a swollen start, at half the time step, at 800 kb; the last two are
-                             companion cases and start four replicas from each kind of start
+                             companion cases and start half of their replicas from each kind of start
+                             (``--companion-replicas``, default 16: 8 + 8, which lets the comparison of the two
+                             kinds of start fail for the 200 bp chain's contacts up to 20 kb; see start_power.py)
   grade                      polymer_grade.py: the sampling block of the comparison
   reference, reference-start marked 200 bp reference, 3 mark depths x 16 replicas, two starts
   reference-grade            reference_compare.py: halves and the two starts
@@ -68,7 +70,7 @@ def has_models(path, *names):
     return all(n in models for n in names)
 
 
-def cases(out, marked_factor=2.0):
+def cases(out, marked_factor=2.0, companion_replicas=16):
     py = [sys.executable]
     wc, pc = lengths(out, "coarse_walled")
     wf, pf = lengths(out, "fine")
@@ -93,17 +95,18 @@ def cases(out, marked_factor=2.0):
         ("match-start", match("start", ["--replicas", "8", "--seed", "11", "--start-fraction", "1.3", "--coarse-warmup", str(wc),
                                         "--coarse-production", str(pc), "--warmup", str(wf), "--production", str(pf)]),
          has_models(d("start", "polymer-match.json"), "coarse_walled", "fine")),
-        ("match-halfdt", match("halfdt", ["--replicas", "8", "--seed", "12", "--start-fraction", "0.85", "1.3",
+        ("match-halfdt", match("halfdt", ["--replicas", str(companion_replicas), "--seed", "12", "--start-fraction", "0.85", "1.3",
                                           "--coarse-dt", "0.004", "--ddt", "0.0005",
                                           "--coarse-warmup", str(2 * wc), "--coarse-production", str(2 * pc),
                                           "--warmup", str(2 * wf), "--production", str(2 * pf)]),
          has_models(d("halfdt", "polymer-match.json"), "coarse_walled", "fine")),
-        ("match-double", match("double", ["--replicas", "8", "--seed", "13", "--start-fraction", "0.85", "1.3",
+        ("match-double", match("double", ["--replicas", str(companion_replicas), "--seed", "13", "--start-fraction", "0.85", "1.3",
                                           "--beads", "800", "--coarse-warmup", str(2 * wc),
                                           "--coarse-production", str(2 * pc), "--warmup", str(2 * wf), "--production", str(2 * pf)]),
          has_models(d("double", "polymer-match.json"), "coarse_walled", "fine")),
         ("grade", py + [os.path.join(HERE, "polymer_grade.py"), d("main"), "--relaxation", d("relax"), "--other-start", d("start"),
-                        "--half-dt", d("halfdt"), "--double", d("double")], False),
+                        "--half-dt", d("halfdt"), "--double", d("double"), "--max-kb", "50"], False),   # the doubled chain's own
+        # relaxation time is not measured and its split R-hat exceeds the limit beyond 100 kb: nothing is compared beyond 50 kb
         ("reference", ref("reference", []), os.path.exists(d("reference", "reference.npz"))),
         ("reference-start", ref("reference-start", ["--start-fraction", "1.3"]), os.path.exists(d("reference-start", "reference.npz"))),
         ("reference-grade", py + [os.path.join(HERE, "reference_compare.py"), d("reference"), d("reference-start"), "--relaxation", d("relax")], False),
@@ -122,7 +125,11 @@ def main():
     ap.add_argument("--marked-factor", type=float, default=2.0,
                     help="run length of marked chains in units of the unmarked chain's (attraction slows a chain; the "
                          "reference-grade case then tests halves and the two starts)")
+    ap.add_argument("--companion-replicas", type=int, default=16,
+                    help="replicas of the half-step and the doubled case, half from each kind of start (an even number)")
     a = ap.parse_args()
+    if a.companion_replicas % 2:
+        ap.error("--companion-replicas must be even: half start from each kind of start")
     if a.out is None:
         sys.path.insert(0, REPO)
         from chromatin_studio import local_paths

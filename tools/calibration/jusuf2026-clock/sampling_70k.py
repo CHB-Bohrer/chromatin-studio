@@ -19,6 +19,14 @@ What it answers, for the research-grade standard (docs/RESEARCH_GRADE.md):
  4. All scales (Auhl et al. 2003). Mean-square distance at separations from 1 to 2,000 beads in the
     first tenth of the frames against the last tenth, again over chain segments.
  5. The label from chromatin_studio.sampling.grade with these facts.
+ 6. Two kinds of starting state, when the trajectories have them: the time average at the probe
+    separation, family against family, over chain segments.
+ 7. Every scale, whole run: mean-square distance at each separation over the analysed frames with
+    its standard error over chain segments, all trajectories and each kind of start.
+ 8. With --windows UNITS: the mean-square distance of each trajectory in consecutive windows of that
+    much time since the start of its run (its unsaved burn-in counted), at the probe separation and
+    at --window-separations. A walk run and a compact run can then be read side by side while they
+    are still running: whether they approach one value, and from which side.
 
 The burn-in frames were not saved, so this cannot test the approach to the stationary state, only
 whether the saved part is stationary. A second kind of starting state needs a new run.
@@ -48,11 +56,20 @@ ap.add_argument("--discard-units", type=float, default=None,
                 help="time from the start of each run that is left out as burn-in, the run's own unsaved burn-in included; "
                      "frames before it are dropped, per trajectory (default: every saved frame is used)")
 ap.add_argument("--use-units", type=float, default=None, help="analyse at most this much time after the discarded part")
+ap.add_argument("--windows", type=float, default=None,
+                help="also report the mean-square distance of each trajectory in windows of this many time units since the start of its run")
+ap.add_argument("--window-separations", default="50,100,515", help="separations of the window table besides --sep; each must be in --separations")
 a = ap.parse_args()
 sys.path.insert(0, a.src)
 from chromatin_studio import sampling  # noqa: E402
 
 SEPARATIONS = [int(x) for x in a.separations.split(",")]
+WINDOW_SEPARATIONS = sorted({a.sep, *(int(x) for x in a.window_separations.split(",") if x.strip())}) if a.windows else []
+if a.windows is not None and not a.windows > 0:
+    raise SystemExit("--windows must be a positive time")
+for separation in WINDOW_SEPARATIONS:
+    if separation != a.sep and separation not in SEPARATIONS:
+        raise SystemExit(f"--window-separations: {separation} is not in --separations")
 
 
 def load(folders):
@@ -120,6 +137,8 @@ def analyze(folders):
     if keep < 2:
         raise SystemExit(f"{folders[-1]}: fewer than 2 frames are left after --discard-units and --use-units")
     parts = window(parts, dropped, keep)
+    first_time = (burn_units or 0.0) + dropped * interval           # time since the start of the run of the first analysed frame
+    time_known = burn_units is not None
     burn_units = (burn_units or 0.0) + dropped * interval if (burn_units is not None or dropped) else None
     total = sum(len(p) for p in parts)
     starts = np.arange(a.edge, beads - a.edge - max(a.sep, max(SEPARATIONS)))
@@ -146,6 +165,7 @@ def analyze(folders):
         row += n
     return {"start": start_kind(manifests), "frames_saved": int(saved), "frames_dropped_as_burn_in": int(dropped), "folders": [os.path.basename(os.path.normpath(f)) for f in folders], "seed": first.get("seed"), "dt": first.get("dt"),
             "beads": beads, "frames": int(total), "frame_interval": interval, "joins": joins, "burn_in_units": burn_units,
+            "first_frame_time": float(first_time), "start_time_known": bool(time_known),
             "segments": len(segments), "vectors": vectors, "r2_probe": r2_probe, "r2_scales": r2_scales}
 
 
@@ -184,6 +204,45 @@ for j, s in enumerate(SEPARATIONS):
     scales.append({"separation_beads": s, **paired(values[:, :tenth].mean(axis=1), values[:, -tenth:].mean(axis=1))})
 tested = [x for x in scales if x["z"] is not None]
 worst = max(tested, key=lambda x: abs(x["z"])) if tested else None
+
+# 7. every scale over the whole analysed run: mean and standard error over chain segments, all trajectories and each kind of start
+def over_segments(values):
+    return {"mean": float(values.mean()), "sem": float(values.std(ddof=1) / math.sqrt(len(values))) if len(values) > 1 else None,
+            "segments": int(len(values))}
+
+
+def series_at(run, separation):
+    """<R^2(separation)> of one trajectory, chain segments x analysed frames."""
+    return run["r2_probe"] if separation == a.sep else run["r2_scales"][SEPARATIONS.index(separation)]
+
+
+whole = []
+for s in sorted({a.sep, *SEPARATIONS}):
+    means = [series_at(r, s)[:, :frames].mean(axis=1) for r in runs]
+    whole.append({"separation_beads": s, **over_segments(np.concatenate(means)),
+                  "by_start": {kind: over_segments(np.concatenate([m for r, m in zip(runs, means) if r["start"] == kind]))
+                               for kind in sorted({r["start"] for r in runs})}})
+
+# 8. windows of time since the start of each run (every analysed frame of each trajectory, not cut to the shortest)
+windows = None
+if a.windows:
+    windows = {"window_units": float(a.windows), "separations_beads": WINDOW_SEPARATIONS, "trajectories": [],
+               "note": "time counts from the start of each run, its unsaved burn-in included; errors are over chain segments of one "
+                       "trajectory at one time, so neighbouring windows of a trajectory are not independent samples"}
+    for r in runs:
+        times = r["first_frame_time"] + np.arange(r["frames"]) * r["frame_interval"]
+        index = np.floor(times / a.windows + 1e-9).astype(int)
+        rows = []
+        for k in range(int(index.min()), int(index.max()) + 1):
+            inside = np.flatnonzero(index == k)
+            if not len(inside):
+                continue
+            lo, hi = int(inside[0]), int(inside[-1]) + 1
+            rows.append({"from": float(k * a.windows), "to": float((k + 1) * a.windows), "frames": int(hi - lo),
+                         "complete": bool(hi - lo >= int(round(a.windows / r["frame_interval"]))),
+                         "mean_square_distance": {str(s): over_segments(series_at(r, s)[:, lo:hi].mean(axis=1)) for s in WINDOW_SEPARATIONS}})
+        windows["trajectories"].append({"folder": r["folders"][-1], "start": r["start"], "seed": r["seed"],
+                                        "start_time_known": r["start_time_known"], "rows": rows})
 
 # 5. the label
 production = (frames - 1) * interval
@@ -224,6 +283,8 @@ report = {
                     "integrated_time_resolved": diagnostics["tau_int_resolved"], "split_rhat_over_segments": diagnostics["rhat"]},
     "starts": starts,
     "all_scales_first_tenth_against_last_tenth": scales,
+    "all_scales_mean": whole,
+    "windows": windows,
     "largest_scale_difference": worst,
     "sampling": block,
 }
@@ -252,6 +313,15 @@ else:
           + "; ".join(f"{kind} {v['mean']:.1f} +/- {v['sem']:.1f}, {v['segments']} segments" for kind, v in starts["families"].items()) + ")")
 if worst:
     print(f"largest change between first and last tenth: {100 * worst['relative_difference']:+.2f}% at {worst['separation_beads']} beads (z {worst['z']:+.2f})")
+if windows:
+    print(f"<R^2> per window of {a.windows:,.0f} time units since the start of each run (mean +/- standard error over chain segments; * = window not full)")
+    for trajectory in windows["trajectories"]:
+        known = "" if trajectory["start_time_known"] else "; burn-in before the first frame unknown, time counted from the first frame"
+        print(f"  {trajectory['folder']} ({trajectory['start']} start{known})")
+        print("    " + f"{'time':>23s}" + "".join(f"{f'{s} beads':>20s}" for s in WINDOW_SEPARATIONS))
+        for row in trajectory["rows"]:
+            cells = "".join(f"{v['mean']:>12.1f} +/- {(v['sem'] or 0.0):<4.1f}" for v in (row["mean_square_distance"][str(s)] for s in WINDOW_SEPARATIONS))
+            print("    " + f"{row['from']:>10,.0f} -{row['to']:>10,.0f}{' ' if row['complete'] else '*'}" + cells)
 print(block["summary"])
 for criterion in block["criteria"]:               # the summary leaves out the notes, e.g. that R-hat failed although the drift passed
     if criterion["id"] in block["unmet"] and criterion.get("note"):
