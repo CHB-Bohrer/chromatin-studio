@@ -1,10 +1,30 @@
 # Chromatin Studio project status
 
-Last reviewed: **2026-12-30**. Application: **0.10.0**. Configuration format: **0.1**.
+Last reviewed: **2026-12-31**. Application: **0.10.0**. Configuration format: **0.1**.
 
 The application is a functioning local research prototype with a visual model builder, coupled simulation, live inspection, tests and an editable tutorial. The latest completed feature work is the 1 kb bead interior: nucleosome sites inside each 1 kb bead, with the 1 kb model as the default. The current development task is preparing the project for sharing and making its state understandable to future contributors.
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
+
+## Long clock run at 1,000,000 units: the chain is still settling; target 3.8 million; window table in the analysis (2026-12-31)
+
+**Reading (PRELIMINARY; analysis on the owner's PC, reported through the project chat, not rerun here).** Stage 1 ended 2026-12-30 23:12 EST with seeds 1 and 2 at 1,000,000 production time units (10,001 frames each). `sampling_70k.py --sep 150 --pair-stride 80`, all frames | first 400,000 units of each run left out:
+
+- 1/e time of the 150-bead vector 188,680 | 186,848 time units; the run is 5.3 | 3.7 of those, so not resolved.
+- Split R-hat over 66 chain segments 1.254 | 1.340. (R-hat² − 1) × analysed length: 0.51, 0.53, 0.57 million units at 250,000, 500,000 and 1,000,000 units, 0.56 after the discard.
+- Drift of ⟨R²(150)⟩, second half against first: −3.09%, z −3.15 | −2.78%, z −2.43 (it was −0.67% at 500,000 units). First against last tenth: −12.1% at 515 beads, z −4.2 | −5.0% at 100 beads, z −4.3. ⟨R²(150)⟩ over all frames 292.0 bead units squared (296.6 at halfway).
+- Free-error fits, 30 to 300 s: 5.068, 5.876, 5.474 ms per unit for 1A2, 1B1, 1F4 (4.927, 5.711, 5.320 at halfway: +2.9%, where ⟨R²⟩⁻² predicts +3.2%); 30 to 900 s: 6.502, 7.490, 6.187.
+- Not met: relaxation time resolved, burn-in, production, stationarity; one kind of start only.
+
+**What it means.** The chain that began from the walk is still compacting, slowly, and the 150 kb distance and the fitted time move with it. The halfway statement that the fits did not move held for the first 500,000 units only. The walk runs alone cannot show where this ends; the run from the compact start can, by approaching from the other side or not.
+
+**Decided (this thread's call within the owner's go-ahead for the long run; the clock value is untouched).** Target `--target-units 3800000` for seeds 1 and 3, seed 2 stays at 1,000,000: R-hat 1.1 needs 2.7 to 2.9 million analysed units after the 5 relaxation times (943,000 units) that are left out; 3.5 million predicts 1.104. That is 6.6 million new time units, about 12.1 days of the RTX 3090 at 22,700 units per hour, ending about 2027-01-12 or 13, two to three days later than the owner was told on 2026-12-29 (told again 2026-12-31). Readings: when seed 3 reaches 1,000,000 units (window table, both starts side by side) and when both reach 2,000,000 (R-hat and drift after the discard; confirm, raise to 4.0 to 4.2 million, or stop).
+
+**Risk, stated to the owner's coordinator.** If the compaction continues at 0.6% to 0.8% per 100,000 units, stationarity fails at any length within reach and the result stays preliminary; the two starts then bound the value only if they approach from opposite sides.
+
+**Code (this change).** `tools/calibration/jusuf2026-clock/sampling_70k.py`: `--windows UNITS` and `--window-separations` (mean-square distance of each trajectory per window of time since the start of its own run, error over chain segments; report key `windows`), and the whole-run mean at every separation with its error over chain segments, for all trajectories and per kind of start (report key `all_scales_mean`; needed for the graded replacement of the 70,000-bead reference file). Nothing else in the report changes (tested). Checks: `tests.test_clock_short_parts` 7 pass (2 new, synthetic chains; no simulation and no GPU run here).
+
+**Next.** PC: step 1 (seed 3 compact, 1,000 units, `diag.jsonl` and card memory looked at), then the driver. Then the two readings above.
 
 ## Contact calibration: the 1 kb chain's curve depends on system size; its three checks are run; the ratio is the graded result (2026-12-30, later)
 
