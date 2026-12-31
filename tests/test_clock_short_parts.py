@@ -153,6 +153,66 @@ class ShortPartsSampling(unittest.TestCase):
         found = {c["id"]: c["status"] for c in report["sampling"]["criteria"]}
         self.assertNotEqual(found["starts"], "not_assessed")
         self.assertIn("starting states, <R^2(30)> walk against compact", text)
+        self.assertIsNone(report["windows"])
+
+    def test_windows_of_time_since_each_start_and_whole_run_means(self):
+        """The window table puts a run with an unsaved burn-in and a run saved from its start on one time axis."""
+        rng = np.random.default_rng(13)
+        with tempfile.TemporaryDirectory() as folder:
+            runs = {"walk": {"burn_in": {"end_time": 1000.0}, "production_start_time": 1000.0},
+                    "compact": {"burn_in": {"end_time": 0.0}, "production_start_time": 0.0, "start": {"kind": "compact", "scale": 0.6}}}
+            paths, positions = [], {}
+            for kind, extra in runs.items():
+                positions[kind] = base.synthetic_chain(rng, 601, 260, 10.0, 300.0)
+                path = os.path.join(folder, kind)
+                os.makedirs(path)
+                positions[kind].tofile(os.path.join(path, "coords.f32"))
+                with open(os.path.join(path, "manifest.json"), "w", encoding="utf-8") as handle:
+                    json.dump({"status": "complete", "beads": 260, "frame_interval_reduced": 10.0, "seed": 1, "dt": 0.004, **extra}, handle)
+                paths.append(path)
+            report, text = self.run_sampling(folder, "windows", paths, "--windows", "2000", "--window-separations", "5")
+            plain, _ = self.run_sampling(folder, "plain", paths)
+        for key in ("relaxation", "drift_probe", "starts", "sampling", "all_scales_mean"):
+            self.assertEqual(report[key], plain[key], key)                       # the table changes nothing else
+        table = report["windows"]
+        self.assertEqual((table["window_units"], table["separations_beads"]), (2000.0, [5, 30]))
+        walk, compact = table["trajectories"]
+        self.assertEqual([(r["from"], r["to"], r["frames"], r["complete"]) for r in walk["rows"]],
+                         [(0.0, 2000.0, 100, False), (2000.0, 4000.0, 200, True), (4000.0, 6000.0, 200, True), (6000.0, 8000.0, 101, False)])
+        self.assertEqual([(r["from"], r["frames"], r["complete"]) for r in compact["rows"]],
+                         [(0.0, 200, True), (2000.0, 200, True), (4000.0, 200, True), (6000.0, 1, False)])
+
+        def by_hand(frames, separation):
+            starts = np.arange(20, 260 - 20 - 30)                               # --edge 20, largest separation 30
+            d = frames[:, starts + separation].astype(np.float64) - frames[:, starts]
+            sq = np.sum(d * d, axis=2)
+            per_segment = np.array([sq[:, lo:lo + 50].mean() for lo in range(0, len(starts), 50) if len(starts) - lo >= 25])
+            return per_segment.mean(), per_segment.std(ddof=1) / np.sqrt(len(per_segment)), len(per_segment)
+
+        mean, sem, segments = by_hand(positions["walk"][100:300], 5)            # walk run, time 2,000 to 4,000 = frames 100 to 299
+        found = walk["rows"][1]["mean_square_distance"]["5"]
+        self.assertAlmostEqual(found["mean"], mean, places=6)
+        self.assertAlmostEqual(found["sem"], sem, places=6)
+        self.assertEqual(found["segments"], segments)
+        mean, sem, _ = by_hand(positions["compact"][:200], 30)
+        found = compact["rows"][0]["mean_square_distance"]["30"]
+        self.assertAlmostEqual(found["mean"], mean, places=6)
+        self.assertAlmostEqual(found["sem"], sem, places=6)
+        whole = {entry["separation_beads"]: entry for entry in report["all_scales_mean"]}
+        self.assertEqual(sorted(whole), [1, 5, 30])
+        mean, _, segments = by_hand(positions["compact"], 5)
+        self.assertAlmostEqual(whole[5]["by_start"]["compact"]["mean"], mean, places=6)
+        self.assertEqual(whole[5]["segments"], 2 * segments)
+        self.assertAlmostEqual(whole[30]["mean"], 0.5 * (by_hand(positions["walk"], 30)[0] + by_hand(positions["compact"], 30)[0]), places=6)
+        self.assertIn("per window of 2,000 time units", text)
+        self.assertIn("(compact start)", text)
+
+    def test_a_window_separation_must_be_among_the_separations(self):
+        with tempfile.TemporaryDirectory() as folder:
+            done = subprocess.run([sys.executable, SAMPLING, "--out", os.path.join(folder, "r.json"), "--src", ROOT, "--traj", folder,
+                                   "--separations", "1,5,30", "--sep", "30", "--windows", "2000"], capture_output=True, text=True)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("50 is not in --separations", done.stderr)
 
 
 if __name__ == "__main__":
