@@ -81,6 +81,14 @@ The production presets remain in **reduced units**. No accepted empirical length
 
 **Next.** The contact calibration regrades its 1 kb chain with the records and starts its stage 2.
 
+## Sox2 locus: first reading of the filler-chain check; the filler works, the sphere's wall is the remaining shortfall (2026-12-31, preliminary)
+
+**What ran.** On the owner's PC (processor, compiled engine, commit `6cb41af`): the check started 2026-12-30 18:32 UTC, survived one crash and restart of the PC, and was read at 12:04 UTC on 2026-12-31 with four replicas at 32,000 to 38,400 sampled time units, still running. In the cloud: an ideal-chain estimate of the wall's effect (a reflected random walk in a sphere, 200,000 walkers; not a run of the model). Nothing on a GPU.
+
+**Reading (preliminary, in progress, not a result;** [SOX2_LOCUS.md](SOX2_LOCUS.md), "First reading of the check"**).** The chain among filler chains equals a chain filling the sphere within 1.4% up to 50 beads, and the swelling of stage 1 is gone. Both are 5 to 7% below the 70,000-bead chain at 50 beads and 10 to 15% at 100 to 125, so the reading fails the 3% limit of the rule written beforehand. The ideal-chain estimate reproduces that shortfall from 50 beads up from the wall of the 13,000-particle sphere alone. The rule is not changed.
+
+**Next.** The deciding reading (about 2027-01-01 12:00 UTC). If it ends as it stands, no set restarts by itself; the owner chooses between a larger sphere (about 2.3 times the compute), the present sphere with the wall's effect stated, and claims limited to short separations.
+
 ## Sox2 locus: the owner chose to rebuild the surroundings; the check for the PC is prepared and rehearsed (2026-12-30)
 
 **Decision.** On 2026-12-30 the owner chose "pause, fix surroundings, restart" for the Sox2 `production` set. The free-bead set stays paused on the PC with all its files. A check comes before any new set ([SOX2_LOCUS.md](SOX2_LOCUS.md), "Plan for the check on the PC" and "The check, prepared and rehearsed").
