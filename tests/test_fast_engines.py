@@ -262,6 +262,18 @@ class CompiledEngine(unittest.TestCase):
             self.assertTrue({"burn_in", "production", "replicas"} <= set(entry["sampling"]["unmet"]))
             self.assertIn("loop_size", entry["observables"])
             self.assertIn("Fewer than 8 replicas", out.getvalue())
+            # The limit of every tested observable is the standard's own, for that comparison's
+            # degrees of freedom (two replicas per engine: between 1 and 2); the tool has none.
+            from chromatin_studio import sampling
+            self.assertFalse(hasattr(tool, "_z_limit"))
+            self.assertTrue(entry["headline"])
+            for key in entry["headline"]:
+                row = entry["observables"][key]
+                self.assertTrue(1.0 <= row["degrees_of_freedom"] <= 2.0)
+                self.assertAlmostEqual(row["z_limit"], sampling.z_limit(len(entry["headline"]), row["degrees_of_freedom"]))
+                self.assertGreater(row["z_limit"], entry["z_limit_normal"])
+            self.assertEqual(entry["z_limit_normal"], sampling.z_limit(len(entry["headline"])))
+            self.assertIn("Student's t", out.getvalue())
             # The same command again runs nothing and reports the same numbers.
             with contextlib.redirect_stdout(io.StringIO()) as again:
                 tool.main(["--model", "loop_turnover_fast", "--engines", "compiled:2", "compiled:4", "--replicas", "2",
