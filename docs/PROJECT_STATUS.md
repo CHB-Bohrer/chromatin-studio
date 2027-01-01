@@ -6,6 +6,23 @@ The application is a functioning local research prototype with a visual model bu
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
 
+## Contact calibration: graded under standard 1.2; the doubled 1 kb run now counts and system size is "not met" for the chain's own curve (2027-01-01)
+
+**What changed.** `tools/calibration/contacts/polymer_grade.py` takes every limit from `sampling.z_limit` (its own `z_limit` is removed). Second half against first half, the second kind of start, half the time step and the doubled chain are each passed to `sampling.grade` as one record per observable with its degrees of freedom (`drift_checks`, `start_checks`, `timestep_checks`, `size_checks`); inside a companion case the two kinds of start and the halves are held to the limit for their own degrees of freedom (Welch for 4 against 4, replicas − 1 for the halves). The ratio's size record carries the degrees of freedom of all four runs. The difference a start test can detect is now computed from the noncentral t distribution (6.0 standard errors for 4 against 4 replicas and 15 observables at 80% power, checked by simulation; 3.8 for many replicas). No run was repeated: the finished 1 kb cloud checks of 2026-12-30 were graded again.
+
+**Result of the regrade (1 kb chain, observables up to 50 kb; nothing else changed).**
+- Doubled run, its own equilibration: the two kinds of start end at most 3.57 standard errors apart (contacts at 2 kb, about 5 degrees of freedom, allowed 5.1; under the normal limit of 2.9 this run did not count), halves 1.1 (allowed 4.3), split R-hat at most 1.07. It now counts.
+- **System size: not met** for the chain's own curve: contacts −1.8% at 3 kb to −25% at 21–50 kb against allowed 3.3 to 3.5 standard errors (12 to 25 found). Accepted as clear but under 1% and reported: contacts at 2 kb −0.8%, mean-square distance at 2 and 3 kb +0.4% and +0.8%. The earlier entry's "not assessed" is replaced by this; the reading is the same (the curve is specific to a 400 kb chain in its sphere).
+- Half the time step: met to 20 kb as before (bond length 0.054% smaller, accepted); at 21–50 kb still not assessed, because the start test's standard error there is 4%, above the 2.5% at which it counts. That rule is unchanged by 1.2.
+- Second start met (0.9, allowed 3.3 to 3.6); stationarity met (0.9 and 1.6, allowed 3.5).
+- **Label: preliminary** for the 1 kb chain (system size), the 200 bp chain and the ratio (its checks have not run).
+
+**Files.** `polymer_grade.py`, `tests/test_contact_chain_cpu.py` (one new test, three adapted), paper Section 11, `docs/paper/data/contacts-polymer-match.json` (grade blocks). The run code (`chain_cpu.py`, `polymer_match.py`, `chain_params.py`, `production.py`) is unchanged, so runs started at c94bd1f stay valid.
+
+**Evidence and checks.** `tests.test_contact_chain_cpu` (17 tests), `tests.test_sampling`, `tests.test_chromatin_contacts`, `tests.test_contact_response` pass locally (Python 3.13, numba); the grade ran on the real runs. Paper rebuilt.
+
+**Next step.** Unchanged: stage 2 on the PC when 8 threads are free, `python tools/calibration/contacts/production.py --threads 8 --until grade`.
+
 ## Research-grade standard, version 1.2: comparisons between few replicas use Student's t limits (owner's choice, 2027-01-01)
 
 **Decision.** The contact calibration's doubled run (4 chains from each of two kinds of start) failed the two-start test on one of 15 observables: 0.19% at 2 kb, 3.57 standard errors, against a limit of 2.96. Its thread asked whether that limit is right for 4 against 4. It is not: `sampling.grade` took the limit from the normal distribution, which assumes a known standard error. Checked by simulation without using that run (200,000 sound runs per design, 15 observables): with the normal limit a sound run fails 24% to 32% of the time at 4 against 4, 11% to 14% at 8 against 8, and 27% for the drift over 8 replicas; with Student's t at the comparison's degrees of freedom 2.5% to 5%. Because the correction loosens a limit it was the owner's decision. Card of 2026-12-30 with three options (use the small-sample limit; keep the limit and run 8 + 8; keep everything); the owner chose the first on 2027-01-01. The card said that the run which raised the question then passes its start test.
