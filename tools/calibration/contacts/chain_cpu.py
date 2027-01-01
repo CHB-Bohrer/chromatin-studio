@@ -434,7 +434,7 @@ class Chain:
 
 def run(chain, *, warmup_steps, production_steps, sample_every, cutoffs_nm, log=print, label="",
         monomer_separations=101, far_sep=None, far_bin_nm=2.0, far_max_nm=120.0, chunk=20000,
-        monomer_cutoffs_nm=(), checkpoint=None, checkpoint_s=600.0, series_fn=None):
+        monomer_cutoffs_nm=(), checkpoint=None, checkpoint_s=600.0, series_fn=None, sums_fn=None):
     """Warm up, then sample. Returns the arrays of chain_gpu.run plus the extra accumulators.
 
     ``checkpoint``: a file path. The run saves its whole state there every ``checkpoint_s`` seconds
@@ -452,6 +452,11 @@ def run(chain, *, warmup_steps, production_steps, sample_every, cutoffs_nm, log=
     ``series_fn``: a function of the positions (B, N, 3) that returns (B, K) values. It is called at
     every sample and the values come back as ``observable_series`` (samples, B, K), for checks that
     need a time series of an observable per replica (split R-hat).
+
+    ``sums_fn``: a function of the positions that returns an array. It is called at every sample and
+    its values are added up per half of the production; they come back as ``observable_sums``
+    (2, ...) and are part of the saved state. For records too large to keep per sample (contacts
+    sorted by position in the sphere). Like ``series_fn`` it only reads the positions.
     """
     p = chain.p
     nm = p["nm_per_unit"]
@@ -476,6 +481,10 @@ def run(chain, *, warmup_steps, production_steps, sample_every, cutoffs_nm, log=
     if series_fn is not None:
         obs_series = np.zeros((n_samples,) + np.shape(series_fn(chain.x)))
         state["obs_series"] = obs_series
+    obs_sums = None
+    if sums_fn is not None:
+        obs_sums = np.zeros((2,) + np.shape(sums_fn(chain.x)))
+        state["obs_sums"] = obs_sums
     # A run with one kind of start keeps the key it had before starts could differ, so its saved states stay valid.
     mixed = [] if np.all(chain.start_fraction == chain.start_fraction[0]) else [chain.start_fraction.tolist()]
     key = np.array(json.dumps([chain.B, chain.N, warmup_steps, production_steps, sample_every, list(cutoffs_nm), chain.seed,
@@ -535,6 +544,8 @@ def run(chain, *, warmup_steps, production_steps, sample_every, cutoffs_nm, log=
             _sample_monomer_contacts(chain.x, p["group"], mcut2, mono_contacts)
         if obs_series is not None:
             obs_series[s] = series_fn(chain.x)
+        if obs_sums is not None:
+            obs_sums[half] += sums_fn(chain.x)
         samples[half] += 1
         if (s + 1) % max(1, n_samples // 5) == 0:
             lm, lx = chain.bond_stats()
@@ -556,4 +567,4 @@ def run(chain, *, warmup_steps, production_steps, sample_every, cutoffs_nm, log=
                 separation_hist=sep_hist,
                 monomer_contacts=(sym(mono_contacts) / total).astype(np.float32),
                 monomer_cutoffs_nm=np.array(monomer_cutoffs_nm),
-                observable_series=obs_series, list_max=chain.list_max)
+                observable_series=obs_series, observable_sums=obs_sums, list_max=chain.list_max)
