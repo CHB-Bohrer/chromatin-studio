@@ -15,6 +15,11 @@ shared with every study. For each model of MAIN_DIR/polymer-match.json this scri
   standard errors at most 1% of the value; such a difference is printed and belongs next to the
   number wherever it is reported. The comparison of starting states has no such route.
 
+Every comparison (second half against first half, two kinds of start, half step, doubled chain,
+and the two kinds of start inside a companion case) is passed to ``sampling.grade`` as one record
+per observable with its degrees of freedom, and is held to the standard's limit for that number of
+replicas (Student's t, version 1.2: ``sampling.z_limit``). No limit is computed here.
+
 The half-step and the doubled case are companion cases (docs/RESEARCH_GRADE.md, "Companion cases").
 Each must show that it is equilibrated in itself: replicas from two kinds of start
 (``polymer_match.py --start-fraction 0.85 1.3``) that begin apart and end together, second half
@@ -45,6 +50,7 @@ import os
 import sys
 
 import numpy as np
+from scipy import optimize, stats
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
 sys.path.insert(0, REPO)
@@ -107,10 +113,43 @@ def observables(model, max_kb, cutoff):
     return out, halves
 
 
-def z_limit(tests):
-    """The standard's limit for the worst of ``tests`` observables (sampling._z_criterion)."""
-    block = sampling.grade(drift_z=0.0, tests=tests)
-    return float(next(c for c in block["criteria"] if c["id"] == "stationarity")["required"].split("<=")[1])
+def detectable(limit, degrees_of_freedom=None, power=0.8):
+    """The true difference, in standard errors, that a comparison with this limit finds with probability ``power``.
+
+    With few replicas the statistic follows a noncentral t: 6 standard errors for 4 against 4
+    replicas (6 degrees of freedom) and 15 observables, 3.8 for many replicas."""
+    if degrees_of_freedom is None:
+        return float(limit + stats.norm.isf(1 - power))
+    def miss(delta):                                                            # the far tail is negligible and can come back as nan
+        return float(stats.nct.sf(limit, degrees_of_freedom, delta)
+                     + np.nan_to_num(stats.nct.cdf(-limit, degrees_of_freedom, delta))) - power
+    low, high, step = 0.0, float(limit), 0.25 * float(limit) + 0.25
+    while miss(high) < 0:                                                       # walk up: far out the noncentral t is not finite
+        low, high = high, high + step
+    return float(optimize.brentq(miss, low, high))
+
+
+def drift_records(halves):
+    """Second half against first half per observable: z over replicas and its degrees of freedom (replicas - 1)."""
+    records = []
+    for name, h in halves.items():
+        diff = np.asarray(h[1]) - np.asarray(h[0])
+        se = diff.std(ddof=1) / np.sqrt(len(diff)) if len(diff) > 2 else 0.0
+        records.append({"observable": name, "z": float(diff.mean() / se) if se > 0 else None,
+                        "degrees_of_freedom": len(diff) - 1 if se > 0 else None})
+    return records
+
+
+def worst_against_limit(records, tests):
+    """The record with the largest |z| / own limit (standard 1.2: each record is held to its own limit)."""
+    best = None
+    for r in records:
+        if r.get("z") is None:
+            continue
+        limit = sampling.z_limit(tests, r.get("degrees_of_freedom"))
+        if best is None or abs(r["z"]) / limit > best[2]:
+            best = (abs(float(r["z"])), limit, abs(r["z"]) / limit)
+    return best
 
 
 def start_ensemble_for(model, mM, walks=64):
@@ -157,8 +196,8 @@ def companion_checks(model, max_kb, cutoff, ensemble=None, relevant=RELEVANT_CHA
         k = names.index(name)
         stat = lambda v: (sampling.replica_stats(v[fam]), sampling.replica_stats(v[~fam]))
         (fa, fb), (ea, eb) = stat(first[:, k]), stat(values)
-        begin = sampling.compare(fa["mean"], fa["sem"], fb["mean"], fb["sem"])
-        end = sampling.compare(ea["mean"], ea["sem"], eb["mean"], eb["sem"])
+        begin = sampling.compare(fa["mean"], fa["sem"], fb["mean"], fb["sem"], fa["n"], fb["n"])
+        end = sampling.compare(ea["mean"], ea["sem"], eb["mean"], eb["sem"], ea["n"], eb["n"])
         start = dict(ensemble["observables"][name]) if ensemble else begin
         scale = 0.5 * (abs(ea["mean"]) + abs(eb["mean"]))                       # relative to the equilibrium value
         apart = abs(start["difference"]) > 0 and start["z"] is not None and abs(start["z"]) >= sampling.MAX_Z
@@ -167,30 +206,43 @@ def companion_checks(model, max_kb, cutoff, ensemble=None, relevant=RELEVANT_CHA
                    start_over_value=start["difference"] / scale if scale > 0 else None,
                    start_sem_over_value=start["combined_sem"] / scale if scale > 0 else None,
                    end_difference=end["difference"], end_z=end["z"], end_relative_sem=end["relative_combined_sem"],
+                   end_degrees_of_freedom=end["degrees_of_freedom"],
                    begins_apart=bool(apart), power=(end["combined_sem"] / abs(start["difference"])) if apart else None,
                    rhat=sampling.split_rhat(blocks[:, :, k]))
         if name in halves:
             diff = halves[name][1] - halves[name][0]
             se = diff.std(ddof=1) / np.sqrt(len(diff))
             row["drift_z"] = float(diff.mean() / se) if se > 0 else None
+            row["drift_degrees_of_freedom"] = len(diff) - 1
         rows[name] = row
     worst = lambda key: max((abs(r[key]) for r in rows.values() if r.get(key) is not None), default=None)
-    limit = z_limit(len(rows))
-    for r in rows.values():
-        r["detectable_relative"] = (limit + 0.84) * r["end_relative_sem"]       # 80% power at the limit in force
+    tests = len(rows)
+    for r in rows.values():                                                     # standard 1.2: each comparison has its own limit
+        r["end_limit"] = sampling.z_limit(tests, r["end_degrees_of_freedom"])
+        if r.get("drift_z") is not None:
+            r["drift_limit"] = sampling.z_limit(tests, r["drift_degrees_of_freedom"])
+        r["detectable_relative"] = detectable(r["end_limit"], r["end_degrees_of_freedom"]) * r["end_relative_sem"]
         r["precise"] = bool(r["end_relative_sem"] <= sampling.MAX_PRECISION_RATIO * relevant)
+    ends_apart = [n for n, r in rows.items() if r["end_z"] is None or abs(r["end_z"]) > r["end_limit"]]
+    drifting = [n for n, r in rows.items() if r.get("drift_z") is not None and abs(r["drift_z"]) > r["drift_limit"]]
+    limits = lambda key: [r[key] for r in rows.values() if r.get(key) is not None]
     tested = [n for n, r in rows.items() if r["begins_apart"] and r["power"] <= sampling.MAX_PRECISION_RATIO and r["precise"]]
     imprecise = [n for n, r in rows.items() if r["begins_apart"] and n not in tested]
     out = dict(start_fractions=sorted(set(fractions.tolist())), replicas_per_start=[int(fam.sum()), int((~fam).sum())],
-               observables=rows, start_z=worst("end_z"), drift_z=worst("drift_z"), rhat=worst("rhat"), z_limit=limit,
+               observables=rows, start_z=worst("end_z"), drift_z=worst("drift_z"), rhat=worst("rhat"),
+               start_limit=[min(limits("end_limit")), max(limits("end_limit"))],
+               drift_limit=[min(limits("drift_limit")), max(limits("drift_limit"))] if limits("drift_limit") else None,
+               ends_apart=ends_apart, drifting=drifting,
                begin_apart=[n for n, r in rows.items() if r["begins_apart"]], tested=tested,
                begin_together=[n for n, r in rows.items() if not r["begins_apart"]],
                imprecise=imprecise, relevant_change=relevant,
                start_source="64-walk ensemble" if ensemble else "the run's own first sample",
                start_ensemble=ensemble["settings"] if ensemble else None)
     out["failed"] = [text for text, bad in (
-        (f"the two kinds of start end {out['start_z']:.2f} standard errors apart (limit {limit:.2f})", out["start_z"] is None or out["start_z"] > limit),
-        (f"second half against first half {out['drift_z']:.2f} (limit {limit:.2f})", out["drift_z"] is not None and out["drift_z"] > limit),
+        ("the two kinds of start end apart in " + ", ".join(
+            f"{n} ({rows[n]['end_z']:+.2f}, allowed {rows[n]['end_limit']:.2f})" for n in ends_apart), bool(ends_apart)),
+        ("second half against first half differs in " + ", ".join(
+            f"{n} ({rows[n]['drift_z']:+.2f}, allowed {rows[n]['drift_limit']:.2f})" for n in drifting), bool(drifting)),
         (f"split R-hat {out['rhat']:.3f} above {sampling.MAX_RHAT:g}", out["rhat"] is not None and out["rhat"] > sampling.MAX_RHAT),
         ("no compared observable begins apart with enough precision for the start test to count", not tested),
         (f"the start test could not have failed (standard error of the families' difference above "
@@ -206,7 +258,7 @@ def worst_z(main, other):
     for name in main:
         if name in other:
             sm, so = sampling.replica_stats(main[name]), sampling.replica_stats(other[name])
-            rows[name] = sampling.compare(so["mean"], so["sem"], sm["mean"], sm["sem"])
+            rows[name] = sampling.compare(so["mean"], so["sem"], sm["mean"], sm["sem"], so["n"], sm["n"])
     zs = [abs(r["z"]) for r in rows.values() if r["z"] is not None]
     return (max(zs) if zs else None), rows
 
@@ -234,12 +286,20 @@ def ratio_records(main, double, max_kb, cutoff, numerator="coarse_walled", denom
             if name.startswith("P ") and name in den:
                 a, b = sampling.replica_stats(num[name]), sampling.replica_stats(den[name])
                 value = a["mean"] / b["mean"]
-                out[name] = (value, value * float(np.hypot(a["sem"] / a["mean"], b["sem"] / b["mean"])))
+                parts = [((a["sem"] / a["mean"]) ** 2, a["n"]), ((b["sem"] / b["mean"]) ** 2, b["n"])]   # relative variances
+                out[name] = (value, value * float(np.sqrt(sum(v for v, n in parts))), parts)
         return out
     small, large = ratio(main), ratio(double)
-    return [{"observable": f"ratio {name[2:]}", "ratio_main": small[name][0], "ratio_double": large[name][0],
-             **sampling.compare(large[name][0], large[name][1], small[name][0], small[name][1])}
-            for name in small if name in large]
+    records = []
+    for name in small:
+        if name in large:
+            record = {"observable": f"ratio {name[2:]}", "ratio_main": small[name][0], "ratio_double": large[name][0],
+                      **sampling.compare(large[name][0], large[name][1], small[name][0], small[name][1])}
+            parts = small[name][2] + large[name][2]                            # four runs: Welch-Satterthwaite over all of them
+            spread = sum(v * v / (n - 1) for v, n in parts if n > 1)
+            record["degrees_of_freedom"] = float(sum(v for v, n in parts) ** 2 / spread) if spread > 0 else None
+            records.append(record)
+    return records
 
 
 def small_difference_text(entry):
@@ -277,13 +337,16 @@ def grade_ratio(D, double, graded, cutoff, numerator="coarse_walled", denominato
     if records:
         criterion = next(c for c in sampling.grade(size_checks=records, tests=len(records))["criteria"] if c["id"] == "system_size")
         accepted = {e["observable"] for e in criterion.get("small_differences", ())}
-        limit, passing, met = z_limit(len(records)), True, criterion["status"] == "met"
+        passing, met = True, criterion["status"] == "met"
         for r in records:
+            limit = sampling.z_limit(len(records), r.get("degrees_of_freedom"))
             ok = (r["z"] is not None and abs(r["z"]) <= limit) or r["observable"] in accepted
+            r["limit"] = limit
             passing = passing and ok
             r["met"], r["met_up_to_here"] = bool(ok), bool(passing)
             lines.append(f"{r['observable']:16s} {r['ratio_main']:.3f} -> {r['ratio_double']:.3f} in the doubled system "
-                         f"({100 * r['relative_difference']:+.2f}% +/- {100 * r['relative_combined_sem']:.2f}%, z {r['z']:+.2f})"
+                         f"({100 * r['relative_difference']:+.2f}% +/- {100 * r['relative_combined_sem']:.2f}%, z {r['z']:+.2f}, "
+                         f"allowed {limit:.2f})"
                          f"{'' if ok else '   differs'}")
     if not (ready and records and met):
         unmet.append("system_size")
@@ -333,12 +396,8 @@ def main():
         elif max_kb is None:
             max_kb = float(model["replica"]["bins_kb"][-1][1])
         obs, halves = observables(model, max_kb, cutoff)
-        drift = {}
-        for key, h in halves.items():
-            diff = h[1] - h[0]
-            se = diff.std(ddof=1) / np.sqrt(len(diff)) if len(diff) > 2 else 0.0
-            drift[key] = float(diff.mean() / se) if se > 0 else None
-        zs = [abs(z) for z in drift.values() if z is not None]
+        drifts = drift_records(halves)
+        drift = {r["observable"]: r["z"] for r in drifts}
         series = np.array(model["replica"]["contacts_per_bead"])
         diag = sampling.series_diagnostics(series, sample_interval=model.get("sample_every", 1))
         checks, detail, companions, notes, records = {}, {}, {}, [], {}
@@ -346,8 +405,8 @@ def main():
             if name in other["models"] and "replica" in other["models"][name]:
                 z, rows = worst_z(obs, observables(other["models"][name], max_kb, cutoff)[0])
                 checks[key], detail[key] = z, rows
+                records[key] = difference_records(rows)
                 if key in COMPANIONS:
-                    records[key] = difference_records(rows)
                     companion = other["models"][name]
                     ensemble = None
                     if len(set(companion["replica"].get("start_fraction", []))) == 2 and not a.no_ensemble:
@@ -369,7 +428,8 @@ def main():
         block = sampling.grade(kind="steady_state", scale=a.scale, tau=tau, tau_source="measured" if rel else None,
                                tau_resolved=resolved, burn_in=burn, production=prod, replicas=model["replicas"],
                                independent_starts=True, reference=name in REFERENCES,
-                               drift_z=max(zs) if zs else None, rhat=diag["rhat"], start_z=checks.get("starts"),
+                               drift_checks=drifts if any(r["z"] is not None for r in drifts) else None, rhat=diag["rhat"],
+                               start_checks=records.get("starts"),
                                timestep_checks=records.get("time_step"), size_checks=records.get("system_size"),
                                tests=max(1, len(obs)),
                                largest_separation_kb=max_kb, equilibrated_to_kb=eq_to,
@@ -389,12 +449,14 @@ def main():
         print(f"   largest separation {max_kb:g} kb, tau {tau_text}, "
               f"burn-in {burn:,} and production {prod:,} steps, {model['replicas']} replicas, equilibrated to {eq_to} kb")
         for key in detail:
-            zs_key = [abs(r["z"]) for r in detail[key].values() if r["z"] is not None]
-            print(f"   {key}: worst |z| {max(zs_key):.2f} over {len(detail[key])} observables" if zs_key else f"   {key}: no error estimate")
+            top = worst_against_limit(detail[key].values(), max(1, len(obs)))
+            print(f"   {key}: worst |z| against its own limit {top[0]:.2f} (allowed {top[1]:.2f}) over {len(detail[key])} observables"
+                  if top else f"   {key}: no error estimate")
             c = companions.get(key)
             if c:
                 print(f"      its own two kinds of start ({c['replicas_per_start'][0]} + {c['replicas_per_start'][1]} replicas): end "
-                      f"{c['start_z']:.2f} apart (limit {c['z_limit']:.2f}), halves {c['drift_z']:.2f}, split R-hat {c['rhat']:.3f}; "
+                      f"{c['start_z']:.2f} apart (allowed {c['start_limit'][0]:.2f} to {c['start_limit'][1]:.2f}), halves {c['drift_z']:.2f} "
+                      f"(allowed {(c['drift_limit'] or [0, float('nan')])[1]:.2f}), split R-hat {c['rhat']:.3f}; "
                       f"{len(c['begin_apart'])} of {len(c['observables'])} observables begin apart, {len(c['tested'])} with enough precision")
                 e = c.get("start_ensemble")
                 print("      starting difference from " + (f"{e['walks_per_start']} walks per family ({e['generator']}, seed {e['seed']}, start fractions "
@@ -405,7 +467,7 @@ def main():
                     begin = "" if not e else (f"start {100 * (r['start_over_value'] or 0.0):+8.2f}% +/- {100 * (r['start_sem_over_value'] or 0.0):.2f}% "
                                               f"{'apart   ' if r['begins_apart'] else 'together'}   ")
                     print(f"         {obs_name:13s} {begin}first sample {100 * (r['first_relative'] or 0.0):+8.2f}% (z {first_z})   "
-                          f"end z {r['end_z']:+5.2f} (s.e. {100 * r['end_relative_sem']:.2f}%, detectable {100 * r['detectable_relative']:.1f}%"
+                          f"end z {r['end_z']:+5.2f} of {r['end_limit']:.2f} (s.e. {100 * r['end_relative_sem']:.2f}%, detectable {100 * r['detectable_relative']:.1f}%"
                           f"{'' if r['precise'] else ', too imprecise'})   power {power}   R-hat {r['rhat']:.3f}")
                 if c["begin_together"]:
                     print(f"      begin together, so the start test adds nothing there (halves, split R-hat and the measured relaxation "
