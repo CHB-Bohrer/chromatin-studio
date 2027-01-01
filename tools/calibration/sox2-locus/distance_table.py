@@ -28,14 +28,16 @@ separation the study records, for runs that are finished or still going:
   Student's t for their small number. Taken separation by separation with errors over two
   replicas per start, a chain that matches perfectly would have failed in about three
   cases out of four (simulated with independent separations).
-  Both limits are printed: Student's t, which the verdict uses, and the normal limit of
-  the standard as it stands (2.61 for five separations), with a line that says whether
-  the outcome depends on the choice.
+  Both limits are printed: Student's t, which the verdict uses and which the standard
+  itself uses since version 1.2 (owner's choice of 2027-01-01; the limit comes from
+  ``sampling.z_limit``), and the normal limit it had before (2.61 for five separations),
+  with a line that says whether the outcome depends on the choice.
 
 Read-only, one process, writes nothing. Files of a running job are opened with full
 sharing (``relaxation_peek.read_shared``), so reading here cannot make the job's next save
-fail on Windows. It needs numpy, scipy and this folder's ``relaxation_peek.py``; nothing else of
-the repository is imported, so it can be run next to jobs started from another checkout.
+fail on Windows. It needs numpy, scipy, this folder's ``relaxation_peek.py`` and the standard's limit
+(``chromatin_studio.sampling.z_limit``, taken from the checkout this file lies in); nothing of the
+study or the engine is imported, so it can be run next to jobs started from another checkout.
 
 Everything printed about unfinished or short runs is PRELIMINARY: a reading for deciding
 whether to go on, not a result. The sampling label of a result is the study report's.
@@ -51,7 +53,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from relaxation_peek import load, read_shared  # noqa: E402
+from chromatin_studio import sampling  # noqa: E402  (the standard's limit; from this checkout, not the run's)
 
 REFERENCE = Path(__file__).resolve().parents[3] / "references" / "large-chain" / "chain-70k-statistics.json"
 RULE_FROM, RULE_TO = 2, 50            # beads: the separations the verdict rests on
@@ -100,18 +104,15 @@ def blocks(record, separations):
     return [part.mean(axis=0) for part in np.array_split(values, BLOCKS)]
 
 
-def allowed(tests, freedom):
-    """Largest |difference / error| allowed at one of ``tests`` separations tested together.
+def limits(tests, freedom):
+    """Largest |difference / error| allowed at one of ``tests`` separations tested together, per separation.
 
-    The project standard's rule for several observables (``sampling._z_criterion``): the worst one may use
-    the two-sided level of ``RULE_Z`` standard errors shared among them. With errors from a handful of
-    blocks the statistic follows Student's t, not the normal distribution, so the limit is taken from t
-    with the blocks' degrees of freedom (Welch); for many blocks it tends to the standard's own limit
-    (2.61 for five separations).
+    The project standard's own limit (``chromatin_studio.sampling.z_limit``, version 1.2): the worst of
+    several observables may use the two-sided level of two standard errors shared among them, and with
+    errors from a handful of blocks the limit is Student's t quantile at the comparison's degrees of
+    freedom (Welch). This file keeps no copy of the rule.
     """
-    from scipy import stats
-    level = stats.norm.sf(RULE_Z) / max(1, int(tests))
-    return stats.t.isf(level, np.maximum(np.asarray(freedom, dtype=float), 1.0))
+    return np.array([sampling.z_limit(tests, max(1.0, float(f))) for f in np.atleast_1d(np.asarray(freedom, dtype=float))])
 
 
 def difference(first, second):
@@ -302,7 +303,7 @@ def main(argv=None):
     worst = max(tested, key=lambda k: abs(mean[k] - 1.0))
     outcomes.append(("large chain", bool(abs(mean[worst] - 1.0) <= RULE_REFERENCE),
                      f"largest deviation {100 * (mean[worst] - 1.0):+.1f}% at {separations[worst]} beads"))
-    normal = float(allowed(len(tested), 1e12))     # the same shared level with the normal distribution (many samples)
+    normal = float(sampling.z_limit(len(tested)))  # the same shared level with the normal distribution (the limit before version 1.2)
     normal_met = []
     for name, statistic, freedom, missing in (
             ("whole-sphere chain", sphere_z, sphere_freedom, f"no whole-sphere runs with samples, or a replica with fewer than {2 * BLOCKS} recorded blocks"),
@@ -310,7 +311,7 @@ def main(argv=None):
         if statistic is None or not np.all(np.isfinite(statistic[tested])):
             outcomes.append((name, None, missing))
             continue
-        limit = allowed(len(tested), freedom)
+        limit = limits(len(tested), freedom)
         worst = max(tested, key=lambda k: abs(statistic[k]) / limit[k])
         largest = max(tested, key=lambda k: abs(statistic[k]))
         normal_met.append(bool(abs(statistic[largest]) <= normal))

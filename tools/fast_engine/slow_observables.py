@@ -15,6 +15,11 @@ research-grade standard (chromatin_studio.sampling):
     separate territories);
   * second half against first half, the two kinds of start against each
     other, and split R-hat, for every engine;
+  * every "within 2 standard errors" uses the limit of the standard itself
+    (``sampling.z_limit``): the level shared among the tested observables and,
+    since the errors come from a few replicas, Student's t for the degrees of
+    freedom of that comparison (standard version 1.2). The tool has no limit
+    of its own;
   * chain observables at a genomic separation are graded only up to the
     separation whose measured relaxation time (1/e of the separation-vector
     autocorrelation) fits 5 times into the burn-in and 10 times into the
@@ -55,7 +60,6 @@ import time
 from pathlib import Path
 
 import numpy as np
-from scipy import stats
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from chromatin_studio import checkpoint, sampling                    # noqa: E402
@@ -300,8 +304,12 @@ def extruder_alone(config, intervals, time_units, runs, seed=1):
             "expected_unload_rate": float(cohesin["count"]) * float(cohesin["off_rate"]), "intervals": out}
 
 
-def _z_limit(tests):
-    return sampling.MAX_Z if tests <= 1 else float(stats.norm.isf(stats.norm.sf(sampling.MAX_Z) / tests))
+def _worse(records, tests):
+    """Of several records of one observable, the one closest to (or furthest beyond) its own limit."""
+    records = [record for record in records if record.get("z") is not None and math.isfinite(record["z"])]
+    if not records:
+        return None
+    return max(records, key=lambda r: abs(r["z"]) / sampling.z_limit(tests, r.get("degrees_of_freedom")))
 
 
 def analyse(folder, config, engines, plan, allowed=0.10):
@@ -376,9 +384,11 @@ def analyse(folder, config, engines, plan, allowed=0.10):
             groups = [means[kinds == kind] for kind in STARTS]
             if all(len(group) >= 2 for group in groups):
                 a, b = (sampling.replica_stats(group) for group in groups)
-                row["start_z"] = sampling.compare(a["mean"], a["sem"], b["mean"], b["sem"])["z"]
+                start = sampling.compare(a["mean"], a["sem"], b["mean"], b["sem"], a["n"], b["n"])
+                row["start_z"], row["start_degrees_of_freedom"] = start["z"], start["degrees_of_freedom"]
             else:
-                row["start_z"] = None
+                row["start_z"] = row["start_degrees_of_freedom"] = None
+            row["replicas"] = int(values.shape[0])
             row["graded"] = graded(key)
             diagnostics[engine][key] = row
     report["observables"] = diagnostics
@@ -392,22 +402,29 @@ def analyse(folder, config, engines, plan, allowed=0.10):
         rows = diagnostics.get(engine)
         if engine == reference or not rows or not base:
             continue
-        compared, headline = {}, []
+        compared, headline, records = {}, [], {}
         for key, row in rows.items():
             other = base.get(key)
             if other is None or row["sem"] is None or other["sem"] is None:
                 continue
-            result = sampling.compare(row["mean"], row["sem"], other["mean"], other["sem"])
+            result = sampling.compare(row["mean"], row["sem"], other["mean"], other["sem"],
+                                      row["replicas"], other["replicas"])
+            records[key] = {**result, "observable": key}
             scale = abs(other["mean"])
             ratio = result["combined_sem"] / (allowed * scale) if scale > 0 else None
             compared[key] = {"mean": row["mean"], "reference": other["mean"], "z": result["z"],
+                             "degrees_of_freedom": result["degrees_of_freedom"],
                              "relative_difference": (row["mean"] - other["mean"]) / scale if scale > 0 else None,
                              "relative_standard_error": result["combined_sem"] / scale if scale > 0 else None,
                              "precision_ratio": ratio, "graded": row["graded"]}
             if row["graded"] and scale > 0:
                 headline.append(key)
         tests = max(1, len(headline))
-        limit = _z_limit(tests)
+        # The limit of each comparison comes from the standard alone: the shared level among the
+        # tested observables, and Student's t for the degrees of freedom of that comparison.
+        for key in headline:
+            compared[key]["z_limit"] = sampling.z_limit(tests, compared[key]["degrees_of_freedom"])
+        limits = [compared[key]["z_limit"] for key in headline]
         z_worst = worst(compared[key]["z"] for key in headline)
         name = engine.split(":")[0]
         same_family = name == reference.split(":")[0]
@@ -416,21 +433,31 @@ def analyse(folder, config, engines, plan, allowed=0.10):
             waived["time_step"] = "both engines use the same time step; this comparison is between engines"
         git = _git_state()
         both = [rows, base]
+        # Drift and starts: one record per observable, the one of the two engines that is closer
+        # to its own limit, so the shared level is divided among the observables as before.
+        drift_checks = [record for record in (_worse(
+            [{"observable": key, "z": table[key]["drift_z"], "degrees_of_freedom": table[key]["drift_degrees_of_freedom"]}
+             for table in both], tests) for key in headline) if record]
+        start_checks = [record for record in (_worse(
+            [{"observable": key, "z": table[key]["start_z"], "degrees_of_freedom": table[key]["start_degrees_of_freedom"]}
+             for table in both], tests) for key in headline) if record]
         block = sampling.grade(
             kind="steady_state", scale="research", tau=tau, tau_source="analytical", burn_in=burn, production=production,
             replicas=min(report["replicas"][engine], report["replicas"][reference]), independent_starts=True,
-            drift_z=worst(table[key]["drift_z"] for table in both for key in headline),
-            start_z=worst(table[key]["start_z"] for table in both for key in headline),
+            drift_checks=drift_checks, start_checks=start_checks,
             rhat=worst(table[key]["rhat"] for table in both for key in headline),
             # For a larger reaction interval of the same engine, the comparison with the
             # smaller interval is the time-discretisation check itself.
-            timestep_z=z_worst if same_family else None, tests=tests,
+            timestep_checks=[records[key] for key in headline] if same_family else None, tests=tests,
             equilibrated_to_kb=scope.get("equilibrated_to_kb"),
             precision_ratio=worst(compared[key]["precision_ratio"] for key in headline),
             provenance_clean=git["clean"], not_applicable=waived)
-        flagged = [key for key in headline if compared[key]["z"] is not None and abs(compared[key]["z"]) > limit]
+        flagged = [key for key in headline
+                   if compared[key]["z"] is not None and abs(compared[key]["z"]) > compared[key]["z_limit"]]
         report["engine_reports"][engine] = {
-            "against": reference, "observables": compared, "headline": headline, "z_limit": limit,
+            "against": reference, "observables": compared, "headline": headline,
+            "z_limit_range": [min(limits), max(limits)] if limits else None,
+            "z_limit_normal": sampling.z_limit(tests),
             "largest_z": z_worst, "flagged": flagged, "consistent": not flagged, "sampling": block}
     report["provenance"] = {**_git_state(), "source_sha256": sorted({run["meta"]["source_sha256"] for found in runs.values() for run in found}),
                             "config_sha256": sorted({run["meta"]["config_sha256"] for found in runs.values() for run in found}),
@@ -454,6 +481,15 @@ def _git_state():
         return {"commit": None, "clean": None}
 
 
+def _limits_text(entry):
+    limits = entry.get("z_limit_range")
+    if not limits:
+        return "no limit"
+    low, high = limits
+    text = f"limit {low:.2f}" if round(low, 2) == round(high, 2) else f"limits {low:.2f} to {high:.2f}"
+    return text + f" from Student's t for the replicas behind each comparison; {entry['z_limit_normal']:.2f} for many replicas"
+
+
 def print_report(report):
     print(f"\n{report['model']}: extruder lifetime {report['extruder_lifetime']:.0f} time units; burn-in "
           f"{report['burn_in'] / report['extruder_lifetime']:.1f} and production "
@@ -474,8 +510,14 @@ def print_report(report):
     for engine, entry in report["engine_reports"].items():
         print(f"\n{engine} against {entry['against']}: {'consistent' if entry['consistent'] else 'DIFFERENT'}"
               f" (largest |z| {entry['largest_z'] if entry['largest_z'] is None else round(entry['largest_z'], 2)} of "
-              f"{len(entry['headline'])} tested observables, limit {entry['z_limit']:.2f}); "
+              f"{len(entry['headline'])} tested observables, {_limits_text(entry)}); "
               f"{entry['sampling']['summary']}")
+        for criterion in entry["sampling"].get("criteria", []):
+            for small in criterion.get("small_differences") or []:
+                print(f"  {criterion['id']}: {small['observable']} differs clearly but by less than "
+                      f"{100 * sampling.SMALL_DIFFERENCE:g}% ({100 * small['relative_difference']:+.2f}% ± "
+                      f"{100 * small['relative_combined_sem']:.2f}%, z {small['z']:+.2f}); the standard accepts it, "
+                      "report it with the number")
         for key, row in entry["observables"].items():
             z = "   n/a" if row["z"] is None else f"{row['z']:+6.2f}"
             relative = "" if row["relative_difference"] is None else (
