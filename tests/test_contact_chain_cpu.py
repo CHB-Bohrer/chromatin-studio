@@ -221,12 +221,13 @@ class CompanionChecks(unittest.TestCase):
     def test_families_that_end_apart_fail(self):
         c = self.grade.companion_checks(self.model(shift=0.05), 5, "32.0")
         self.assertFalse(c["equilibrated"])
-        self.assertGreater(c["start_z"], c["z_limit"])
+        self.assertGreater(c["start_z"], c["start_limit"][1])
+        self.assertTrue(c["ends_apart"])
 
     def test_drifting_run_fails(self):
         c = self.grade.companion_checks(self.model(trend=0.05), 5, "32.0")
         self.assertFalse(c["equilibrated"])
-        self.assertTrue(c["drift_z"] > c["z_limit"] or c["rhat"] > 1.1)
+        self.assertTrue(c["drifting"] or c["rhat"] > 1.1)
 
     def test_one_kind_of_start_is_not_a_companion_check(self):
         self.assertIsNone(self.grade.companion_checks(self.model(starts=(0.85,)), 5, "32.0"))
@@ -263,7 +264,22 @@ class CompanionChecks(unittest.TestCase):
         self.assertEqual(sorted(strict["imprecise"]), sorted(strict["begin_apart"]))
         row = strict["observables"]["R2 3 kb"]
         self.assertFalse(row["precise"])
-        self.assertAlmostEqual(row["detectable_relative"], (strict["z_limit"] + 0.84) * row["end_relative_sem"])
+        self.assertAlmostEqual(row["detectable_relative"],
+                               self.grade.detectable(row["end_limit"], row["end_degrees_of_freedom"]) * row["end_relative_sem"])
+
+    def test_few_replicas_are_held_to_student_t_limits(self):
+        """Standard 1.2: 4 against 4 replicas have about 6 degrees of freedom, and the limit is the t quantile."""
+        from chromatin_studio import sampling
+        c = self.grade.companion_checks(self.model(), 5, "32.0")
+        row = c["observables"]["R2 3 kb"]
+        self.assertTrue(3 <= row["end_degrees_of_freedom"] <= 6)
+        self.assertAlmostEqual(row["end_limit"], sampling.z_limit(6, row["end_degrees_of_freedom"]))
+        self.assertGreater(row["end_limit"], sampling.z_limit(6))               # looser than the normal limit
+        self.assertEqual(c["observables"]["P 3 kb"]["drift_degrees_of_freedom"], 7)
+        self.assertAlmostEqual(self.grade.detectable(sampling.z_limit(15)), sampling.z_limit(15) + 0.8416, places=3)
+        self.assertAlmostEqual(self.grade.detectable(sampling.z_limit(15, 6), 6), 6.0, delta=0.1)   # checked by simulation
+        records = self.grade.drift_records({"P 2 kb": np.array([[1.0, 1.1, 0.9, 1.0], [1.0, 1.2, 0.8, 1.1]])})
+        self.assertEqual(records[0]["degrees_of_freedom"], 3)
 
     def test_size_check_of_the_ratio(self):
         """The ratio of the two chains in the doubled system against the main system, errors of all four runs carried."""
@@ -284,6 +300,7 @@ class CompanionChecks(unittest.TestCase):
         self.assertAlmostEqual(records[0]["relative_combined_sem"], 0.004 * 2 / np.sqrt(16), delta=0.001)
         records = self.grade.ratio_records(main, moved, 5, "32.0")
         self.assertGreater(abs(records[2]["z"]), 10)
+        self.assertTrue(14 < records[2]["degrees_of_freedom"] <= 28)        # four runs of 8 replicas
         self.assertAlmostEqual(records[2]["relative_difference"], -0.2, delta=0.03)
         del moved["models"]["fine"]
         self.assertIsNone(self.grade.ratio_records(main, moved, 5, "32.0"))
