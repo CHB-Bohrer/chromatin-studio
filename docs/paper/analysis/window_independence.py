@@ -209,8 +209,9 @@ def main():
             c = reports[COMPANION]["replicate"]["observables"]["cohesin_legs"]["rows"][identifier]
             z.append(sampling.compare(c["delta"][b], c["sem"][b], a["delta"][b], a["sem"][b])["z"])
         out["half_interval_z_replica_unit"] = max(abs(v) for v in z if v is not None)
-        # The standard's limit for the worst of several comparisons (sampling._z_criterion).
-        out["z_limit"] = float(stats.norm.isf(stats.norm.sf(sampling.MAX_Z) / len(z)))
+        # The standard's limit for the worst of several comparisons, without the small-sample
+        # allowance of version 1.2 (the stricter of the two limits).
+        out["z_limit"] = sampling.z_limit(len(z))
         out["z_comparisons"] = len(z)
         # Which significant entries of the scan are significant again in the companion, an independent
         # run of the same model (it differs only in the reaction interval)?

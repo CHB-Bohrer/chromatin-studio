@@ -38,9 +38,9 @@ import numpy as np
 from ..schema import jusuf2026_config
 from .core import ANALYTICAL, NUMERICAL, check, error_bar, figure, mean_sem, protein, series, source, validated
 from .. import sampling
+from .grade_records import drift_record, record_between, records
 from .run_sizing import (RunStore, VectorTracker, advance, backend, make_engine, precision_ratio, provenance,
-                         relaxation_table, replica_mean_sem, rouse_time, set_positions, source_hash, start_kind, tau_at,
-                         worst, z_between)
+                         relaxation_table, replica_mean_sem, rouse_time, set_positions, source_hash, start_kind, tau_at)
 
 REPO = Path(__file__).resolve().parents[2]
 REFERENCE = REPO / "references" / "large-chain" / "chain-70k-statistics.json"
@@ -350,14 +350,15 @@ def _sampling(params, summary, groups, companions, replica_r2, checks):
             values = np.array([o["r2_series"][str(series_key)][:samples] for o in group])
             found = sampling.series_diagnostics(values, group[0]["sample_interval"])
             entry.update(series_separation_kb=series_key, drift_z=found["drift_z"], rhat=found["rhat"], n_eff=found["n_eff"])
-            drift.append(found["drift_z"])
+            drift.append(drift_record(found, f"{key}: R2 at {series_key} kb"))
             rhats.append(found["rhat"])
             by_start = {}
             for o, row in zip(group, values):
                 by_start.setdefault(o.get("start", "walk"), []).append(float(row.mean()))
             if len(by_start) == 2:
-                entry["start_z"] = z_between(*by_start.values())
-                starts.append(entry["start_z"])
+                found_start = record_between(*by_start.values(), f"{key}: R2 at {series_key} kb")
+                entry["start_z"] = None if found_start is None else found_start["z"]
+                starts.append(found_start)
         details[key] = entry
         if tau and entry["production"]:
             ratio = entry["production"] / tau
@@ -371,10 +372,11 @@ def _sampling(params, summary, groups, companions, replica_r2, checks):
         limit = partner["onset_separation"] or 0
         separations = np.array(partner["separations"])
         for index in [k for k, s in enumerate(separations) if s in (4, 8, 16, 32, 64) and s <= max(limit, 8)]:
-            step.append(z_between(replica_r2[key][:, index], replica_r2[companion["partner"]][:, index]))
-    worst_drift, tests = worst(drift)
-    worst_start, _ = worst(starts)
-    worst_step, _ = worst(step)
+            step.append(record_between(replica_r2[key][:, index], replica_r2[companion["partner"]][:, index],
+                                       f"{companion['partner']}: R2 at {int(separations[index])} kb"))
+    # One record per observable, each with its own degrees of freedom (standard 1.2); the number of
+    # drift comparisons stays the least number of tests every criterion shares its level among.
+    tests = len(records(drift) or [])
     chosen = details.get(limiting[1]) if limiting else None
     equilibrated = [entry["equilibrated"]["equilibrated_to_kb"] for entry in details.values()
                     if entry.get("equilibrated") and entry["equilibrated"]["equilibrated_to_kb"] is not None]
@@ -385,8 +387,8 @@ def _sampling(params, summary, groups, companions, replica_r2, checks):
         burn_in=None if chosen is None else chosen["burn_in"], production=None if chosen is None else chosen["production"],
         replicas=min((len(group) for group in groups.values()), default=None),
         independent_starts=True if groups else None,
-        drift_z=worst_drift, rhat=max((r for r in rhats if r is not None), default=None), start_z=worst_start,
-        timestep_z=worst_step, tests=max(1, tests),
+        drift_checks=records(drift), rhat=max((r for r in rhats if r is not None), default=None),
+        start_checks=records(starts), timestep_checks=records(step), tests=max(1, tests),
         largest_separation_kb=None if chosen is None else chosen["claim_separation_kb"],
         equilibrated_to_kb=min(equilibrated) if equilibrated else None,
         precision_ratio=precision_ratio(checks), provenance_clean=provenance(list(groups.values()), params["replicas"]),

@@ -42,7 +42,8 @@ from .. import influence, sampling, stability, surroundings
 from ..schema import jusuf2026_config, preset_config
 from .core import NUMERICAL, check, figure, matrix, series, source, validated
 from .run_sizing import (RunStore, advance, backend, make_engine, precision_ratio, provenance, replica_index, replica_mean_sem,
-                         set_positions, source_hash, worst, z_between)
+                         set_positions, source_hash, z_between)
+from .grade_records import drift_record, paired_drift_record, record_between, records
 
 STUDY = {
     "id": "region_influence",
@@ -631,36 +632,43 @@ def _domains(params, report, out):
 # --------------------------------------------------------------------------
 # Research scale: grading the CTCF scan, and the independent-arms domain test
 # --------------------------------------------------------------------------
-def _ctcf_sampling(params, case, report, group, companion_report, checks):
+def _own_differences(group, report, own):
+    """Paired difference of cohesin legs in each deleted site's own bin: ``{site: [replicate, window]}``."""
+    base = np.array([o["replicate"]["arms"][influence.BASELINE_ARM]["bins"]["cohesin_legs"] for o in group], dtype=float)
+    out = {}
+    for p in report["perturbations"]:
+        arm = np.array([o["replicate"]["arms"][p["id"]]["bins"]["cohesin_legs"] for o in group], dtype=float)
+        out[p["id"]] = (arm - base)[:, :, own[p["id"]]]
+    return out
+
+
+def _ctcf_sampling(params, case, report, group, companion_group, checks):
     """Grade of the CTCF scan: a paired design on a 1D lattice whose only memory is the cohesin
-    residence time, which the model fixes exactly."""
+    residence time, which the model fixes exactly.
+
+    Drift and the half-interval comparison are judged with the replicate as the unit. The scan's
+    matrix test counts every time window as a sample, but windows of one replicate are slightly
+    correlated (measured on the research-scale run: standard errors 4 to 11% too small), and the
+    standard asks for errors over replicas."""
     config, spec = setup(params, case)
     interval = float(spec["reaction_interval"])
     residence = 1.0 / float(config["cohesin"]["off_rate"])
     legs = report["observables"]["cohesin_legs"]["rows"]
     own = {p["id"]: min(_own_bins(report, p), key=lambda b, p=p: legs[p["id"]]["delta"][b]) for p in report["perturbations"]}
-    drift = []
-    for p in report["perturbations"]:
-        windows = legs[p["id"]].get("by_window")
-        if windows and len(windows) >= 4:
-            values = np.array([w[own[p["id"]]] for w in windows], dtype=float)
-            half = len(values) // 2
-            spread = math.sqrt(values[:half].var(ddof=1) / half + values[half:2 * half].var(ddof=1) / half)
-            drift.append((values[half:2 * half].mean() - values[:half].mean()) / spread if spread > 0 else None)
-    step = []
-    if companion_report is not None:
-        other = companion_report["observables"]["cohesin_legs"]["rows"]
-        for identifier, b in own.items():
-            a, c = legs[identifier], other.get(identifier)
-            if c and a["sem"][b] is not None and c["sem"][b] is not None:
-                step.append(sampling.compare(c["delta"][b], c["sem"][b], a["delta"][b], a["sem"][b])["z"])
-    worst_drift, tests = worst(drift)
-    worst_step, _ = worst(step)
+    names = {p["id"]: f"legs at site {p['source'][0]}" for p in report["perturbations"]}
+    mine = _own_differences(group, report, own)
+    drift = records([paired_drift_record(values, names[identifier]) for identifier, values in mine.items()])
+    step = None
+    if companion_group:
+        other = _own_differences(companion_group, report, own)
+        step = records([record_between(other[identifier].mean(axis=1), values.mean(axis=1), names[identifier])
+                        for identifier, values in mine.items()])
     control = next((c for c in checks if c["id"] == "ctcf_control_clean"), None)
-    return sampling.grade(
+    grade = sampling.grade(
         kind="paired", scale=params.get("scale_name"), tau=residence, tau_source="analytical",
         burn_in=spec["burn_in_steps"] * interval, production=spec["steps"] * interval,
-        replicas=len(group), independent_starts=True, drift_z=worst_drift, timestep_z=worst_step, tests=max(1, tests),
+        replicas=len(group), independent_starts=True, drift_checks=drift, timestep_checks=step,
+        tests=max(1, len(drift or [])),
         control_clean=None if control is None else bool(control["passed"]),
         provenance_clean=bool(group) and all(o.get("influence_sha256") for o in group)
         and len(group) >= int(params["replicas"]),
@@ -669,6 +677,8 @@ def _ctcf_sampling(params, case, report, group, companion_report, checks):
                       "renewed within one residence time",
             "system_size": "a 1D process on the lattice with frozen coordinates; no confining wall acts on it",
             "precision": "the checks are counts of detected sites, without an allowed deviation of a mean"})
+    grade["error_unit"] = "replicate"
+    return grade
 
 
 def _kept(run, values):
@@ -753,35 +763,36 @@ def _arms_sampling(params, group, table, companions, checks):
     for pair in PAIRS:
         values = np.array([_contacts(o, "baseline", pair)[:samples] for o in group], dtype=float)
         found = sampling.series_diagnostics(values, interval)
-        drift.append(found["drift_z"])
+        drift.append(drift_record(found, f"contacts {pair}"))
         rhats.append(found["rhat"])
         contact_times[pair] = {"tau_int": found["tau_int"], "resolved": found["tau_int_resolved"], "n_eff": found["n_eff"]}
     headline = _headline(table)
     kinds = [o.get("start", "walk") for o in group]
-    start = [z_between([d for d, k in zip(values, kinds) if k == kinds[0]], [d for d, k in zip(values, kinds) if k != kinds[0]])
-             for values in headline.values()] if len(set(kinds)) == 2 else []
+    start = [record_between([d for d, k in zip(values, kinds) if k == kinds[0]],
+                            [d for d, k in zip(values, kinds) if k != kinds[0]], name)
+             for name, values in headline.items()] if len(set(kinds)) == 2 else []
 
-    def against(key):
+    def against(key, label):
         runs = companions.get(key)
         if not runs:
             return None
         other = _headline(_arm_table(runs))
-        return worst([z_between(other[name], headline[name]) for name in headline])[0]
+        return records([record_between(other[name], headline[name], f"{name} ({label})") for name in headline])
 
-    step = against("domain_coupling_half_dt")
+    step = against("domain_coupling_half_dt", "half time step")
     if domain_mechanism(params) == "bridging":
         # The reaction interval is a numerical parameter of this model too: both comparisons are needed.
-        interval_z = against("domain_coupling_half_interval")
-        step = None if step is None or interval_z is None else max(step, interval_z, key=abs)
+        halved = against("domain_coupling_half_interval", "half reaction interval")
+        step = None if step is None or halved is None else step + halved
     control = next((c for c in checks if c["id"] == "domain_control_clean"), None)
     tau = relaxation["tau"] if relaxation["tau"] is not None else relaxation["lower_bound"]
     grade = sampling.grade(
         kind="paired", scale=params.get("scale_name"), tau=tau, tau_source="measured", tau_resolved=relaxation["resolved"],
         burn_in=float(np.mean([o["burn_in_time"] for o in group])),
         production=float(np.mean([o["production_time"] for o in group])),
-        replicas=len(group), independent_starts=True, drift_z=worst(drift)[0],
-        rhat=max((r for r in rhats if r is not None), default=None), start_z=worst(start)[0],
-        timestep_z=step, size_z=against("domain_coupling_double"), tests=len(headline),
+        replicas=len(group), independent_starts=True, drift_checks=records(drift),
+        rhat=max((r for r in rhats if r is not None), default=None), start_checks=records(start),
+        timestep_checks=step, size_checks=against("domain_coupling_double", "doubled surroundings"), tests=len(headline),
         largest_separation_kb=float(settings["separation_beads"]),
         control_clean=None if control is None else bool(control["passed"]),
         precision_ratio=precision_ratio(checks),
@@ -950,7 +961,7 @@ def analyze(params, results):
         if name == "ctcf_scan":
             _ctcf(params, report, out)
             companion = reports.get("ctcf_scan_half_interval")
-            grades["ctcf_scan"] = _ctcf_sampling(params, case, report, finished, None if companion is None else companion[1],
+            grades["ctcf_scan"] = _ctcf_sampling(params, case, report, finished, None if companion is None else companion[2],
                                                  checks)
         else:
             _domains(params, report, out)
