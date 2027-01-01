@@ -211,6 +211,91 @@ class ShortPartsSampling(unittest.TestCase):
         self.assertIn("per window of 2,000 time units", text)
         self.assertIn("(compact start)", text)
 
+    def selection_case(self, folder):
+        rng = np.random.default_rng(14)
+        runs = {"walk": {"burn_in": {"end_time": 1000.0}, "production_start_time": 1000.0},
+                "compact": {"burn_in": {"end_time": 0.0}, "production_start_time": 0.0, "start": {"kind": "compact", "scale": 0.6}}}
+        paths, positions = [], {}
+        for kind, extra in runs.items():
+            positions[kind] = base.synthetic_chain(rng, 601, 260, 10.0, 300.0)
+            path = os.path.join(folder, kind)
+            os.makedirs(path)
+            positions[kind].tofile(os.path.join(path, "coords.f32"))
+            with open(os.path.join(path, "manifest.json"), "w", encoding="utf-8") as handle:
+                json.dump({"status": "complete", "beads": 260, "frame_interval_reduced": 10.0, "seed": 1, "dt": 0.004, **extra}, handle)
+            paths.append(path)
+        return paths, positions
+
+    def test_a_selection_that_takes_every_pair_gives_the_report_of_all_pairs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            paths, _ = self.selection_case(folder)
+            plain, _ = self.run_sampling(folder, "plain", paths, "--windows", "2000", "--window-separations", "5")
+            whole, text = self.run_sampling(folder, "whole", paths, "--windows", "2000", "--window-separations", "5", "--inner-fraction", "1", "--sphere-radius", "1e6")
+        self.assertNotIn("pairs_counted", plain)
+        counted = whole["pairs_counted"]
+        self.assertEqual((counted["share_of_pair_frames_counted"], counted["segments_without_a_counted_pair"],
+                          counted["frames_of_a_segment_without_a_counted_pair"]), (1.0, 0, 0))
+        self.assertIn("ONLY PAIRS AWAY FROM THE WALL", text)
+        self.assertAlmostEqual(whole["relaxation"]["tau"], plain["relaxation"]["tau"], places=6)
+        np.testing.assert_allclose(whole["relaxation"]["autocorrelation_at_fraction_of_longest_lag"]["0.5"]["acf"],
+                                   plain["relaxation"]["autocorrelation_at_fraction_of_longest_lag"]["0.5"]["acf"], atol=1e-9)
+        np.testing.assert_allclose(whole["relaxation"]["per_trajectory_tau"], plain["relaxation"]["per_trajectory_tau"], rtol=1e-9)
+        for key in ("relative_difference", "z", "first", "second"):
+            self.assertAlmostEqual(whole["drift_probe"][key], plain["drift_probe"][key], places=9)
+        np.testing.assert_allclose(whole["drift_probe"]["quarters"], plain["drift_probe"]["quarters"], rtol=1e-12)
+        self.assertAlmostEqual(whole["drift_probe"]["split_rhat_over_segments"], plain["drift_probe"]["split_rhat_over_segments"], places=9)
+        self.assertAlmostEqual(whole["starts"]["z"], plain["starts"]["z"], places=9)
+        for one, two in zip(whole["all_scales_mean"], plain["all_scales_mean"]):
+            self.assertAlmostEqual(one["mean"], two["mean"], places=9)
+            self.assertAlmostEqual(one["sem"], two["sem"], places=9)
+        for one, two in zip(whole["all_scales_first_tenth_against_last_tenth"], plain["all_scales_first_tenth_against_last_tenth"]):
+            self.assertAlmostEqual(one["z"], two["z"], places=9)
+        row = lambda report: report["windows"]["trajectories"][1]["rows"][1]["mean_square_distance"]["30"]
+        self.assertAlmostEqual(row(whole)["mean"], row(plain)["mean"], places=9)
+        self.assertEqual(whole["sampling"]["label"], plain["sampling"]["label"])
+
+    def test_pairs_away_from_the_wall_in_the_sampling_check(self):
+        radius, fraction = 15.0, 0.2
+        inner = fraction ** (1 / 3) * radius
+        with tempfile.TemporaryDirectory() as folder:
+            paths, positions = self.selection_case(folder)
+            report, _ = self.run_sampling(folder, "inner", paths, "--windows", "2000", "--window-separations", "5",
+                                          "--inner-fraction", str(fraction), "--sphere-radius", str(radius))
+        counted = report["pairs_counted"]
+        self.assertAlmostEqual(counted["inner_radius"], inner, places=12)
+        self.assertTrue(0.05 < counted["share_of_pair_frames_counted"] < 0.95)
+
+        def by_hand(frames, separation):
+            """Per chain segment: the mean over the pair-frames whose middle bead is inside; then over segments that have any."""
+            frames = frames.astype(np.float64)
+            starts = np.arange(20, 260 - 20 - 30)
+            d = frames[:, starts + separation] - frames[:, starts]
+            sq = np.sum(d * d, axis=2)
+            inside = np.sqrt(np.sum(frames[:, starts + separation // 2] ** 2, axis=2)) <= inner
+            values = []
+            for lo in range(0, len(starts), 50):
+                if len(starts) - lo >= 25 and inside[:, lo:lo + 50].any():
+                    values.append(sq[:, lo:lo + 50][inside[:, lo:lo + 50]].mean())
+            values = np.array(values)
+            return values.mean(), values.std(ddof=1) / np.sqrt(len(values)), len(values)
+
+        whole = {entry["separation_beads"]: entry for entry in report["all_scales_mean"]}
+        for kind in ("walk", "compact"):
+            for separation in (5, 30):
+                mean, sem, segments = by_hand(positions[kind], separation)
+                found = whole[separation]["by_start"][kind]
+                self.assertAlmostEqual(found["mean"], mean, delta=1e-5 * mean)          # frames are stored in single precision
+                self.assertAlmostEqual(found["sem"], sem, delta=1e-4 * sem)
+                self.assertEqual(found["segments"], segments)
+        compact = report["windows"]["trajectories"][1]
+        mean, sem, segments = by_hand(positions["compact"][200:400], 5)          # time 2,000 to 4,000 of the run saved from its start
+        found = compact["rows"][1]["mean_square_distance"]["5"]
+        self.assertAlmostEqual(found["mean"], mean, delta=1e-5 * mean)
+        self.assertEqual(found["segments"], segments)
+        self.assertLess(found["segments"], 8 // 2 + 1)                           # of this run's 4 chain segments some may have none
+        self.assertIsNotNone(report["relaxation"]["autocorrelation_at_fraction_of_longest_lag"]["0.1"]["acf"])
+        self.assertIn(report["sampling"]["label"], ("preliminary", "smoke", "research_grade"))
+
     def test_a_window_separation_must_be_among_the_separations(self):
         with tempfile.TemporaryDirectory() as folder:
             done = subprocess.run([sys.executable, SAMPLING, "--out", os.path.join(folder, "r.json"), "--src", ROOT, "--traj", folder,
