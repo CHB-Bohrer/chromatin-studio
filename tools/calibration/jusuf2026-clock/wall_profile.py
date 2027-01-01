@@ -148,7 +148,7 @@ def main(argv=None):
     ap.add_argument("--traj", action="append", default=[], help="segment folders of one trajectory, in run order, comma separated")
     ap.add_argument("--npy", action="append", default=[], help="one saved configuration (beads x 3)")
     ap.add_argument("--out", required=True, help="report file (JSON), outside the repository")
-    ap.add_argument("--separations", default="5,10,20,50,100,125,200,500")
+    ap.add_argument("--separations", default="5,10,20,50,100,125,150,200,500,515")
     ap.add_argument("--frames", type=int, default=200, help="evenly spaced frames used per trajectory")
     ap.add_argument("--blocks", type=int, default=4, help="blocks of frames per trajectory (the unit of the error bars)")
     ap.add_argument("--shells", type=int, default=10, help="shells of equal volume between centre and wall")
