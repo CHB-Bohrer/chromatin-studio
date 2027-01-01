@@ -31,4 +31,4 @@
 | Environment size: where the sphere distorts a chain alone | 10 | 2 replicas per size, 250 to 2,000 beads, burn-in 600 and production 600 time units | **Preliminary** | Run is 0.067 relaxation times (10 needed); burn-in is 0.067 relaxation times (5 needed); run too short to measure its own relaxation time; 2 replicas (8 needed); and 6 more |
 | Fast engines give the same statistics as the reference engine | 8 | 8 to 48 replicas per model, 2,000 to 8,000 steps | **Preliminary** | Run is 0.005 relaxation times (10 needed); burn-in is 0.001 relaxation times (5 needed); precision of its checks not assessed; no test for drift; and 2 more |
 
-8 of 30 results are research grade and 22 are preliminary (standard version 1.1, graded 2026-12-30).
+8 of 30 results are research grade and 22 are preliminary (standard version 1.2, graded 2027-01-01).

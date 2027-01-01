@@ -8,7 +8,7 @@ Every simulation result in this project carries one of three sampling labels. Th
 | **Preliminary** | At least one criterion is not met or was not assessed. The number may be reported, with this word next to it, and may not be used as a conclusion, a calibration target or the input of a fit. |
 | **Pipeline test** (`smoke`) | Shows that the code runs. Its numbers are not evidence. |
 
-The label is separate from the evidence level (numerical, analytical, experimental; [COMPONENT_STUDIES.md](COMPONENT_STUDIES.md)) and from pass or fail. A preliminary run can pass and a research-grade run can fail. Standard version 1 was adopted 2026-12-25 at the owner's request ("make these simulations research grade"). Version 1.1 (2026-12-30, the owner's choice) adds one thing: a smallest relevant difference of 1% for the time-step and size checks (criteria 5 and 6; "A clear but small difference" below). Shared code: `chromatin_studio/sampling.py`.
+The label is separate from the evidence level (numerical, analytical, experimental; [COMPONENT_STUDIES.md](COMPONENT_STUDIES.md)) and from pass or fail. A preliminary run can pass and a research-grade run can fail. Standard version 1 was adopted 2026-12-25 at the owner's request ("make these simulations research grade"). Version 1.1 (2026-12-30, the owner's choice) adds one thing: a smallest relevant difference of 1% for the time-step and size checks (criteria 5 and 6; "A clear but small difference" below). Version 1.2 (2027-01-01, the owner's choice) corrects how "2 standard errors" is read when the errors come from few replicas: the limit is then the quantile of Student's t at the same level ("Comparisons between few replicas" below). Shared code: `chromatin_studio/sampling.py`.
 
 ## Why a run can finish fast and still be wrong
 
@@ -52,6 +52,26 @@ All apply to a result, not to a study: one study can hold a research-grade numbe
 - An observable without a usable relative scale (a difference or a quantity that can be zero) has only the first route.
 - Why 1%, argued without the case that raised it: the audit of 2026-12-25 had already counted the two clocks' time-step checks as met at 0.5% and 0.8%; the bead length itself differs by 7 to 8% between the clones of the 150 kb data; distance checks in the studies use 10% windows; and the update rule's own error on the stiffest term, the bond, at Δt = 0.004 is of the order of 0.1% (an estimate), so 1% does not wave through a time step that is set wrongly. A check that fixed its own allowed deviation before the run (for example the displacement benchmark's 5%) keeps it.
 - What it changed: none of the 30 audited labels (none failed criterion 5 or 6 on a measured difference). It does not make any run shorter.
+
+**Comparisons between few replicas (version 1.2, 2027-01-01).** Every "within 2 standard errors" in this standard is a test at a two-sided level of 4.55%, shared among the headline observables when there are several (Bonferroni). Version 1 took the limit from the normal distribution: 2.00 for one observable, 2.96 for 15. That is right when the standard error is known. Here it is estimated from the scatter of a few replicas, so it is itself uncertain, the statistic follows Student's t, and large values occur by chance far more often than the normal limit allows. The case that raised it: the doubled chain of the contact calibration, 4 chains from each of two kinds of start, whose families differed by 0.19% in the contact probability at 2 kb, 3.57 standard errors, in one of 15 observables. The rule is argued here without that case, from the replica counts alone. In 200,000 simulated runs per design with nothing wrong (normal scatter, 15 independent observables; correlated observables give the lower figures):
+
+| Comparison | A sound run fails, normal limit | A sound run fails, Student's t |
+| --- | --- | --- |
+| 4 replicas against 4 | 24% to 32% | 2.5% |
+| 8 against 8 | 11% to 14% | 3% to 4% |
+| 4 against 8 | 20% to 27% | 5% |
+| 16 against 8 | 10% to 13% | 4% to 5% |
+| drift over 8 replicas | 27% | 4% |
+| drift over 16 replicas | 14% | 4% |
+
+The owner was given three options on 2026-12-30 (use the small-sample limit; keep the limit and ask for 8 replicas of each kind of start; keep everything) and chose the first on 2027-01-01. The rule:
+
+- The level does not change: 4.55% two-sided, shared among the headline observables. The limit is the quantile of Student's t at that level for the comparison's degrees of freedom: replicas − 1 for the drift over replicas, and the Welch–Satterthwaite value for two groups of replicas (between the smaller group's replicas − 1 and the sum of both). Examples for one observable: 2.52 at 6 degrees of freedom, 2.43 at 7, 2.20 at 14, 2.09 at 30. For 15 observables: 4.79 at 6, 3.58 at 14, 3.23 at 30. With many replicas it tends to the normal limit.
+- It applies to every comparison of this standard that is stated in standard errors: the two kinds of start, the drift, the time step and the system size, in main cases and in companion cases. The 1% rule of version 1.1 and split R-hat are unchanged.
+- A grade that is given no degrees of freedom keeps the normal limit. That is the stricter of the two, so leaving them out can only lower a label, never raise one.
+- **The wider limit costs sensitivity, and the report must say how much.** The difference that is detected 80% of the time, on one of 15 observables, is 7.0 standard errors of the difference with 4 replicas against 4 (3.9 under the old limit), 5.1 with 6 against 6 and 4.6 with 8 against 8. Criterion 7 still applies to every such comparison: its standard error must be at most half the deviation that matters, stated before the run. A comparison between two small, noisy groups that cannot fail proves nothing, whatever limit it is held to.
+- It is not a reason for fewer replicas. Criterion 4 (8 replicas, 16 for a reference) is unchanged.
+- What it changed: none of the 30 audited labels. No audited result failed on a comparison that the wider limit would pass.
 
 **Companion cases (clarified 2026-12-28; no threshold changed).** The case at half the time step, the case at double size, and any case that exists only to supply one criterion of another result (for example a bare chain compared with a larger reference chain) are checks, not results. Version 1 asks of them a difference in standard errors, and `sampling.grade` takes only that value; it did not say how the companion itself must be sampled. It must be sampled like this:
 
@@ -99,13 +119,17 @@ from chromatin_studio import sampling
 
 relaxation = sampling.vector_relaxation(vectors, sample_interval)   # (replicas, samples, pairs, 3)
 series = sampling.series_diagnostics(values, sample_interval)       # (replicas, samples)
-half_dt = [{"observable": name, **sampling.compare(mean_half_dt[name], sem_half_dt[name], mean[name], sem[name])}
-           for name in headline]                                    # the same for the doubled size
+half_dt = [{"observable": name, **sampling.compare(mean_half_dt[name], sem_half_dt[name], mean[name], sem[name],
+                                                   n_half_dt, n)}   # replica counts give the degrees of freedom
+           for name in headline]                                    # the same for the doubled size and the two starts
 block = sampling.grade(kind="steady_state", scale=scale, tau=relaxation["tau"], tau_source="measured",
                        tau_resolved=relaxation["resolved"], burn_in=..., production=..., replicas=...,
-                       independent_starts=True, drift_z=series["drift_z"], start_z=..., tests=len(headline),
+                       independent_starts=True, drift_z=series["drift_z"],
+                       drift_freedom=series["drift_degrees_of_freedom"], start_checks=..., tests=len(headline),
                        timestep_checks=half_dt, size_checks=..., precision_ratio=..., provenance_clean=...)
 ```
+
+With several headline observables pass one record per observable (`drift_checks`, `start_checks`, `timestep_checks`, `size_checks`): each is then held to its own limit, since the degrees of freedom of two small groups differ from one observable to the next. A single worst z (`drift_z`, `start_z`, `timestep_z`, `size_z`) takes its degrees of freedom from `drift_freedom`, `start_freedom`, `timestep_freedom`, `size_freedom`; without them the normal limit applies. `sampling.z_limit(tests, degrees_of_freedom)` returns the limit. Do not compute it anywhere else.
 
 Put `block` into the report as `summary["sampling"]`. Whatever is not passed counts as not assessed, and the label is then preliminary. `timestep_z` and `size_z` (the worst z alone) still work and have only the 2 standard error route; pass the records to use the 1% route, and print `block["small_differences"]` next to the numbers they belong to. `sampling.check_power(check)` says whether one check record could have failed. `sampling.equilibrated_separation(...)` gives the largest separation a run is equilibrated to; a polymer result states it.
 
