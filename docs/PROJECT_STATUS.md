@@ -6,6 +6,24 @@ The application is a functioning local research prototype with a visual model bu
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
 
+## Contact calibration: the system-size dependence is the sphere's wall; every run now records contacts by position (2027-01-01)
+
+**Question** (from the wall profile of the 70,000-bead chain, PR 83): does the wall explain the dependence of the 1 kb chain's contact curve on system size found on 2026-12-30, and should the production checks record contacts by position in the sphere?
+
+**Measurement (cloud, 4 CPU cores; PRELIMINARY).** The 8 equilibrated 1 kb chains of the second-start run (400 kb, radius 133 nm) and of the doubled run (800 kb, radius 167 nm) were continued for 0.4 + 7.2 million steps each (seeds 21 and 22, run code unchanged, sampling through `chain_cpu.run`'s `series_fn`), every pair sorted into eight equal-volume shells by the bead midway between its two beads.
+- All pairs over the innermost shell (inside half the radius), contacts at 32 nm, 400 kb: 1.020 ± 0.002 (2 kb), 1.047 ± 0.002 (3), 1.109 ± 0.005 (5), 1.189 ± 0.011 (7), 1.300 ± 0.014 (10), 1.407 ± 0.029 (20 kb). 800 kb: 1.016, 1.032, 1.070, 1.111, 1.187, 1.404.
+- Innermost shell, 800 kb against 400 kb: −0.4% ± 0.3% (2 kb), −0.4% ± 0.5% (3), −0.3% ± 1.0% (5), +1.1% ± 1.5% (7), +1.7% ± 2.7% (10), −14% ± 4% (20 kb). All pairs in the same runs: −0.75%, −1.8%, −3.8%, −5.4%, −7.3%, −14.7% (consistent with the graded runs of 2026-12-30). Mean-square distances likewise (inner: +0.1% to +0.3% up to 10 kb; all pairs: +0.4% to +3.7%).
+- Inner contact probability (both spheres agree): 0.454, 0.231, 0.082, 0.041, 0.020 at 2, 3, 5, 7, 10 kb: about s^−2.0 between 3 and 10 kb, against s^−1.8 (5 to 10 kb) for all pairs at 400 kb.
+
+**Reading.** Up to 10 kb the size dependence is the wall's, and the innermost shell gives a value far from the wall. Beyond about 15 kb a segment is as large as these spheres and neither has an interior: the inner shells differ as much as the all-pairs curves. Not research grade (8 chains, one continuation, no half step, no relaxation time for the sorted quantities). The thin-layer extrapolation from the 70,000-bead sphere (radius 38 bead diameters, 1.3% at 10 beads) would give about 8% at 10 kb here; 30% is found, because a 10 kb segment (82 nm) is not small against a 133 nm sphere.
+
+**Code.** `chain_cpu.run(sums_fn=...)`: values added up per production half and kept in the saved state (`observable_sums`). `polymer_match.py`: `wall_sums` (the sorting of `wall_profile.py`, at 1 kb bead centres, separations to 100 kb), stored in every run as `wall` with a table per separation bin (`wall_table`); `polymer_grade.py` prints it for every run it reads, with the ratio of the two chains among all pairs and in the innermost shell (`wall_comparison`, not graded). The record only reads positions: a run with it gives the same contact series as one without (tested). A saved state written before this change is refused by the new `polymer_match.py` (no contact run was in progress). Fixed on the way: `polymer_match.py --no-nucleosome-contacts` crashed when it wrote its summary.
+
+**Stage 2 (200 bp chain's checks, PC) is unchanged in design and cost** and now also yields the two chains' ratio in the interior up to about 10 kb: each case runs both chains, at 400 kb (second start, half step) and 800 kb (doubled).
+
+**Checks.** `tests.test_contact_chain_cpu` (20 tests, three new), `tests.test_sampling`, `tests.test_chromatin_contacts`, `tests.test_contact_response` pass (Python 3.13, numba); an end-to-end smoke run of both chains through `polymer_match.py` and `polymer_grade.py` (pipeline test, no numbers kept). Paper Section 11 updated and rebuilt.
+
+**Next step.** Stage 2 on the PC at this commit: `python tools/calibration/contacts/production.py --threads 8 --until grade`. A wall-free comparison beyond 10 kb needs a larger sphere for both chains; not planned.
 ## Sox2 locus: an optional hold that keeps the locus in the wall-free part of the sphere; rule for its check (2027-01-01; option and tooling, no result, nothing started)
 
 - **Why.** The wall measurement (section below) leaves a wall-free core of 25% of the present sphere's volume at 50 kb and 6% at 125 kb; a chain that wanders freely is there too rarely. Keeping the region of interest in the core is the design that fits; whether it is used is the owner's choice (a restraint the locus does not have in a nucleus).
