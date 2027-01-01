@@ -249,6 +249,15 @@ def build_system(sim, *, link_energy=30.0, link_groups=False, reach=None):
         tether.setForceGroup(0)
         system.addForce(tether)
         handles.update(tether=tether, tether_beads=beads, tether_table=table)
+    if sim.holds:
+        hold = mm.CustomExternalForce(
+            "0.5*hk*step(d-hr)*(d-hr)^2; d=sqrt((x-hx)^2+(y-hy)^2+(z-hz)^2+1e-30)")
+        for name in ("hk", "hr", "hx", "hy", "hz"):
+            hold.addPerParticleParameter(name)
+        for h in sim.holds:
+            hold.addParticle(int(h["bead"]), [h["stiffness"], h["radius"], *h["center"]])
+        hold.setForceGroup(0)
+        system.addForce(hold)
     return system, handles
 
 

@@ -71,6 +71,8 @@ def unsupported_features(config) -> list[str]:
         reasons.append("nucleosome occupancy dynamics")
     if config.get("nucleus", {}).get("enabled"):
         reasons.append("nuclear envelope and tethers")
+    if config.get("simulation", {}).get("holds"):
+        reasons.append("held beads")
     return reasons
 
 

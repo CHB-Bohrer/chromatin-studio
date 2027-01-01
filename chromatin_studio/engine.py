@@ -95,6 +95,11 @@ class Simulation:
         for region in self.chrom.get("initial_marks", []):
             self.marks[region["mark"]][self._site_slice(region["start"], region["end"])] = True
         self.bodies = [b for b in config.get("bodies", []) if b.get("enabled", True)]
+        # Optional holds (absent by default, so existing models keep identical forces and RNG use): a bead feels
+        # no force within `radius` of `center` and a harmonic spring back towards that sphere beyond it.
+        self.holds = [{"bead": int(h["bead"]), "center": [float(v) for v in h.get("center", (0.0, 0.0, 0.0))],
+                       "radius": float(h["radius"]), "stiffness": float(h["stiffness"])}
+                      for h in config["simulation"].get("holds", [])]
         # Optional whole-nucleus envelope and tethering elements. Disabled
         # (absent) by default, so legacy models keep identical forces and RNG use.
         nucleus_config = config.get("nucleus", {})
@@ -686,6 +691,13 @@ class Simulation:
             penetration = radial[outside] - self.radius
             f[outside] -= (self.confinement_stiffness * penetration / radial[outside])[:, None] * x[outside]
             energy += float(0.5 * self.confinement_stiffness * np.sum(penetration ** 2))
+        for hold in self.holds:
+            delta = x[hold["bead"]] - np.asarray(hold["center"])
+            distance = float(np.linalg.norm(delta))
+            if distance > hold["radius"]:
+                excess = distance - hold["radius"]
+                f[hold["bead"]] -= hold["stiffness"] * excess / distance * delta
+                energy += 0.5 * hold["stiffness"] * excess ** 2
         if self.nucleus is not None:
             wall, wall_energy = self.nucleus.force_energy(x)
             f += wall
@@ -773,6 +785,8 @@ class Simulation:
             stiffness += np.abs(amplitude) / float(body["radius"]) ** 2
         # The radial wall's maximum curvature is its spring constant.
         stiffness += self.confinement_stiffness
+        for hold in self.holds:
+            stiffness[hold["bead"]] += hold["stiffness"]
         if self.nucleus is not None:
             stiffness += self.nucleus.curvature_bound()
             for tether in self.tethers:

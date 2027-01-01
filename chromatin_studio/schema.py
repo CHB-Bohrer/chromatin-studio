@@ -735,6 +735,20 @@ def validate_config(config):
         warnings.append(f"Large model: {int(n):,} chromatin beads (live CPU engine was sized for {MAX_CHROMATIN_BEADS:,}). "
                         "Expect slow steps on the CPU engine; use the GPU engine where the model allows it.")
     bp_per_bead = number(chrom.get("bp_per_bead"), "chromatin.bp_per_bead", 1, 1000000, True)
+    if "holds" in sim:
+        # A hold keeps one chromatin bead near a point: no force within the radius, a spring beyond it.
+        for index, hold in enumerate(arr(sim["holds"], "simulation.holds", 8)):
+            path = f"simulation.holds[{index}]"
+            hold = obj(hold, path)
+            number(hold.get("bead"), path + ".bead", 0, max(0, int(n) - 1), True)
+            number(hold.get("radius"), path + ".radius", 0, 100)
+            number(hold.get("stiffness"), path + ".stiffness", 0, 50)
+            center = hold.get("center", [0.0, 0.0, 0.0])
+            if not isinstance(center, list) or len(center) != 3:
+                errors.append(path + ".center must be a list of three numbers.")
+            else:
+                for axis, value in zip("xyz", center):
+                    number(value, f"{path}.center.{axis}", -100, 100)
     raw_dimensions = (chrom.get("beads"), chrom.get("bp_per_bead"))
     genomic_span = None
     try:
