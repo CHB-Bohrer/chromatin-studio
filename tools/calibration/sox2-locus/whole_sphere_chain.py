@@ -107,7 +107,7 @@ def _run(args, params, config, facts, state, series, every, steps, dt):
     if state.exists():
         run = checkpoint.load(state)
         recorded = json.loads((args.output / "run.json").read_text(encoding="utf-8"))
-        if {k: recorded.get(k) for k in facts} != facts:
+        if {k: recorded.get(k) for k in facts} != facts or ("shells" in recorded) != bool(shells):
             raise SystemExit(f"{args.output} holds a different run ({recorded}); use another folder.")
         with np.load(series) as data:
             times, rows = list(data["time"]), [list(row) for row in data["r2"]]

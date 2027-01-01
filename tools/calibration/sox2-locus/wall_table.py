@@ -13,8 +13,10 @@ reads the record by position that the study (``r2_shells``) and the whole-sphere
 * all pairs over inner pairs for each system (how much its own wall takes off);
 * the inner value of the whole-sphere chain over the inner value of the reference chain
   (is the inner part of this sphere as free as the inner part of the large one?);
-* the chain among filler over the whole-sphere chain, inner pairs and all pairs (does the
-  filler stand in for chain?), and its two kinds of start against each other;
+* the chain among filler over the whole-sphere chain (does the filler stand in for
+  chain?) and its two kinds of start against each other, both on the inner pairs, that is
+  position for position: the average over all pairs also depends on where in the sphere a
+  chain happens to sit, which takes far longer to settle than the distances themselves;
 * the labelled pairs of the study by position (reported only).
 
 "Inner" is the shells whose outer radius is within ``--inner`` of the sphere radius (default
@@ -216,34 +218,40 @@ def main(argv=None):
             ratio = np.array([inner[k] / reference[s]["r2_inner"] if s in reference else np.nan for k, s in enumerate(separations)])
             print(row("inner / reference inner (reported)", ratio))
             print(row("   standard error of the inner value", inner_sem / inner, "{:8.4f}"))
-        if spheres:
-            for key, label in (("all", "all pairs"), ("inner", "inner pairs")):
-                z, freedom = welch(pooled(chain, key, columns), pooled(spheres, key, columns))
-                ours, theirs = mean_sem(pooled(chain, key, columns))[0], mean_sem(pooled(spheres, key, columns))[0]
-                print(row(f"over whole-sphere chain, {label}", ours / theirs))
+        def compared(first, second, title, number, what):
+            """One rule: inner pairs of two sets of runs, position for position. All pairs are printed beside it."""
+            for key, label in (("inner", "inner pairs"), ("all", "all pairs (reported)")):
+                a, a_sem = mean_sem(pooled(first, key, columns))
+                b, b_sem = mean_sem(pooled(second, key, columns))
+                z, freedom = welch(pooled(first, key, columns), pooled(second, key, columns))
+                print(row(f"{title}, {label}", a / b))
                 print(row("   difference / error", z, "{:8.2f}"))
-                if key == "all":
-                    allowed = np.array([limit(len(rule), f) if np.isfinite(f) and f >= 1 else np.nan for f in freedom])
-                    print(row("   allowed (standard, worst of the rule's)", allowed, "{:8.2f}"))
-                    met = bool(np.all(np.abs(z[rule]) <= allowed[rule]))
-                    outcome.append(met)
-                    worst = max(rule, key=lambda k: abs(z[k]) / allowed[k])
-                    print(f"  rule 2, filler stands in for chain (all pairs, same sphere): {'met' if met else 'NOT MET'} "
-                          f"(worst {z[worst]:+.2f} against {allowed[worst]:.2f} at {separations[worst]} beads)")
+                if key != "inner":
+                    continue
+                error = (a / b) * np.hypot(a_sem / a, b_sem / b)
+                allowed = np.array([limit(len(rule), f) if np.isfinite(f) and f >= 1 else np.nan for f in freedom])
+                print(row("   allowed (standard, worst of the rule's)", allowed, "{:8.2f}"))
+                print(row("   standard error of the ratio", error, "{:8.4f}"))
+                coarse = [separations[k] for k in rule if not error[k] <= 0.5 * RULE_REFERENCE]
+                if coarse:
+                    open_points.append(f"{what}: standard error above {0.5 * RULE_REFERENCE:.1%} at "
+                                       + ", ".join(str(s) for s in coarse) + " beads (cannot count yet)")
+                    continue
+                met = bool(np.all(np.abs(z[rule]) <= allowed[rule]))
+                outcome.append(met)
+                worst = max(rule, key=lambda k: abs(z[k]) / allowed[k])
+                print(f"  rule {number}, {what} (inner pairs): {'met' if met else 'NOT MET'} "
+                      f"(worst {z[worst]:+.2f} against {allowed[worst]:.2f} at {separations[worst]} beads)")
+
+        if spheres:
+            compared(chain, spheres, "over whole-sphere chain", 2, "filler stands in for chain")
         else:
             open_points.append("no whole-sphere run with a record by position")
-        if len(starts) == 2 and all(sum(r["start"] == s for r in chain) >= 1 for s in starts):
-            first = pooled([r for r in chain if r["start"] == starts[0]], "all", columns)
-            second = pooled([r for r in chain if r["start"] == starts[1]], "all", columns)
-            z, freedom = welch(first, second)
-            allowed = np.array([limit(len(rule), f) if np.isfinite(f) and f >= 1 else np.nan for f in freedom])
-            print(row(f"{starts[0]} - {starts[1]} starts, difference / error", z, "{:8.2f}"))
-            print(row("   allowed", allowed, "{:8.2f}"))
-            met = bool(np.all(np.abs(z[rule]) <= allowed[rule]))
-            outcome.append(met)
-            print(f"  rule 3, the two kinds of start agree (all pairs): {'met' if met else 'NOT MET'}")
+        if len(starts) == 2 and all(sum(r["start"] == s for r in chain) >= 2 for s in starts):
+            compared([r for r in chain if r["start"] == starts[0]], [r for r in chain if r["start"] == starts[1]],
+                     f"{starts[0]} over {starts[1]} starts", 3, "the two kinds of start agree")
         else:
-            open_points.append("replicas of only one kind of start")
+            open_points.append("needs two replicas of each kind of start")
         names = sorted(chain[0]["labels"])
         if names:
             print("labelled pairs, mean square distance (bead lengths squared), inner samples and all samples:")

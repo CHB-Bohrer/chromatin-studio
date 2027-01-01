@@ -624,15 +624,109 @@ class DistanceTableTests(unittest.TestCase):
 
     def test_a_matching_chain_rarely_fails_and_the_limit_is_the_standards(self):
         table = load_tool("distance_table")
-        self.assertAlmostEqual(float(table.allowed(5, 1e9)), 2.608, places=2)        # the standard's limit for five
-        self.assertAlmostEqual(float(table.allowed(1, 1e9)), 2.0, places=3)
-        self.assertGreater(float(table.allowed(5, 6)), 3.5)                          # few blocks: Student's t
+        self.assertAlmostEqual(float(table.limits(5, 1e9)[0]), 2.608, places=2)        # the standard's limit for five
+        self.assertAlmostEqual(float(table.limits(1, 1e9)[0]), 2.0, places=3)
+        self.assertGreater(float(table.limits(5, 6)[0]), 3.5)
+        self.assertEqual(float(table.limits(5, 6)[0]), sampling.z_limit(5, 6))               # the standard's own, no copy                          # few blocks: Student's t
         verdicts = [self.verdict(1.0, seed=seed)[0] for seed in range(40)]
         self.assertLessEqual(verdicts.count("FAILS"), 8)                              # about 9% expected; 75% before
         self.assertEqual(self.verdict(1.02, kinds=("walk", "walk", "compact", "compact"), seed=5)[0], "FAILS")
         verdict, printed = self.verdict(1.0, complete=False)
         self.assertEqual(verdict, "PASSES")
         self.assertIn("so far (4 of 4 replicas still running: not the deciding reading)", printed)
+
+
+class WallTableTests(unittest.TestCase):
+    """The table of distances by position in the sphere, and its rule."""
+
+    SEPARATIONS = [1, 2, 5, 10, 20, 50, 100, 125]
+    FREE = np.array([1.03, 2.4, 7.6, 17.4, 38.7, 103.0, 231.0, 302.0])      # a chain without a wall (made up)
+
+    def blocks(self, rng, inner=1.0, count=8, pairs=1000.0, noise=0.004):
+        """Sums per block: the two inner shells of ten hold the free value (times ``inner``), the outer ones less."""
+        wall = np.concatenate([np.ones(2), np.linspace(0.98, 0.7, 8)])
+        out = np.zeros((count + 1, len(self.SEPARATIONS), 10, 3))              # the last block is still open: empty
+        for b in range(count):
+            value = self.FREE[:, None] * wall[None, :] * (1.0 + noise * rng.standard_normal((len(self.SEPARATIONS), 10)))
+            value[:, :2] *= inner
+            out[b, :, :, 0], out[b, :, :, 1], out[b, :, :, 2] = value * pairs, 0.01 * pairs, pairs
+        return out
+
+    def verdict(self, sphere_inner=1.0, chain_inner=1.0, profile=True, complete=True, kinds=("walk", "compact", "walk", "compact")):
+        import contextlib
+        import io
+
+        table = load_tool("wall_table")
+        rng = np.random.default_rng(11)
+        edges = [((k + 1) / 10) ** (1 / 3) for k in range(10)]
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            (folder / "run" / "raw").mkdir(parents=True)
+            for replica, kind in enumerate(kinds):
+                record = {"shells": 10, "sphere_radius": 28.794, "contact_radius": 1.5, "outer_radius_over_sphere_radius": edges,
+                          "blocks": self.blocks(rng, chain_inner).tolist(),
+                          "label_blocks": {"alexander_sox2_scr": [[[200.0, 1.0]] * 10] * 8}}
+                observables = {"samples": 800, "r2_separations": self.SEPARATIONS, "start": kind, "r2_shells": record}
+                name = f"bare-r{replica}.json" if complete else f"bare-r{replica}.partial.json"
+                (folder / "run" / "raw" / name).write_text(json.dumps(
+                    {"case": {"id": "bare"}, "replica": replica, "complete": complete, "observables": observables}))
+            runs = []
+            for run in range(2):
+                (folder / f"ws{run}").mkdir()
+                stored = self.blocks(rng, sphere_inner, count=12, pairs=12000.0, noise=0.002)
+                np.savez(folder / f"ws{run}" / "series.npz", time=np.arange(1, 1201) * 10.0, r2=np.zeros((1200, 8)),
+                         separations=self.SEPARATIONS, shell_blocks=stored[:-1], shell_current=stored[-1], shell_block=np.int64(100))
+                runs.append(str(folder / f"ws{run}"))
+            arguments = ["--study", str(folder / "run"), "--whole-sphere", *runs, "--skip-units", "4000"]
+            if profile:
+                rows = [{"separation_beads": s, "r2_inner": float(v), "r2_inner_se": 0.002 * float(v), "r2_all": 0.93 * float(v),
+                         "all_over_inner": 0.93} for s, v in zip(self.SEPARATIONS, self.FREE) if s >= 5]
+                (folder / "profile.json").write_text(json.dumps({"inner_radius_over_sphere_radius": edges[1], "rows": rows}))
+                arguments += ["--reference-profile", str(folder / "profile.json")]
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                result = table.main(arguments)
+        return result, printed.getvalue()
+
+    def test_the_rule_is_the_one_written_before_the_check(self):
+        table = load_tool("wall_table")
+        self.assertEqual((table.RULE_SEPARATIONS, table.RULE_REFERENCE, table.BLOCKS), ((5, 10, 20, 50), 0.03, 4))
+        self.assertEqual(table.limit(4, 6), sampling.z_limit(4, 6))              # the standard's limit, no copy
+
+    def test_an_inner_part_like_the_references_passes(self):
+        result, printed = self.verdict()
+        self.assertEqual(result["verdict"], "PASSES", printed)
+        self.assertEqual(result["outcome"], [True, True, True])
+        self.assertIn("inner part holds 20% of the pairs", printed)
+        self.assertIn("alexander_sox2_scr", printed)
+
+    def test_an_inner_part_off_the_reference_or_a_filler_that_differs_fails(self):
+        result, printed = self.verdict(sphere_inner=0.95)
+        self.assertEqual(result["verdict"], "FAILS", printed)
+        self.assertIn("rule 1, inner part of the sphere within 3% of the reference's inner part: NOT MET", printed)
+        result, printed = self.verdict(chain_inner=1.02)                         # 2% off the whole-sphere chain, place for place
+        self.assertEqual(result["verdict"], "FAILS", printed)
+        self.assertIn("rule 2, filler stands in for chain (inner pairs): NOT MET", printed)
+
+    def test_what_is_missing_leaves_it_incomplete(self):
+        self.assertTrue(self.verdict(profile=False)[0]["verdict"].startswith("INCOMPLETE"))
+        result, printed = self.verdict(complete=False)
+        self.assertTrue(result["verdict"].startswith("INCOMPLETE"))
+        self.assertIn("4 replicas still running", printed)
+        self.assertIn("PRELIMINARY", printed)
+        self.assertTrue(self.verdict(kinds=("walk", "walk"))[0]["verdict"].startswith("INCOMPLETE"))
+
+    def test_a_comparison_too_coarse_to_have_failed_does_not_count(self):
+        table = load_tool("wall_table")
+        noisy = self.blocks
+        try:
+            self.blocks = lambda rng, inner=1.0, count=8, pairs=1000.0, noise=0.004: noisy(rng, inner, count, pairs, 0.2)
+            result, printed = self.verdict()
+        finally:
+            del self.blocks
+        self.assertTrue(result["verdict"].startswith("INCOMPLETE"), printed)
+        self.assertIn("cannot count yet", printed)
+        self.assertEqual(table.RULE_REFERENCE, 0.03)
 
 
 class ReplicaClaimTests(unittest.TestCase):
