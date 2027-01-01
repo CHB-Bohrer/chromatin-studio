@@ -1,6 +1,6 @@
 {
- "standard_version": 1.1,
- "as_of": "2026-12-30",
+ "standard_version": 1.2,
+ "as_of": "2027-01-01",
  "note": "Facts of the run behind every simulation result in the paper, taken from docs/PROJECT_STATUS.md and the collected reports. The label is computed from these facts by chromatin_studio.sampling.grade (python docs/paper/analysis/research_grade.py). After a rerun change the facts, never a label.",
  "relaxation_law": {
   "model": "bare 1 kb chain (Jusuf 2026 mechanics), 2,000 beads in its density-0.3 sphere",

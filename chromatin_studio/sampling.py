@@ -26,7 +26,8 @@ import math
 import numpy as np
 from scipy import stats
 
-STANDARD_VERSION = 1.1      # 1.1 (2026-12-30, owner's choice): smallest relevant difference for time step and size
+STANDARD_VERSION = 1.2      # 1.1 (2026-12-30, owner's choice): smallest relevant difference for time step and size
+                            # 1.2 (2027-01-01, owner's choice): with few replicas the limit of a comparison is Student's t
 
 # Thresholds of the standard. Change them only together with
 # docs/RESEARCH_GRADE.md and STANDARD_VERSION; a threshold is never changed
@@ -248,15 +249,50 @@ def split_rhat(values):
     return math.sqrt(((half - 1) / half * within + between) / within)
 
 
-def compare(mean_a, sem_a, mean_b, sem_b):
-    """Difference of two independent estimates in units of their combined standard error."""
+def welch_freedom(sem_a, n_a, sem_b, n_b):
+    """Degrees of freedom of the difference of two means whose standard errors come from
+    ``n_a`` and ``n_b`` replicas (Welch-Satterthwaite). None when a count is missing or
+    below 2, or when neither estimate scatters."""
+    if n_a is None or n_b is None or int(n_a) < 2 or int(n_b) < 2:
+        return None
+    a, b = float(sem_a) ** 2, float(sem_b) ** 2
+    spread = a * a / (int(n_a) - 1) + b * b / (int(n_b) - 1)
+    return (a + b) ** 2 / spread if spread > 0 else None
+
+
+def z_limit(tests=1, degrees_of_freedom=None):
+    """Largest |z| that counts as agreement.
+
+    One observable with many replicas: ``MAX_Z`` standard errors, a two-sided level of
+    4.55%. Several observables share that level (Bonferroni). When the standard errors
+    come from few replicas they are themselves uncertain and the statistic follows
+    Student's t, not the normal distribution: pass the comparison's degrees of freedom
+    (replicas - 1 for a drift over replicas, ``welch_freedom`` for two groups) and the
+    limit is the t quantile at the same level (version 1.2). Without them the normal
+    quantile is used, which is the stricter of the two."""
+    tests = max(1, int(tests))
+    tail = stats.norm.sf(MAX_Z) / tests
+    if degrees_of_freedom is None:
+        return MAX_Z if tests == 1 else float(stats.norm.isf(tail))
+    freedom = float(degrees_of_freedom)
+    if not freedom >= 1:
+        raise ValueError("degrees of freedom must be at least 1")
+    return float(stats.t.isf(tail, freedom))
+
+
+def compare(mean_a, sem_a, mean_b, sem_b, n_a=None, n_b=None):
+    """Difference of two independent estimates in units of their combined standard error.
+
+    ``n_a`` and ``n_b`` are the numbers of replicas the two standard errors come from;
+    with both, the record carries the comparison's ``degrees_of_freedom``."""
     difference = float(mean_a) - float(mean_b)
     combined = math.sqrt(float(sem_a) ** 2 + float(sem_b) ** 2)
     scale = 0.5 * (abs(float(mean_a)) + abs(float(mean_b)))
     return {"difference": difference, "combined_sem": combined,
             "z": difference / combined if combined > 0 else None,
             "relative_difference": difference / scale if scale > 0 else None,
-            "relative_combined_sem": combined / scale if scale > 0 else None}
+            "relative_combined_sem": combined / scale if scale > 0 else None,
+            "degrees_of_freedom": welch_freedom(sem_a, n_a, sem_b, n_b)}
 
 
 def series_diagnostics(values, sample_interval=1.0):
@@ -283,7 +319,8 @@ def series_diagnostics(values, sample_interval=1.0):
             "tau_int": correlation["tau_int"], "tau_int_resolved": correlation["resolved"],
             "n_eff": float(replicas * samples / per_independent),
             "n_eff_per_replica": float(samples / per_independent),
-            "rhat": split_rhat(values), "drift": drift, "drift_z": drift_z}
+            "rhat": split_rhat(values), "drift": drift, "drift_z": drift_z,
+            "drift_degrees_of_freedom": None if drift_z is None else int(replicas - 1)}
 
 
 def equilibrated_separation(separations_kb, taus, burn_in, production):
@@ -364,41 +401,54 @@ def _criterion(identifier, status, found=None, required=None, note=None):
     return {"id": identifier, "status": status, "found": found, "required": required, "note": note}
 
 
-def _z_criterion(identifier, z, tests, what):
+def _limit_text(limit, freedom):
+    return f"|z| <= {limit:.2f}" + ("" if freedom is None else f" (Student's t, {float(freedom):.3g} degrees of freedom)")
+
+
+def _z_criterion(identifier, z, tests, what, freedom=None):
     """|z| within 2 combined standard errors; with several observables the worst
-    one is allowed the two-sided 5% level shared among them (Bonferroni)."""
+    one is allowed the two-sided 5% level shared among them (Bonferroni). ``freedom``
+    is the comparison's degrees of freedom when its errors come from few replicas."""
     if z is None:
         return _criterion(identifier, "not_assessed", required=f"|z| <= {MAX_Z:g}", note=f"{what}: not run")
     tests = max(1, int(tests))
-    limit = MAX_Z if tests == 1 else float(stats.norm.isf(stats.norm.sf(MAX_Z) / tests))
+    limit = z_limit(tests, freedom)
     status = "met" if abs(float(z)) <= limit else "not_met"
-    return _criterion(identifier, status, found=round(float(z), 3), required=f"|z| <= {limit:.2f}",
+    return _criterion(identifier, status, found=round(float(z), 3), required=_limit_text(limit, freedom),
                       note=f"{what}; worst of {tests} observable(s)")
 
 
-def _difference_criterion(identifier, checks, tests, what):
-    """Time step and system size, from one ``compare`` record per headline observable.
+def _records_criterion(identifier, checks, tests, what, small_route, freedom=None):
+    """One comparison record per headline observable, each against its own limit.
 
-    An observable is met when its difference is within the z limit of ``_z_criterion``, or
-    when the difference is clear but small: |relative difference| + 2 relative standard
-    errors at most ``SMALL_DIFFERENCE`` (version 1.1). A finite time step or system always
-    changes an average a little, so a precise enough run would fail a pure test of "no
-    difference"; the second route says the change is known and below what matters. Each
-    difference accepted that way is returned in ``small_differences`` and belongs next to
-    the number wherever it is reported. Starts and drift have no such route: at equilibrium
-    their true difference is zero."""
+    A record is a ``compare`` result (or any mapping with ``z``), optionally with an
+    ``observable`` name and its own ``degrees_of_freedom``; ``freedom`` is used for
+    records that carry none. An observable is met when its |z| is within ``z_limit``.
+
+    ``small_route`` (time step and system size, version 1.1): it is also met when the
+    difference is clear but small, |relative difference| + 2 relative standard errors
+    at most ``SMALL_DIFFERENCE``. A finite time step or system always changes an average
+    a little, so a precise enough run would fail a pure test of "no difference"; the
+    second route says the change is known and below what matters. Each difference
+    accepted that way is returned in ``small_differences`` and belongs next to the number
+    wherever it is reported. Starts and drift have no such route: at equilibrium their
+    true difference is zero."""
     records = [dict(check) for check in checks]
     if not records:
         return _criterion(identifier, "not_assessed", required=f"|z| <= {MAX_Z:g}", note=f"{what}: not run")
     tests = max(1, int(tests), len(records))
-    limit = MAX_Z if tests == 1 else float(stats.norm.isf(stats.norm.sf(MAX_Z) / tests))
-    small, failed, worst = [], [], None
+    small, failed, worst, worst_ratio, loosest = [], [], None, -1.0, None
     for index, record in enumerate(records):
         name = str(record.get("observable") or f"observable {index + 1}")
         z = record.get("z")
+        own = record.get("degrees_of_freedom")
+        own = freedom if own is None else own
+        limit = z_limit(tests, own)
+        if loosest is None or limit > loosest[0]:
+            loosest = (limit, own)
         relative, relative_sem = record.get("relative_difference"), record.get("relative_combined_sem")
-        if z is not None and (worst is None or abs(float(z)) > abs(worst)):
-            worst = float(z)
+        if z is not None and abs(float(z)) / limit > worst_ratio:
+            worst, worst_ratio = float(z), abs(float(z)) / limit
         if z is not None and abs(float(z)) <= limit:
             continue
         if z is None and not record.get("difference"):
@@ -406,10 +456,15 @@ def _difference_criterion(identifier, checks, tests, what):
         entry = {"observable": name, "z": None if z is None else round(float(z), 3),
                  "relative_difference": None if relative is None else float(relative),
                  "relative_combined_sem": None if relative_sem is None else float(relative_sem)}
-        bounded = relative is not None and relative_sem is not None \
+        bounded = small_route and relative is not None and relative_sem is not None \
             and abs(float(relative)) + MAX_Z * float(relative_sem) <= SMALL_DIFFERENCE
-        (small if bounded else failed).append(entry)
-    required = f"|z| <= {limit:.2f}, or |difference| + {MAX_Z:g} SE <= {100 * SMALL_DIFFERENCE:g}% of the value"
+        (small if bounded else failed).append({**entry, "limit": round(limit, 3)})
+    limits = {round(z_limit(tests, freedom if r.get("degrees_of_freedom") is None else r["degrees_of_freedom"]), 2)
+              for r in records}
+    required = _limit_text(*loosest) if len(limits) == 1 else \
+        f"|z| <= each observable's own limit (Student's t, {min(limits):.2f} to {max(limits):.2f})"
+    if small_route:
+        required += f", or |difference| + {MAX_Z:g} SE <= {100 * SMALL_DIFFERENCE:g}% of the value"
     note = f"{what}; {len(records)} observable(s)"
     if small:
         note += "; clear but small, accepted: " + ", ".join(
@@ -417,21 +472,28 @@ def _difference_criterion(identifier, checks, tests, what):
     if failed:
         note += "; not met: " + ", ".join(
             e["observable"] + ("" if e["relative_difference"] is None else f" {100 * e['relative_difference']:+.3g}%")
-            + ("" if e["z"] is None else f" (z {e['z']:+.2f})") for e in failed)
+            + ("" if e["z"] is None else f" (z {e['z']:+.2f}, allowed {e['limit']:.2f})") for e in failed)
     record = _criterion(identifier, "not_met" if failed else "met", found=None if worst is None else round(worst, 3),
                         required=required, note=note)
-    record["small_differences"] = small
+    if small_route:
+        record["small_differences"] = [{k: v for k, v in e.items() if k != "limit"} for e in small]
     return record
+
+
+def _difference_criterion(identifier, checks, tests, what, freedom=None):
+    """Time step and system size, from one ``compare`` record per headline observable."""
+    return _records_criterion(identifier, checks, tests, what, True, freedom)
 
 
 def grade(*, kind="steady_state", scale=None, tau=None, tau_source=None, tau_resolved=None,
           burn_in=None, production=None, replicas=None, independent_starts=None, reference=False,
           drift_z=None, start_z=None, rhat=None, timestep_z=None, size_z=None, tests=1,
-          timestep_checks=None, size_checks=None,
+          timestep_checks=None, size_checks=None, drift_checks=None, start_checks=None,
+          drift_freedom=None, start_freedom=None, timestep_freedom=None, size_freedom=None,
           largest_separation_kb=None, wall_onset_kb=None, equilibrated_to_kb=None,
           precision_ratio=None, control_clean=None, provenance_clean=None, not_applicable=None,
           recorded=None):
-    """Grade one result against the research-grade standard (version 1).
+    """Grade one result against the research-grade standard (``STANDARD_VERSION``).
 
     Pass what was measured; whatever is left out counts as ``not_assessed``
     and makes the label ``preliminary``. Times (``tau``, ``burn_in``,
@@ -466,6 +528,19 @@ def grade(*, kind="steady_state", scale=None, tau=None, tau_source=None, tau_res
                     + 2 standard errors, is at most ``SMALL_DIFFERENCE`` (1%).
                     Differences accepted the second way are listed in the
                     block as ``small_differences``; print them with the number.
+    drift_freedom, start_freedom, timestep_freedom, size_freedom
+                    degrees of freedom of the comparison behind the matching z
+                    (version 1.2): replicas - 1 for a drift over replicas
+                    (``series_diagnostics`` returns it), ``welch_freedom`` for
+                    two groups of replicas (``compare`` returns it when given the
+                    replica counts). The limit is then Student's t at the same
+                    level (``z_limit``). Left out, the normal limit applies,
+                    which is stricter and exact only for many replicas.
+    drift_checks, start_checks
+                    instead of ``drift_z`` / ``start_z``: one record per headline
+                    observable with ``z`` and its own ``degrees_of_freedom``
+                    (they differ between observables for two groups), each
+                    judged against its own limit. No small-difference route.
     largest_separation_kb, wall_onset_kb
                     alternative to ``size_z``: the claim stays below the
                     separation where the confining wall changes distances.
@@ -556,34 +631,42 @@ def grade(*, kind="steady_state", scale=None, tau=None, tau_source=None, tau_res
     elif "stationarity" in documented and drift_z is None:
         criteria.append(_criterion("stationarity", "met", found="recorded", note=documented["stationarity"]))
     else:
-        record = _z_criterion("stationarity", drift_z, tests, "second half against first half")
+        record = _records_criterion("stationarity", drift_checks, tests, "second half against first half", False,
+                                    drift_freedom) if drift_checks is not None else \
+            _z_criterion("stationarity", drift_z, tests, "second half against first half", drift_freedom)
         if rhat is not None and record["status"] == "met" and float(rhat) > MAX_RHAT:
             record.update(status="not_met", note=f"split R-hat {float(rhat):.3f} above {MAX_RHAT:g}")
         criteria.append(record)
     if "starts" in waived:
         criteria.append(_criterion("starts", "not_applicable", note=waived["starts"]))
+    elif start_checks is not None:
+        criteria.append(_records_criterion("starts", start_checks, tests, "two families of starting states", False,
+                                           start_freedom))
     elif "starts" in documented and start_z is None:
         criteria.append(_criterion("starts", "met", found="recorded", note=documented["starts"]))
     else:
-        criteria.append(_z_criterion("starts", start_z, tests, "two families of starting states"))
+        criteria.append(_z_criterion("starts", start_z, tests, "two families of starting states", start_freedom))
 
     # 5. Time step.
     if "time_step" in waived:
         criteria.append(_criterion("time_step", "not_applicable", note=waived["time_step"]))
     elif timestep_checks is not None:
-        criteria.append(_difference_criterion("time_step", timestep_checks, tests, "half the time step and reaction interval"))
+        criteria.append(_difference_criterion("time_step", timestep_checks, tests,
+                                              "half the time step and reaction interval", timestep_freedom))
     elif "time_step" in documented and timestep_z is None:
         criteria.append(_criterion("time_step", "met", found="recorded", note=documented["time_step"]))
     else:
-        criteria.append(_z_criterion("time_step", timestep_z, tests, "half the time step and reaction interval"))
+        criteria.append(_z_criterion("time_step", timestep_z, tests, "half the time step and reaction interval",
+                                     timestep_freedom))
 
     # 6. System size.
     if "system_size" in waived:
         criteria.append(_criterion("system_size", "not_applicable", note=waived["system_size"]))
     elif size_checks is not None:
-        criteria.append(_difference_criterion("system_size", size_checks, tests, "doubled chain or environment"))
+        criteria.append(_difference_criterion("system_size", size_checks, tests, "doubled chain or environment",
+                                              size_freedom))
     elif size_z is not None:
-        criteria.append(_z_criterion("system_size", size_z, tests, "doubled chain or environment"))
+        criteria.append(_z_criterion("system_size", size_z, tests, "doubled chain or environment", size_freedom))
     elif "system_size" in documented:
         criteria.append(_criterion("system_size", "met", found="recorded", note=documented["system_size"]))
     elif largest_separation_kb is not None and wall_onset_kb is not None:

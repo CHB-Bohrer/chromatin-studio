@@ -1,10 +1,24 @@
 # Chromatin Studio project status
 
-Last reviewed: **2026-12-31**. Application: **0.10.0**. Configuration format: **0.1**.
+Last reviewed: **2027-01-01**. Application: **0.10.0**. Configuration format: **0.1**.
 
 The application is a functioning local research prototype with a visual model builder, coupled simulation, live inspection, tests and an editable tutorial. The latest completed feature work is the 1 kb bead interior: nucleosome sites inside each 1 kb bead, with the 1 kb model as the default. The current development task is preparing the project for sharing and making its state understandable to future contributors.
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
+
+## Research-grade standard, version 1.2: comparisons between few replicas use Student's t limits (owner's choice, 2027-01-01)
+
+**Decision.** The contact calibration's doubled run (4 chains from each of two kinds of start) failed the two-start test on one of 15 observables: 0.19% at 2 kb, 3.57 standard errors, against a limit of 2.96. Its thread asked whether that limit is right for 4 against 4. It is not: `sampling.grade` took the limit from the normal distribution, which assumes a known standard error. Checked by simulation without using that run (200,000 sound runs per design, 15 observables): with the normal limit a sound run fails 24% to 32% of the time at 4 against 4, 11% to 14% at 8 against 8, and 27% for the drift over 8 replicas; with Student's t at the comparison's degrees of freedom 2.5% to 5%. Because the correction loosens a limit it was the owner's decision. Card of 2026-12-30 with three options (use the small-sample limit; keep the limit and run 8 + 8; keep everything); the owner chose the first on 2027-01-01. The card said that the run which raised the question then passes its start test.
+
+**Rule** ([RESEARCH_GRADE.md](RESEARCH_GRADE.md), "Comparisons between few replicas"). Same level (4.55% two-sided, shared among the headline observables); the limit is the t quantile for the comparison's degrees of freedom (replicas − 1 for a drift, Welch–Satterthwaite for two groups). It applies to starts, drift, time step and size. Without degrees of freedom the normal limit stays, which is stricter. The sensitivity that is lost is stated: a difference detected 80% of the time is 7.0 standard errors of the difference at 4 against 4 (3.9 before), 4.6 at 8 against 8; criterion 7 (the comparison could have failed) still binds. Criterion 4 (8 replicas) is unchanged.
+
+**Code.** `chromatin_studio/sampling.py`: `STANDARD_VERSION = 1.2`; `z_limit(tests, degrees_of_freedom)`; `welch_freedom`; `compare(..., n_a, n_b)` returns `degrees_of_freedom`; `series_diagnostics` returns `drift_degrees_of_freedom`; `grade(drift_freedom, start_freedom, timestep_freedom, size_freedom, drift_checks, start_checks)`, and records in `timestep_checks` / `size_checks` use their own degrees of freedom. `sampling_70k.py` passes them for its drift and two-start comparisons. `CONTRACT.md`, paper Section 10 and `docs/SOX2_LOCUS.md` updated.
+
+**Effect.** None of the 30 audited labels changed (8 research grade, 22 preliminary); the audit table differs only in the version line. No run becomes shorter. Study graders keep the stricter normal limit until they pass degrees of freedom: `components/sox2_grade.py`, `environment_size.py`, `strand_crossing.py`, `region_influence.py` (files hashed by running studies, left untouched here), `tools/calibration/contacts/polymer_grade.py` and `tools/fast_engine/slow_observables.py` (own copies of the normal limit), `tools/calibration/sox2-locus/distance_table.py` (already prints both limits). Their threads were told through the project chat.
+
+**Checks (cloud, this change).** `tests.test_sampling` 39 pass (8 new, among them the error rate of 4 against 4 by simulation); the suites that use the grade (`test_research_grade_audit`, `test_sox2_study`, `test_clock_short_parts`, `test_research_scales`, `test_studies`, `test_long_70k`) pass; `research_grade.py --check` passes. No simulation and no GPU run.
+
+**Next.** The graders above adopt `sampling.z_limit` and the per-observable records as each study's runs finish.
 
 ## Long clock run at 1,000,000 units: the chain is still settling; target 3.8 million; window table in the analysis (2026-12-31)
 
