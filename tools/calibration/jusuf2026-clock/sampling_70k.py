@@ -28,6 +28,14 @@ What it answers, for the research-grade standard (docs/RESEARCH_GRADE.md):
     at --window-separations. A walk run and a compact run can then be read side by side while they
     are still running: whether they approach one value, and from which side.
 
+ 9. With --inner-fraction F: all of the above for pairs away from the sphere's wall only. A pair counts in
+    a frame while the bead midway along the chain between its two beads lies in the inner fraction F of
+    the sphere's volume (0.2: the inner fifth, the definition of wall_profile.py and docs/SOX2_LOCUS.md).
+    Averages over time are then averages over the counted pair-frames, the vector's autocorrelation counts
+    a product once for each of its two end frames at which the pair is inside, and a chain segment that has
+    no counted pair in a stretch of time is left out of that comparison (the report says how often).
+    Without the option every pair counts and the numbers are the old ones.
+
 The burn-in frames were not saved, so this cannot test the approach to the stationary state, only
 whether the saved part is stationary. A second kind of starting state needs a new run.
 """
@@ -58,6 +66,10 @@ ap.add_argument("--discard-units", type=float, default=None,
 ap.add_argument("--use-units", type=float, default=None, help="analyse at most this much time after the discarded part")
 ap.add_argument("--windows", type=float, default=None,
                 help="also report the mean-square distance of each trajectory in windows of this many time units since the start of its run")
+ap.add_argument("--inner-fraction", type=float, default=None,
+                help="count a pair only while the bead midway between its two beads lies in this inner fraction of the sphere's volume "
+                     "(0.2: the inner fifth, as wall_profile.py); default: every pair")
+ap.add_argument("--sphere-radius", type=float, default=None, help="sphere radius in bead units; default: from the number of beads at density 0.3")
 ap.add_argument("--window-separations", default="50,100,515", help="separations of the window table besides --sep; each must be in --separations")
 a = ap.parse_args()
 sys.path.insert(0, a.src)
@@ -70,6 +82,12 @@ if a.windows is not None and not a.windows > 0:
 for separation in WINDOW_SEPARATIONS:
     if separation != a.sep and separation not in SEPARATIONS:
         raise SystemExit(f"--window-separations: {separation} is not in --separations")
+
+
+SELECTING = a.inner_fraction is not None
+if SELECTING and not 0.0 < a.inner_fraction <= 1.0:
+    raise SystemExit("--inner-fraction needs a value above 0 and up to 1")
+DENSITY = 0.3          # beads per unit volume of the 1 kb presets; the sphere's nominal radius follows from it
 
 
 def load(folders):
@@ -150,14 +168,34 @@ def analyze(folders):
     vectors = np.empty((total, len(picked), 3), dtype=np.float32)
     r2_probe = np.empty((len(segments), total))                          # <R^2(sep)> per chain segment and frame
     r2_scales = np.empty((len(SEPARATIONS), len(segments), total))
+    # With a selection: the counted pairs per chain segment and frame (the weight of that frame's mean), and for the
+    # vectors whether each pair is counted in each frame. A frame without a counted pair has a mean of NaN and weight 0.
+    radius = inner = None
+    w_probe = w_scales = inside_vectors = None
+    if SELECTING:
+        radius = a.sphere_radius if a.sphere_radius is not None else (3.0 * beads / (4.0 * math.pi * DENSITY)) ** (1.0 / 3.0)
+        inner = a.inner_fraction ** (1.0 / 3.0) * radius
+        w_probe, w_scales = np.empty_like(r2_probe), np.empty_like(r2_scales)
+        inside_vectors = np.empty((total, len(picked)), dtype=bool)
     row = 0
     for block in frames_of(parts):
         n = len(block)
         vectors[row:row + n] = block[:, picked + a.sep] - block[:, picked]
+        if SELECTING:
+            within = np.einsum("fbi,fbi->fb", block, block) <= inner * inner                # frames x beads
+            inside_vectors[row:row + n] = within[:, picked + a.sep // 2]
         for j, s in enumerate([a.sep] + SEPARATIONS):
             d = (block[:, starts + s] - block[:, starts]).astype(np.float64)
             sq = np.sum(d * d, axis=2)                                   # frames x start beads
-            per_segment = np.stack([sq[:, lo:hi].mean(axis=1) for lo, hi in segments])
+            if SELECTING:
+                counted = within[:, starts + s // 2]
+                count = np.stack([counted[:, lo:hi].sum(axis=1) for lo, hi in segments]).astype(np.float64)
+                total_sq = np.stack([(sq[:, lo:hi] * counted[:, lo:hi]).sum(axis=1) for lo, hi in segments])
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    per_segment = np.where(count > 0, total_sq / count, np.nan)
+                (w_probe if j == 0 else w_scales[j - 1])[:, row:row + n] = count
+            else:
+                per_segment = np.stack([sq[:, lo:hi].mean(axis=1) for lo, hi in segments])
             if j == 0:
                 r2_probe[:, row:row + n] = per_segment
             else:
@@ -166,11 +204,57 @@ def analyze(folders):
     return {"start": start_kind(manifests), "frames_saved": int(saved), "frames_dropped_as_burn_in": int(dropped), "folders": [os.path.basename(os.path.normpath(f)) for f in folders], "seed": first.get("seed"), "dt": first.get("dt"),
             "beads": beads, "frames": int(total), "frame_interval": interval, "joins": joins, "burn_in_units": burn_units,
             "first_frame_time": float(first_time), "start_time_known": bool(time_known),
-            "segments": len(segments), "vectors": vectors, "r2_probe": r2_probe, "r2_scales": r2_scales}
+            "segments": len(segments), "vectors": vectors, "r2_probe": r2_probe, "r2_scales": r2_scales,
+            "w_probe": w_probe, "w_scales": w_scales, "inside_vectors": inside_vectors, "sphere_radius": radius, "inner_radius": inner}
+
+
+def time_mean(series, weights, lo=None, hi=None):
+    """Per chain segment, the mean over frames ``lo`` to ``hi``. With a selection (``weights``: counted pairs per frame)
+    it is the mean over the counted pair-frames, and NaN for a segment that has none in that stretch."""
+    if weights is None:
+        return series[:, lo:hi].mean(axis=1)
+    w = weights[:, lo:hi]
+    total = w.sum(axis=1)
+    sums = np.sum(np.where(w > 0, series[:, lo:hi], 0.0) * w, axis=1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(total > 0, sums / total, np.nan)
+
+
+def selected_relaxation(runs, interval, level=math.exp(-1.0)):
+    """``sampling.vector_relaxation`` for selected pairs: the product v(t) . v(t + lag) of a pair counts once for each of
+    its two end frames at which the pair is inside. With every pair inside it is the same estimate."""
+    samples = min(len(r["vectors"]) for r in runs)
+    size = 1 << int(math.ceil(math.log2(2 * samples)))
+    ones = np.fft.rfft(np.ones(samples), size)
+    top, bottom = np.zeros(size // 2 + 1), np.zeros(size // 2 + 1)
+    for r in runs:
+        for lo in range(0, r["vectors"].shape[1], 32):                 # a few pairs at a time: the transforms are large
+            v = r["vectors"][:samples, lo:lo + 32].astype(np.float64)
+            m = r["inside_vectors"][:samples, lo:lo + 32].astype(np.float64)
+            spectrum, masked = np.fft.rfft(v, size, axis=0), np.fft.rfft(v * m[:, :, None], size, axis=0)
+            top += 2.0 * np.sum((np.conjugate(masked) * spectrum).real, axis=(1, 2))
+            bottom += 2.0 * np.sum((np.conjugate(np.fft.rfft(m, size, axis=0)) * ones[:, None]).real, axis=1)
+    usable = max(2, samples // 2)
+    weight = np.fft.irfft(bottom, size)[:usable]
+    if weight.min() <= 0.5:
+        raise SystemExit("--inner-fraction: no counted pair at some lag; the selection is too narrow for these frames")
+    acf = np.fft.irfft(top, size)[:usable] / weight
+    acf = acf / acf[0]
+    duration = (samples - 1) * float(interval)
+    below = np.nonzero(acf <= level)[0]
+    tau = None
+    if below.size and below[0] > 0:
+        k = int(below[0])
+        tau = float((k - 1 + (acf[k - 1] - level) / (acf[k - 1] - acf[k])) * interval)
+    return {"tau": tau, "resolved": bool(tau is not None and duration >= sampling.RESOLVED_TAU * tau), "duration": duration,
+            "duration_over_tau": None if tau is None else duration / tau, "lower_bound": None if tau is not None else duration / 2.0,
+            "acf": acf.tolist(), "lags": (np.arange(usable) * float(interval)).tolist()}
 
 
 def paired(first, second):
-    """Second minus first over chain segments: relative difference and z."""
+    """Second minus first over chain segments: relative difference and z. Segments without a value in either are left out."""
+    both = np.isfinite(first) & np.isfinite(second)
+    first, second = first[both], second[both]
     diff = second - first
     sem = float(diff.std(ddof=1) / math.sqrt(len(diff))) if len(diff) > 1 else None
     mean = float(first.mean())
@@ -183,30 +267,48 @@ interval = runs[0]["frame_interval"]
 frames = min(r["frames"] for r in runs)
 
 # 2. relaxation of the probe vector: each trajectory is one replica
-relaxation = sampling.vector_relaxation(np.stack([r["vectors"][:frames] for r in runs]), interval)
+if SELECTING:
+    relaxation = selected_relaxation(runs, interval)
+    per_run = [selected_relaxation([r], interval) for r in runs]
+else:
+    relaxation = sampling.vector_relaxation(np.stack([r["vectors"][:frames] for r in runs]), interval)
+    per_run = [sampling.vector_relaxation(r["vectors"], interval) for r in runs]
 acf, lags = np.asarray(relaxation["acf"]), np.asarray(relaxation["lags"])
-per_run = [sampling.vector_relaxation(r["vectors"], interval) for r in runs]
 at = {f"{fraction:g}": {"lag": float(lags[int(fraction * (len(lags) - 1))]), "acf": float(acf[int(fraction * (len(lags) - 1))])}
       for fraction in (0.1, 0.25, 0.5, 1.0)}
 
 # 3. drift of <R^2> at the probe separation over chain segments of both trajectories
 probe = np.concatenate([r["r2_probe"][:, :frames] for r in runs])                  # segments x frames
+probe_w = np.concatenate([r["w_probe"][:, :frames] for r in runs]) if SELECTING else None
 half, quarter = frames // 2, frames // 4
-drift = paired(probe[:, :half].mean(axis=1), probe[:, half:2 * half].mean(axis=1))
-quarters = [float(probe[:, k * quarter:(k + 1) * quarter].mean()) for k in range(4)]
-diagnostics = sampling.series_diagnostics(probe, interval)
+drift = paired(time_mean(probe, probe_w, 0, half), time_mean(probe, probe_w, half, 2 * half))
+if SELECTING:
+    quarters = [float(np.nanmean(time_mean(probe, probe_w, k * quarter, (k + 1) * quarter))) for k in range(4)]
+    # the series for R-hat and the integrated time: a frame in which a segment has no counted pair takes that segment's mean
+    own = time_mean(probe, probe_w)
+    kept = np.isfinite(own)
+    empty_frames = int(np.sum(probe_w[kept] <= 0))
+    filled = np.where(probe_w[kept] > 0, probe[kept], own[kept][:, None])
+    diagnostics = sampling.series_diagnostics(filled, interval)
+else:
+    quarters = [float(probe[:, k * quarter:(k + 1) * quarter].mean()) for k in range(4)]
+    diagnostics = sampling.series_diagnostics(probe, interval)
 
 # 4. every scale: first tenth against last tenth
 tenth = max(1, frames // 10)
 scales = []
 for j, s in enumerate(SEPARATIONS):
     values = np.concatenate([r["r2_scales"][j][:, :frames] for r in runs])
-    scales.append({"separation_beads": s, **paired(values[:, :tenth].mean(axis=1), values[:, -tenth:].mean(axis=1))})
+    weights = np.concatenate([r["w_scales"][j][:, :frames] for r in runs]) if SELECTING else None
+    scales.append({"separation_beads": s, **paired(time_mean(values, weights, 0, tenth), time_mean(values, weights, frames - tenth, frames))})
 tested = [x for x in scales if x["z"] is not None]
 worst = max(tested, key=lambda x: abs(x["z"])) if tested else None
 
 # 7. every scale over the whole analysed run: mean and standard error over chain segments, all trajectories and each kind of start
 def over_segments(values):
+    values = values[np.isfinite(values)]              # with a selection: a chain segment without a counted pair has no value
+    if not len(values):
+        return {"mean": None, "sem": None, "segments": 0}
     return {"mean": float(values.mean()), "sem": float(values.std(ddof=1) / math.sqrt(len(values))) if len(values) > 1 else None,
             "segments": int(len(values))}
 
@@ -216,9 +318,16 @@ def series_at(run, separation):
     return run["r2_probe"] if separation == a.sep else run["r2_scales"][SEPARATIONS.index(separation)]
 
 
+def weights_at(run, separation):
+    """The counted pairs behind ``series_at`` (None without a selection)."""
+    if not SELECTING:
+        return None
+    return run["w_probe"] if separation == a.sep else run["w_scales"][SEPARATIONS.index(separation)]
+
+
 whole = []
 for s in sorted({a.sep, *SEPARATIONS}):
-    means = [series_at(r, s)[:, :frames].mean(axis=1) for r in runs]
+    means = [time_mean(series_at(r, s), weights_at(r, s), 0, frames) for r in runs]
     whole.append({"separation_beads": s, **over_segments(np.concatenate(means)),
                   "by_start": {kind: over_segments(np.concatenate([m for r, m in zip(runs, means) if r["start"] == kind]))
                                for kind in sorted({r["start"] for r in runs})}})
@@ -240,7 +349,7 @@ if a.windows:
             lo, hi = int(inside[0]), int(inside[-1]) + 1
             rows.append({"from": float(k * a.windows), "to": float((k + 1) * a.windows), "frames": int(hi - lo),
                          "complete": bool(hi - lo >= int(round(a.windows / r["frame_interval"]))),
-                         "mean_square_distance": {str(s): over_segments(series_at(r, s)[:, lo:hi].mean(axis=1)) for s in WINDOW_SEPARATIONS}})
+                         "mean_square_distance": {str(s): over_segments(time_mean(series_at(r, s), weights_at(r, s), lo, hi)) for s in WINDOW_SEPARATIONS}})
         windows["trajectories"].append({"folder": r["folders"][-1], "start": r["start"], "seed": r["seed"],
                                         "start_time_known": r["start_time_known"], "rows": rows})
 
@@ -253,17 +362,20 @@ burn_units = min(known) if len(known) == len(runs) else None          # the traj
 # 6. two families of starting states: <R^2> at the probe separation, time average per chain segment, family against family
 kinds = sorted({r["start"] for r in runs})
 starts = {"kinds": {r["folders"][-1]: r["start"] for r in runs}, "z": None, "families": {}}
-by_kind = {kind: np.concatenate([r["r2_probe"][:, :frames].mean(axis=1) for r in runs if r["start"] == kind]) for kind in kinds}
+by_kind = {kind: np.concatenate([time_mean(r["r2_probe"], r["w_probe"], 0, frames) for r in runs if r["start"] == kind]) for kind in kinds}
 for kind, values in by_kind.items():
+    values = values[np.isfinite(values)]
     starts["families"][kind] = {"mean": float(values.mean()), "sem": float(values.std(ddof=1) / math.sqrt(len(values))), "segments": int(len(values))}
 if len(kinds) == 2:
     one, two = (starts["families"][kind] for kind in kinds)
     starts.update(relative_difference=float((two["mean"] - one["mean"]) / one["mean"]), second_minus_first=kinds[::-1],
-                  z=float((two["mean"] - one["mean"]) / math.hypot(one["sem"], two["sem"])))
+                  z=float((two["mean"] - one["mean"]) / math.hypot(one["sem"], two["sem"])),
+                  degrees_of_freedom=sampling.welch_freedom(one["sem"], one["segments"], two["sem"], two["segments"]))
 block = sampling.grade(
     kind="steady_state", scale="production", tau=tau, tau_source="measured", tau_resolved=relaxation["resolved"],
     burn_in=burn_units, production=production, replicas=sum(r["segments"] for r in runs), independent_starts=True,
-    reference=True, drift_z=drift["z"], rhat=diagnostics["rhat"], start_z=starts["z"], tests=1,
+    reference=True, drift_z=drift["z"], drift_freedom=None if drift["z"] is None else drift["segments"] - 1,
+    rhat=diagnostics["rhat"], start_z=starts["z"], start_freedom=starts.get("degrees_of_freedom"), tests=1,
     largest_separation_kb=float(a.sep), wall_onset_kb=a.wall_onset_kb, provenance_clean=True,
     recorded={"time_step": "0.004 against 0.002 within 0.8% on the 2,000-bead chain with the same forces (PROJECT_STATUS 2026-12-06)"},
     not_applicable={"precision": "a fitted estimate reported with its own interval"})
@@ -272,7 +384,8 @@ report = {
     "what": "Sampling quality of the 70,000-bead clock trajectories, from saved frames",
     "standard_version": sampling.STANDARD_VERSION, "separation_beads": a.sep, "frame_interval": interval,
     "frames_used": int(frames), "production_time_units": production, "burn_in_time_units": burn_units,
-    "trajectories": [{k: v for k, v in r.items() if k not in ("vectors", "r2_probe", "r2_scales")} for r in runs],
+    "trajectories": [{k: v for k, v in r.items() if k not in ("vectors", "r2_probe", "r2_scales", "w_probe", "w_scales", "inside_vectors",
+                                                              "sphere_radius", "inner_radius")} for r in runs],
     "repeated_frames_dropped": int(sum(j["repeated_frame_dropped"] for r in runs for j in r["joins"])),
     "relaxation": {"tau": relaxation["tau"], "resolved": relaxation["resolved"], "lower_bound": relaxation["lower_bound"],
                    "duration_over_tau": relaxation["duration_over_tau"], "per_trajectory_tau": [p["tau"] for p in per_run],
@@ -288,9 +401,25 @@ report = {
     "largest_scale_difference": worst,
     "sampling": block,
 }
+if SELECTING:
+    every = float(np.mean([r["inside_vectors"].mean() for r in runs]))
+    report["pairs_counted"] = {
+        "rule": "a pair counts in a frame while the bead midway along the chain between its two beads lies within inner_radius of the "
+                "sphere's centre; time averages are over counted pair-frames; a product of the vector's autocorrelation counts once "
+                "for each of its two end frames at which the pair is inside",
+        "inner_fraction_of_volume": a.inner_fraction, "sphere_radius": runs[0]["sphere_radius"], "inner_radius": runs[0]["inner_radius"],
+        "share_of_pair_frames_counted": every, "segments_without_a_counted_pair": int(np.sum(~kept)),
+        "frames_of_a_segment_without_a_counted_pair": empty_frames,
+        "note": "every number of this report is for the counted pairs; run without --inner-fraction for all pairs"}
 Path(a.out).parent.mkdir(parents=True, exist_ok=True)
 Path(a.out).write_text(json.dumps(report, indent=1), encoding="utf-8")
 
+if SELECTING:
+    counted = report["pairs_counted"]
+    print(f"ONLY PAIRS AWAY FROM THE WALL count: middle bead in the inner {100 * a.inner_fraction:g}% of the sphere's volume (within "
+          f"{counted['inner_radius']:.2f} of the centre; sphere radius {counted['sphere_radius']:.2f}); {100 * counted['share_of_pair_frames_counted']:.1f}% "
+          f"of the pair-frames; chain segments without a counted pair: {counted['segments_without_a_counted_pair']}; frames in which a "
+          f"segment has none (its own mean stands in for R-hat): {counted['frames_of_a_segment_without_a_counted_pair']}")
 print(f"frames used {frames} per trajectory, every {interval:g} time units; repeated frames dropped: {report['repeated_frames_dropped']}")
 for r in runs:
     for j in r["joins"]:
