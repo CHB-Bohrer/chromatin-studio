@@ -157,6 +157,36 @@ class CompiledEngine(unittest.TestCase):
             self.assertTrue(sim.tethers if label == "tethers" else sim.pooled.any(), label)
             self.assertLess(self.kernel_error(sim), 1e-11, label)
 
+    def test_a_hold_acts_only_beyond_its_radius_and_equally_in_both_engines(self):
+        from chromatin_studio.schema import validate_config
+
+        config = preset("coarse_1kb")
+        plain = Simulation(config)
+        plain.step(20)
+        bead = 40
+        inside = np.linalg.norm(plain.positions[bead]) + 1.0
+        held = dict(config, simulation=dict(config["simulation"], holds=[
+            {"bead": bead, "center": [0.0, 0.0, 0.0], "radius": round(float(inside), 3), "stiffness": 2.0}]))
+        self.assertTrue(validate_config(held)["valid"])
+        sim = Simulation(held)
+        sim.step(20)
+        np.testing.assert_array_equal(sim.positions, plain.positions)       # within the radius: no force, same run
+        self.assertLess(self.kernel_error(sim), 1e-11)
+        outside = np.linalg.norm(plain.positions[bead]) - 0.8
+        held["simulation"]["holds"][0].update(radius=round(float(outside), 3), center=[0.1, 0.0, 0.0])
+        sim = Simulation(held)
+        expected, _ = sim._mechanics()
+        free, _ = Simulation(config)._mechanics()
+        pull = expected[bead] - free[bead]
+        delta = sim.positions[bead] - np.array([0.1, 0.0, 0.0])
+        distance = np.linalg.norm(delta)
+        np.testing.assert_allclose(pull, -2.0 * (distance - held["simulation"]["holds"][0]["radius"]) * delta / distance,
+                                   atol=1e-9)
+        self.assertEqual(np.count_nonzero(np.abs(expected - free).sum(axis=1) > 1e-12), 1)   # one bead feels it
+        self.assertLess(self.kernel_error(sim), 1e-11)
+        self.assertFalse(validate_config(dict(config, simulation=dict(config["simulation"], holds=[
+            {"bead": 10 ** 6, "radius": 1.0, "stiffness": 1.0}])))["valid"])
+
     def test_pair_lists_never_miss_a_pair(self):
         """Same noise with margins and with a rebuild every substep: the same trajectory to rounding."""
         from chromatin_studio.compiled import CompiledSimulation
@@ -512,6 +542,13 @@ class OpenMMCoupledEngine(unittest.TestCase):
             sim = Simulation(config)
             sim.step(80)
             self.assertLess(self.device_error(sim), 1e-9, label)
+        config = preset(SMALL[0])                                           # a held bead, beyond its radius and within it
+        for radius in (0.2, 50.0):
+            held = dict(config, simulation=dict(config["simulation"], holds=[
+                {"bead": 5, "center": [0.3, 0.0, 0.0], "radius": radius, "stiffness": 2.0}]))
+            sim = Simulation(held)
+            sim.step(60)
+            self.assertLess(self.device_error(sim), 1e-9, f"hold {radius}")
 
     def test_runs_and_checkpoint_continues_identically_on_the_reference_platform(self):
         from chromatin_studio.openmm_coupled import CoupledSimulation
