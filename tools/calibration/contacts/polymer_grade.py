@@ -46,6 +46,7 @@ models[name]["sampling"] and printed.
 """
 import argparse
 import json
+import math
 import os
 import sys
 
@@ -360,6 +361,44 @@ def grade_ratio(D, double, graded, cutoff, numerator="coarse_walled", denominato
                 note="each chain's own curve is specific to this system size; the ratio is the graded result")
 
 
+def wall_comparison(models, max_kb=50, numerator="coarse_walled", denominator="fine"):
+    """Is the all-pairs curve the value far from the wall? Not a criterion of the standard and not graded:
+    a table for the reader, carrying the label of the run it comes from. Per model with a ``wall`` record
+    (polymer_match.wall_sums, wall_table): contacts of all pairs, of the innermost shell and of the next shell per
+    separation bin. Where both chains have one, also the ratio of the two chains among all pairs and in the
+    innermost shell, with errors over replicas. An inner value is a wall-free one only at separations where
+    the innermost shell and the next one agree."""
+    out = {name: [r for r in m["wall"]["table"] if r["bin_kb"][1] <= max_kb] for name, m in models.items() if "wall" in m}
+    inner_shells = 1                                                       # the table polymer_match.py wrote with the run
+    lines = []
+    for name, rows in out.items():
+        lines.append(f"{name}: contacts by position in the sphere (innermost shell: inside "
+                     f"{models[name]['wall']['shell_outer_edge_over_radius'][inner_shells - 1]:.2f} of the radius of "
+                     f"{models[name]['radius_nm']:.0f} nm)")
+        for r in rows:
+            lo, hi = r["bin_kb"]
+            lines.append(f"   {f'{lo} kb' if lo == hi else f'{lo}-{hi} kb':9s} all pairs {r['P_all'][0]:.4g}, innermost shell "
+                         f"{r['P_inner'][0]:.4g} ± {r['P_inner'][1]:.2g}, next shell {r['P_next'][0]:.4g} ± {r['P_next'][1]:.2g}, "
+                         f"all over inner {r['P_all_over_inner'][0]:.3f} ± {r['P_all_over_inner'][1]:.3f}")
+    both = None
+    if numerator in out and denominator in out:
+        both = []
+        lines.append(f"{numerator} / {denominator}, contacts: all pairs against the innermost shell")
+        below = {tuple(r["bin_kb"]): r for r in out[denominator]}
+        for r in out[numerator]:
+            d = below.get(tuple(r["bin_kb"]))
+            if d is None:
+                continue
+            ratio = lambda key: (r[key][0] / d[key][0], abs(r[key][0] / d[key][0]) * math.hypot(r[key][1] / r[key][0], d[key][1] / d[key][0]))
+            row = dict(bin_kb=r["bin_kb"], all=ratio("P_all"), inner=ratio("P_inner"))
+            both.append(row)
+            lo, hi = r["bin_kb"]
+            lines.append(f"   {f'{lo} kb' if lo == hi else f'{lo}-{hi} kb':9s} all pairs {row['all'][0]:.3f} ± {row['all'][1]:.3f}, "
+                         f"innermost shell {row['inner'][0]:.3f} ± {row['inner'][1]:.3f}")
+    return dict(models=out, ratio=both, lines=lines, inner_shells=inner_shells,
+                note="not graded; inner values are wall-free only where the innermost and the next shell agree")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("main")
@@ -482,6 +521,14 @@ def main():
         print(f"contact ratio {ratio['numerator']} / {ratio['denominator']}: {ratio['summary']}")
         for line in ratio["lines"]:
             print("   " + line)
+    for label, run in [("main", D)] + [(key, other) for key, other in others.items() if other]:
+        walls = wall_comparison(run["models"], max_kb=a.max_kb or 50)
+        if walls["models"]:
+            D.setdefault("wall_comparison", {})[label] = walls
+            print(f"contacts by position in the sphere, {label} run (not graded; an inner value is wall-free only where the "
+                  "innermost and the next shell agree)")
+            for line in walls["lines"]:
+                print("   " + line)
     with open(os.path.join(a.main, "polymer-match.json"), "w") as fh:
         json.dump(D, fh, default=float)
 
