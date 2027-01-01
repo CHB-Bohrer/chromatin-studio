@@ -1,6 +1,6 @@
 """One bare chain that fills the whole sphere of the Sox2 ``production`` model: the reference for its surroundings.
 
-    python whole_sphere_chain.py --output <folder> [--seed 1] [--units 300000]
+    python whole_sphere_chain.py --output <folder> [--seed 1] [--units 300000] [--particles N] [--shells 10]
 
 The ``production`` scale puts a 2,500-bead chain among inert filler in a sphere of 13,000
 particles. Filler is meant to stand in for more chain, so the direct test of a kind of
@@ -15,6 +15,12 @@ written every ``--save-minutes``; the same command continues, also with a larger
 ``--units``. Both files are written under another name and renamed, so an interrupted
 write leaves the last good file; the series is written first and cut back to the
 checkpoint when a run continues. A second process on the same folder is refused while the first one lives (the study's replica claim).
+
+``--particles`` fills a sphere of another size than the scale's (the check of a larger
+sphere). ``--shells N`` also records the distances by where in the sphere the pair sits
+(``sox2_locus.shell_sums``: N shells of equal volume, by the pair's middle bead), in blocks
+of ``--shell-block`` samples: a wall shortens the pairs next to it, and the inner shells
+hold the value without one.
 
 Each sample is one average over all pairs of the chain at that separation, so one run
 holds 5.2 times the pairs of a 2,500-bead replica. The chain is not equilibrated at the
@@ -64,9 +70,14 @@ def main(argv=None):
     parser.add_argument("--units", type=float, default=300000.0, help="run to this time (time units)")
     parser.add_argument("--save-minutes", type=float, default=20.0)
     parser.add_argument("--scale", default="production")
+    parser.add_argument("--particles", type=int, default=None, help="beads in the sphere (default: the scale's surroundings)")
+    parser.add_argument("--shells", type=int, default=0, help="also record distances by radial shell of the pair's middle bead")
+    parser.add_argument("--shell-block", type=int, default=100, help="samples per block of the record by shell")
     args = parser.parse_args(argv)
 
     params = runner.parameters("sox2_locus", args.scale)
+    if args.particles:
+        params["surroundings_particles"] = int(args.particles)
     if not params.get("surroundings_particles"):
         raise SystemExit(f"Scale '{args.scale}' has no surroundings, so there is no sphere to fill.")
     config = whole_sphere_config(params, args.seed)
@@ -79,6 +90,8 @@ def main(argv=None):
              "beads": int(config["chromatin"]["beads"]), "confinement_radius": float(config["simulation"]["confinement_radius"]),
              "dt": dt, "engine": "compiled", "reaction_interval": int(params["reaction_interval"]), "seed": args.seed,
              "sample_units": every * dt, "separations": list(study.R2_SEPARATIONS)}
+    if args.shells:              # only then, so that a folder written before the option existed still continues
+        facts.update({"shells": int(args.shells), "shell_block": int(args.shell_block), "contact_radius": float(params["cutoffs"][0])})
     claim = study.claim_replica(args.output, "state", args.save_minutes)       # never two processes on one folder
     try:
         _run(args, params, config, facts, state, series, every, steps, dt)
@@ -88,6 +101,9 @@ def main(argv=None):
 
 def _run(args, params, config, facts, state, series, every, steps, dt):
     times, rows = [], []
+    shells, size = int(args.shells), int(args.shell_block)
+    blocks = np.zeros((0, len(study.R2_SEPARATIONS), max(shells, 1), 3))      # finished blocks of the record by shell
+    current = np.zeros(blocks.shape[1:])
     if state.exists():
         run = checkpoint.load(state)
         recorded = json.loads((args.output / "run.json").read_text(encoding="utf-8"))
@@ -95,9 +111,15 @@ def _run(args, params, config, facts, state, series, every, steps, dt):
             raise SystemExit(f"{args.output} holds a different run ({recorded}); use another folder.")
         with np.load(series) as data:
             times, rows = list(data["time"]), [list(row) for row in data["r2"]]
+            if shells:
+                blocks, current = data["shell_blocks"], data["shell_current"]
         # The series is written before the checkpoint, so after an interruption between the two it can be
         # ahead of the checkpoint: drop the samples the continued run will take again.
         keep = sum(1 for moment in times if moment <= run._sim.time + 0.5 * every * dt)
+        if shells and keep < len(times):
+            # Block k holds samples k * size to (k + 1) * size - 1. Keep the blocks that end before the cut; the
+            # open block cannot be cut back, so it starts again (each block carries its own number of pairs).
+            blocks, current = blocks[:keep // size], np.zeros_like(current)
         times, rows = times[:keep], rows[:keep]
         if not times or abs(times[-1] - run._sim.time) > 0.5 * every * dt:
             raise SystemExit("The series ends before the checkpoint; restore both files from one save.")
@@ -112,8 +134,10 @@ def _run(args, params, config, facts, state, series, every, steps, dt):
           f"at {sim.time:.0f} of {args.units:.0f} time units", flush=True)
 
     def save():
+        extra = {"shell_blocks": blocks, "shell_current": current, "shell_block": np.int64(size),
+                 "sphere_radius": np.float64(facts["confinement_radius"])} if shells else {}
         replace(series, lambda path: np.savez(path, time=np.asarray(times), r2=np.asarray(rows),
-                                              separations=np.asarray(study.R2_SEPARATIONS)))
+                                              separations=np.asarray(study.R2_SEPARATIONS), **extra))
         checkpoint.save(run, state)          # writes under another name and renames by itself
         os.utime(state.with_suffix(".lock"))  # renew the claim on this folder
 
@@ -124,6 +148,10 @@ def _run(args, params, config, facts, state, series, every, steps, dt):
         x = np.asarray(sim.positions)[:n]
         rows.append([float(np.mean(np.sum((x[s:] - x[:-s]) ** 2, axis=1))) for s in study.R2_SEPARATIONS])
         times.append(float(sim.time))
+        if shells:
+            current += study.shell_sums(x, study.R2_SEPARATIONS, facts["confinement_radius"], shells, facts["contact_radius"])
+            if len(times) % size == 0:
+                blocks, current = np.concatenate([blocks, current[None]]), np.zeros_like(current)
         if time.time() - last > 60.0 * args.save_minutes:
             save()
             last = time.time()

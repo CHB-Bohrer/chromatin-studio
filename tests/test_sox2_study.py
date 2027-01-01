@@ -153,6 +153,46 @@ class ProductionScaleTests(unittest.TestCase):
         self.assertEqual(study._filler_form({"filler_chain_beads": 500}), " joined into chains of 500")
         self.assertIn("free beads", study._filler_form({}))
 
+    def test_distances_by_position_in_the_sphere_add_up_to_the_plain_average(self):
+        rng = np.random.default_rng(5)
+        x = np.cumsum(rng.normal(size=(400, 3)), axis=0) * 0.2
+        sums = study.shell_sums(x, [1, 7, 50, 500], 6.0, 5, 1.5)
+        self.assertEqual(sums.shape, (4, 5, 3))
+        np.testing.assert_allclose(np.diff(np.concatenate([[0.0], study.shell_edges(5) ** 3])), 0.2)
+        for k, s in enumerate([1, 7, 50]):
+            plain = np.sum((x[s:] - x[:-s]) ** 2, axis=1)
+            self.assertEqual(sums[k, :, 2].sum(), 400 - s)                       # every pair lands in one shell
+            self.assertAlmostEqual(sums[k, :, 0].sum() / sums[k, :, 2].sum(), plain.mean())
+            self.assertEqual(sums[k, :, 1].sum(), np.count_nonzero(plain < 2.25))
+        self.assertEqual(sums[3].sum(), 0.0)                                     # a separation longer than the chain
+        # The middle bead decides: a pair whose middle sits at the centre is in the first shell, wherever its ends are.
+        line = np.array([[-5.9, 0, 0], [0.1, 0, 0], [5.9, 0, 0], [6.5, 0, 0]])
+        placed = study.shell_sums(line, [2], 6.0, 5, 1.5)[0, :, 2]
+        self.assertEqual(placed.tolist(), [1.0, 0.0, 0.0, 0.0, 1.0])            # bead 1 near the centre, bead 2 at the wall
+
+    def test_the_record_by_position_is_an_option_that_changes_nothing_else(self):
+        plain = study.simulate(tiny(partial_every=2), CASE, 21, lambda observables: None)
+        self.assertNotIn("r2_shells", plain)
+        self.assertNotIn("r2_shells", study._signature(tiny(), CASE, 21, 100, 200))   # earlier checkpoints keep theirs
+        self.assertIn('"r2_shells": 4', study._signature(tiny(r2_shells=4), CASE, 21, 100, 200))
+        with tempfile.TemporaryDirectory() as folder:
+            settings = {"r2_shells": 4, "partial_every": 2, "checkpoint_dir": folder, "checkpoint_minutes": 1e-9}
+            whole = study.simulate(tiny(r2_shells=4, partial_every=2), CASE, 21, lambda observables: None)
+            study.simulate(tiny(run_units=5.0, **settings), CASE, 21, lambda observables: None)
+            second = study.simulate(tiny(**settings), CASE, 21, lambda observables: None)
+        record = whole.pop("r2_shells")
+        self.assertEqual(without_timing(whole), without_timing(plain))          # the model and every other number: unchanged
+        self.assertEqual(without_timing(second), without_timing(dict(whole, r2_shells=record)))   # and it continues exactly
+        blocks = np.asarray(record["blocks"])                                   # blocks x separations x shells x 3
+        self.assertEqual(blocks.shape, (4, len(study.R2_SEPARATIONS), 4, 3))    # 6 samples in blocks of 2, and the open block
+        self.assertEqual(blocks[3].sum(), 0.0)
+        total = blocks.sum(axis=(0, 2))
+        np.testing.assert_allclose(total[:, 0] / total[:, 2], np.asarray(plain["r2_sum"]) / plain["samples"], rtol=1e-9)
+        for name, rows in record["label_blocks"].items():
+            rows = np.asarray(rows)
+            self.assertEqual(rows[..., 1].sum(), plain["samples"])              # each labelled pair once per sample
+            self.assertGreater(rows[..., 0].sum(), 0.0)
+
     def test_the_openmm_engine_refuses_pre_grown_loops(self):
         params = tiny(engine="openmm", platform="Reference", reaction_interval=10)
         with self.assertRaises(ValueError):
