@@ -152,6 +152,10 @@ class ShortPartsSampling(unittest.TestCase):
         self.assertLess(abs(report["starts"]["z"]), 4)                                                    # two samples of one ensemble
         found = {c["id"]: c["status"] for c in report["sampling"]["criteria"]}
         self.assertNotEqual(found["starts"], "not_assessed")
+        self.assertTrue(3.0 <= report["starts"]["degrees_of_freedom"] <= 6.0)                             # 4 chain segments per family
+        required = {c["id"]: c["required"] for c in report["sampling"]["criteria"]}
+        self.assertIn("Student's t", required["starts"])
+        self.assertIn("Student's t, 7 degrees of freedom", required["stationarity"])                      # 8 chain segments
         self.assertIn("starting states, <R^2(30)> walk against compact", text)
         self.assertIsNone(report["windows"])
 

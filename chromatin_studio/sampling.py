@@ -26,7 +26,8 @@ import math
 import numpy as np
 from scipy import stats
 
-STANDARD_VERSION = 1.1      # 1.1 (2026-12-30, owner's choice): smallest relevant difference for time step and size
+STANDARD_VERSION = 1.2      # 1.1 (2026-12-30, owner's choice): smallest relevant difference for time step and size
+                            # 1.2 (2027-01-01, owner's choice): with few replicas the limit of a comparison is Student's t
 
 # Thresholds of the standard. Change them only together with
 # docs/RESEARCH_GRADE.md and STANDARD_VERSION; a threshold is never changed

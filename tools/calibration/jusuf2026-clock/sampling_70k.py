@@ -259,11 +259,13 @@ for kind, values in by_kind.items():
 if len(kinds) == 2:
     one, two = (starts["families"][kind] for kind in kinds)
     starts.update(relative_difference=float((two["mean"] - one["mean"]) / one["mean"]), second_minus_first=kinds[::-1],
-                  z=float((two["mean"] - one["mean"]) / math.hypot(one["sem"], two["sem"])))
+                  z=float((two["mean"] - one["mean"]) / math.hypot(one["sem"], two["sem"])),
+                  degrees_of_freedom=sampling.welch_freedom(one["sem"], one["segments"], two["sem"], two["segments"]))
 block = sampling.grade(
     kind="steady_state", scale="production", tau=tau, tau_source="measured", tau_resolved=relaxation["resolved"],
     burn_in=burn_units, production=production, replicas=sum(r["segments"] for r in runs), independent_starts=True,
-    reference=True, drift_z=drift["z"], rhat=diagnostics["rhat"], start_z=starts["z"], tests=1,
+    reference=True, drift_z=drift["z"], drift_freedom=None if drift["z"] is None else drift["segments"] - 1,
+    rhat=diagnostics["rhat"], start_z=starts["z"], start_freedom=starts.get("degrees_of_freedom"), tests=1,
     largest_separation_kb=float(a.sep), wall_onset_kb=a.wall_onset_kb, provenance_clean=True,
     recorded={"time_step": "0.004 against 0.002 within 0.8% on the 2,000-bead chain with the same forces (PROJECT_STATUS 2026-12-06)"},
     not_applicable={"precision": "a fitted estimate reported with its own interval"})
