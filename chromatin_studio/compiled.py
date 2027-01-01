@@ -385,6 +385,7 @@ def _forces(x, f, nc, bond_k, bond_length, chain_a, chain_b, chain_k, chain_leng
             wall_radius, wall_k, nucleus_k, nucleus_center, nucleus_radii,
             body_center, body_scale2, body_affinity,
             tether_bead, tether_k, tether_rest, tether_anchor,
+            hold_bead, hold_k, hold_radius, hold_center,
             p0a, p0b, n0, p1a, p1b, n1, p2a, p2b, n2):
     """Every mechanical force of the reference engine, pair terms from the given pair lists.
 
@@ -607,6 +608,19 @@ def _forces(x, f, nc, bond_k, bond_length, chain_a, chain_b, chain_k, chain_leng
         f[i, 0] += c * dx
         f[i, 1] += c * dy
         f[i, 2] += c * dz
+    # Holds: no force within the radius, a spring back towards that sphere beyond it.
+    for m in range(len(hold_bead)):
+        i = hold_bead[m]
+        dx = x[i, 0] - hold_center[m, 0]
+        dy = x[i, 1] - hold_center[m, 1]
+        dz = x[i, 2] - hold_center[m, 2]
+        distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+        if distance <= hold_radius[m]:
+            continue
+        c = -hold_k[m] * (distance - hold_radius[m]) / distance
+        f[i, 0] += c * dx
+        f[i, 1] += c * dy
+        f[i, 2] += c * dz
     return OK
 
 
@@ -622,7 +636,8 @@ def _run(substeps, h, rng, x, f, diffusion, margin, counters, origin, recent, st
          att_species, att_molecule, att_eps, att_rc2,
          wall_radius, wall_k, nucleus_k, nucleus_center, nucleus_radii,
          body_center, body_scale2, body_affinity,
-         tether_bead, tether_k, tether_rest, tether_anchor):
+         tether_bead, tether_k, tether_rest, tether_anchor,
+            hold_bead, hold_k, hold_radius, hold_center):
     """``substeps`` Euler-Maruyama updates x += D F h + sqrt(2 D h) N(0, 1), in place.
 
     Pair lists hold every pair within its interaction range plus both
@@ -708,6 +723,7 @@ def _run(substeps, h, rng, x, f, diffusion, margin, counters, origin, recent, st
                          wall_radius, wall_k, nucleus_k, nucleus_center, nucleus_radii,
                          body_center, body_scale2, body_affinity,
                          tether_bead, tether_k, tether_rest, tether_anchor,
+            hold_bead, hold_k, hold_radius, hold_center,
                          p0a, p0b, n0, p1a, p1b, n1, p2a, p2b, n2)
         if status != OK:
             break
@@ -750,7 +766,8 @@ def _forces_now(x, f, margin, live_members, pair_reach, sticky, rule_reach, att_
                 att_species, att_molecule, att_eps, att_rc2,
                 wall_radius, wall_k, nucleus_k, nucleus_center, nucleus_radii,
                 body_center, body_scale2, body_affinity,
-                tether_bead, tether_k, tether_rest, tether_anchor):
+                tether_bead, tether_k, tether_rest, tether_anchor,
+            hold_bead, hold_k, hold_radius, hold_center):
     """Forces at the present positions with freshly built pair lists (for checks)."""
     p0a, p0b, n0 = _contact_list(live_members, pair_reach, margin, x, radii, ekey, nc, rep_eps, sa_eps, sa_cut)
     p1a, p1b, n1 = _well_list(sticky, rule_reach, margin, x, slot, fractions, rule_a, rule_b, rule_radius, rule_gap)
@@ -765,6 +782,7 @@ def _forces_now(x, f, margin, live_members, pair_reach, sticky, rule_reach, att_
                    wall_radius, wall_k, nucleus_k, nucleus_center, nucleus_radii,
                    body_center, body_scale2, body_affinity,
                    tether_bead, tether_k, tether_rest, tether_anchor,
+            hold_bead, hold_k, hold_radius, hold_center,
                    p0a, p0b, n0, p1a, p1b, n1, p2a, p2b, n2)
 
 
@@ -893,6 +911,10 @@ class CompiledSimulation(BlockSimulation):
             "att_rc2": _floats(attraction["rc2"]) if attraction is not None else np.ones((1, 1)),
             "att_cell": float(attraction["cutoff"]) if attraction is not None else 0.0,
             "wall_radius": float(sim.radius), "wall_k": float(sim.confinement_stiffness),
+            "hold_bead": _integers([h["bead"] for h in sim.holds]),
+            "hold_k": _floats([h["stiffness"] for h in sim.holds]),
+            "hold_radius": _floats([h["radius"] for h in sim.holds]),
+            "hold_center": _floats([h["center"] for h in sim.holds]).reshape(len(sim.holds), 3),
             "nucleus_k": float(sim.nucleus.stiffness) if sim.nucleus is not None else 0.0,
             "nucleus_center": _floats(sim.nucleus.center if sim.nucleus is not None else np.zeros(3)),
             "nucleus_radii": _floats(sim.nucleus.radii if sim.nucleus is not None else np.ones(3)),
@@ -949,7 +971,8 @@ class CompiledSimulation(BlockSimulation):
                 s["att_species"], s["att_molecule"], s["att_eps"], s["att_rc2"],
                 s["wall_radius"], s["wall_k"], s["nucleus_k"], s["nucleus_center"], s["nucleus_radii"],
                 s["body_center"], s["body_scale2"], s["body_affinity"],
-                d["tether_bead"], d["tether_k"], d["tether_rest"], d["tether_anchor"])
+                d["tether_bead"], d["tether_k"], d["tether_rest"], d["tether_anchor"],
+                s["hold_bead"], s["hold_k"], s["hold_radius"], s["hold_center"])
 
     def _margins(self):
         """How far each particle may move before the pair lists are rebuilt.

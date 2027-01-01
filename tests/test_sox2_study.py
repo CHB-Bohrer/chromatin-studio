@@ -193,6 +193,35 @@ class ProductionScaleTests(unittest.TestCase):
             self.assertEqual(rows[..., 1].sum(), plain["samples"])              # each labelled pair once per sample
             self.assertGreater(rows[..., 0].sum(), 0.0)
 
+    def test_holding_the_locus_is_an_option_that_acts_on_one_bead(self):
+        self.assertNotIn("holds", study.build_config(tiny(), CASE, 21)["simulation"])
+        self.assertNotIn("hold_locus", study._signature(tiny(), CASE, 21, 100, 200))   # earlier checkpoints keep theirs
+        held = tiny(hold_locus={"radius": 1.5, "stiffness": 2.0}, r2_shells=5, partial_every=2)
+        self.assertIn('"hold_locus"', study._signature(held, CASE, 21, 100, 200))
+        a, b = study._label_beads(study.sox2_annotation())[study.HELD_PAIR]
+        self.assertEqual(study.build_config(held, CASE, 21)["simulation"]["holds"],
+                         [{"bead": (a + b) // 2, "center": [0.0, 0.0, 0.0], "radius": 1.5, "stiffness": 2.0}])
+        self.assertEqual(study.held_bead(dict(held, flank_kb=250)), 250 + (a + b) // 2)
+        plain = study.simulate(tiny(r2_shells=5, partial_every=2), CASE, 21, lambda observables: None)
+        record = study.simulate(held, CASE, 21, lambda observables: None)
+        self.assertNotEqual(record["r2_sum"], plain["r2_sum"])                 # the hold is felt
+        # The labelled pair's position is that of the held bead: it is recorded, so a run shows where the hold kept it.
+        self.assertEqual(np.asarray(record["r2_shells"]["label_blocks"][study.HELD_PAIR])[..., 1].sum(), record["samples"])
+        # The held region's own pairs are recorded beside all pairs, and a hold of stiffness 0 records the same
+        # region of a chain that is not held: the run itself is then the plain one.
+        region = np.asarray(record["r2_shells"]["held_blocks"]).sum(axis=(0, 2))
+        whole = np.asarray(record["r2_shells"]["blocks"]).sum(axis=(0, 2))
+        k = study.R2_SEPARATIONS.index(20)
+        self.assertEqual(region[k, 2], record["samples"] * (2 * study.HELD_HALF_WIDTH + 1 - 20))
+        self.assertLess(region[k, 2], whole[k, 2])
+        self.assertEqual(record["r2_shells"]["held_region"]["bead"], (a + b) // 2)
+        self.assertNotIn("held_blocks", plain["r2_shells"])
+        free = study.simulate(tiny(hold_locus={"radius": 1.5, "stiffness": 0.0}, r2_shells=5, partial_every=2), CASE, 21,
+                              lambda observables: None)
+        self.assertEqual(free["r2_sum"], plain["r2_sum"])
+        self.assertEqual(free["r2_shells"]["blocks"], plain["r2_shells"]["blocks"])
+        self.assertGreater(np.asarray(free["r2_shells"]["held_blocks"]).sum(), 0.0)
+
     def test_the_openmm_engine_refuses_pre_grown_loops(self):
         params = tiny(engine="openmm", platform="Reference", reaction_interval=10)
         with self.assertRaises(ValueError):
@@ -652,12 +681,13 @@ class WallTableTests(unittest.TestCase):
             out[b, :, :, 0], out[b, :, :, 1], out[b, :, :, 2] = value * pairs, 0.01 * pairs, pairs
         return out
 
-    def verdict(self, sphere_inner=1.0, chain_inner=1.0, profile=True, complete=True, kinds=("walk", "compact", "walk", "compact")):
+    def verdict(self, sphere_inner=1.0, chain_inner=1.0, profile=True, complete=True, kinds=("walk", "compact", "walk", "compact"),
+                held=None, seed=11):
         import contextlib
         import io
 
         table = load_tool("wall_table")
-        rng = np.random.default_rng(11)
+        rng = np.random.default_rng(seed)
         edges = [((k + 1) / 10) ** (1 / 3) for k in range(10)]
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder)
@@ -666,6 +696,11 @@ class WallTableTests(unittest.TestCase):
                 record = {"shells": 10, "sphere_radius": 28.794, "contact_radius": 1.5, "outer_radius_over_sphere_radius": edges,
                           "blocks": self.blocks(rng, chain_inner).tolist(),
                           "label_blocks": {"alexander_sox2_scr": [[[200.0, 1.0]] * 10] * 8}}
+                if held is not None:                                            # an eighth of the pairs lie in the held region
+                    region = self.blocks(rng, chain_inner * held, pairs=125.0)
+                    region[:-1, :, :, 1] *= 1.0 + 0.02 * rng.standard_normal(region[:-1, :, :, 1].shape)
+                    record.update(held_blocks=region.tolist(),
+                                  held_region={"bead": 1040, "half_width": 125, "hold": {"radius": 5.0, "stiffness": 1.0}})
                 observables = {"samples": 800, "r2_separations": self.SEPARATIONS, "start": kind, "r2_shells": record}
                 name = f"bare-r{replica}.json" if complete else f"bare-r{replica}.partial.json"
                 (folder / "run" / "raw" / name).write_text(json.dumps(
@@ -707,6 +742,18 @@ class WallTableTests(unittest.TestCase):
         result, printed = self.verdict(chain_inner=1.02)                         # 2% off the whole-sphere chain, place for place
         self.assertEqual(result["verdict"], "FAILS", printed)
         self.assertIn("rule 2, filler stands in for chain (inner pairs): NOT MET", printed)
+
+    def test_a_held_locus_is_judged_on_its_own_region(self):
+        result, printed = self.verdict(held=1.0, seed=3)
+        self.assertEqual(result["verdict"], "PASSES", printed)
+        self.assertEqual(result["outcome"], [True, True, True, True, True])      # the sphere, then H1 to H4
+        self.assertIn("Rule for a held locus", printed)
+        self.assertIn("held region: 125 beads to each side of bead 1040", printed)
+        result, printed = self.verdict(held=0.98, seed=3)                                # the region 2% shorter than the rest of the chain
+        self.assertEqual(result["verdict"], "FAILS", printed)
+        self.assertIn("rule H1, held region within 3% of the reference's inner pairs: met", printed)
+        self.assertIn("rule H2, the hold leaves distances in the region unchanged: NOT MET", printed)
+        self.assertIn("rule H3, the hold leaves contacts in the region unchanged: met", printed)
 
     def test_what_is_missing_leaves_it_incomplete(self):
         self.assertTrue(self.verdict(profile=False)[0]["verdict"].startswith("INCOMPLETE"))

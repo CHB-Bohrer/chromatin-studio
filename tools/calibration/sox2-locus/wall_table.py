@@ -46,6 +46,7 @@ from relaxation_peek import load, read_shared  # noqa: E402
 
 RULE_SEPARATIONS = (5, 10, 20, 50)    # beads: the separations the verdict rests on
 RULE_REFERENCE = 0.03                 # allowed distance of an inner value from the reference's inner value (fraction)
+RULE_CONTACTS = 0.10        # smallest change of a contact frequency that matters here (the wall's own is 13% at 50 beads)
 BLOCKS = 4                            # time blocks per run that the errors come from
 
 
@@ -112,6 +113,11 @@ def study_runs(output, case, inner):
         runs.append({"name": record["_file"], "start": record.get("start", "walk"), "complete": record["_complete"],
                      "separations": [int(s) for s in record["r2_separations"]], "inside": inside,
                      "values": values(groups, inside), "labels": labels, "sphere": shells["sphere_radius"]})
+        if shells.get("held_blocks"):
+            # The held region's own pairs, and every other pair of the chain (all pairs minus the region's).
+            kept = np.asarray(shells["blocks"], dtype=float)[..., 2].sum(axis=(1, 2)) > 0
+            region = regroup(np.asarray(shells["held_blocks"], dtype=float)[kept])
+            runs[-1].update(held=values(region, inside), rest=values(groups - region, inside), hold=shells["held_region"])
     return runs, skipped
 
 
@@ -142,6 +148,64 @@ def sphere_runs(folders, skip, inner):
 def pooled(runs, key, columns):
     """Block values of several runs as one set (runs x blocks rows), at the chosen separation columns."""
     return np.concatenate([np.asarray(run["values"][key])[:, columns] for run in runs])
+
+
+def held_rules(held, rest, reference, separations, rule, starts, compared, outcome, open_points):
+    """The rule for a held locus: the held region's inner pairs against the reference, against the rest of the same
+    chain (block for block), and between the two kinds of start. Contacts are tested against the rest as well."""
+    columns = list(range(len(separations)))
+    hold = held[0]["hold"]
+    print(f"held region: {hold['half_width']} beads to each side of bead {hold['bead']}, hold {hold['hold']}; "
+          f"{float(np.mean(pooled(held, 'inner_share', columns))):.0%} of its pairs are inner")
+    inner, inner_sem = mean_sem(pooled(held, "inner", columns))
+    if reference:
+        ratio = np.array([inner[k] / reference[s]["r2_inner"] if s in reference else np.nan for k, s in enumerate(separations)])
+        error = np.array([ratio[k] * np.hypot(inner_sem[k] / inner[k], (reference[s].get("r2_inner_se") or 0.0) / reference[s]["r2_inner"])
+                          if s in reference else np.nan for k, s in enumerate(separations)])
+        print(row("held region, inner / reference inner", ratio))
+        print(row("   its standard error", error, "{:8.4f}"))
+        tested = [k for k in rule if np.isfinite(ratio[k])]
+        if not tested:
+            open_points.append("the reference profile has none of the rule's separations")
+        elif np.any(error[tested] > 0.5 * RULE_REFERENCE):
+            open_points.append(f"held region against the reference: standard error above {0.5 * RULE_REFERENCE:.1%} at "
+                               + ", ".join(str(separations[k]) for k in tested if error[k] > 0.5 * RULE_REFERENCE) + " beads (cannot count yet)")
+        else:
+            worst = max(tested, key=lambda k: abs(ratio[k] - 1.0))
+            outcome.append(abs(ratio[worst] - 1.0) <= RULE_REFERENCE)
+            print(f"  rule H1, held region within {RULE_REFERENCE:.0%} of the reference's inner pairs: "
+                  f"{'met' if outcome[-1] else 'NOT MET'} (worst {ratio[worst] - 1.0:+.1%} at {separations[worst]} beads)")
+    else:
+        open_points.append("no reference profile given")
+    # Block for block within each run: the region and the rest of the chain share the run, so their difference is
+    # taken per block and tested against zero (a paired comparison; an unpaired one would hide a real difference).
+    for key, label, precision, number, what in (
+            ("inner", "distances", 0.5 * RULE_REFERENCE, "H2", "the hold leaves distances in the region unchanged"),
+            ("contact_inner", "contacts", 0.5 * RULE_CONTACTS, "H3", "the hold leaves contacts in the region unchanged")):
+        a, b = pooled(held, key, columns), pooled(rest, key, columns)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            difference = a - b
+            error = difference.std(axis=0, ddof=1) / np.sqrt(len(difference))
+            z, relative = difference.mean(axis=0) / error, error / b.mean(axis=0)
+        z = np.where(difference.mean(axis=0) == 0.0, 0.0, z)
+        allowed = limit(len(rule), len(difference) - 1)
+        print(row(f"held region over rest of chain, inner {label}", a.mean(axis=0) / b.mean(axis=0)))
+        print(row("   difference / error (block for block)", z, "{:8.2f}"))
+        print(row("   standard error of the ratio", relative, "{:8.4f}"))
+        coarse = [separations[k] for k in rule if not relative[k] <= precision]
+        if coarse:
+            open_points.append(f"{what}: standard error above {precision:.1%} at " + ", ".join(str(s) for s in coarse)
+                               + " beads (cannot count yet)")
+            continue
+        outcome.append(bool(np.all(np.abs(z[rule]) <= allowed)))
+        worst = max(rule, key=lambda k: abs(z[k]))
+        print(f"  rule {number}, {what}: {'met' if outcome[-1] else 'NOT MET'} "
+              f"(worst {z[worst]:+.2f} against {allowed:.2f} at {separations[worst]} beads)")
+    if len(starts) == 2 and all(sum(r["start"] == s for r in held) >= 2 for s in starts):
+        compared([r for r in held if r["start"] == starts[0]], [r for r in held if r["start"] == starts[1]],
+                 f"held region, {starts[0]} over {starts[1]} starts", "H4", "the two kinds of start agree in the held region")
+    else:
+        open_points.append("needs two replicas of each kind of start")
 
 
 def row(label, numbers, form="{:8.3f}"):
@@ -243,11 +307,17 @@ def main(argv=None):
                 print(f"  rule {number}, {what} (inner pairs): {'met' if met else 'NOT MET'} "
                       f"(worst {z[worst]:+.2f} against {allowed[worst]:.2f} at {separations[worst]} beads)")
 
-        if spheres:
+        held = [dict(r, values=r["held"]) for r in chain if "held" in r]
+        if held:
+            held_rules(held, [dict(r, values=r["rest"]) for r in chain if "held" in r], reference, separations, rule,
+                       starts, compared, outcome, open_points)
+        elif spheres:
             compared(chain, spheres, "over whole-sphere chain", 2, "filler stands in for chain")
         else:
             open_points.append("no whole-sphere run with a record by position")
-        if len(starts) == 2 and all(sum(r["start"] == s for r in chain) >= 2 for s in starts):
+        if held:
+            pass
+        elif len(starts) == 2 and all(sum(r["start"] == s for r in chain) >= 2 for s in starts):
             compared([r for r in chain if r["start"] == starts[0]], [r for r in chain if r["start"] == starts[1]],
                      f"{starts[0]} over {starts[1]} starts", 3, "the two kinds of start agree")
         else:
@@ -267,7 +337,8 @@ def main(argv=None):
         verdict = "INCOMPLETE" + (" (so far: " + ("no rule failed" if all(outcome) else "a rule is NOT MET") + ")" if outcome else "")
     else:
         verdict = "PASSES" if all(outcome) else "FAILS"
-    print(f"Rule for a check by position ({', '.join(str(s) for s in RULE_SEPARATIONS)} beads): {verdict}")
+    kind = "a held locus" if any("held" in r for r in chain) else "a check by position"
+    print(f"Rule for {kind} ({', '.join(str(s) for s in RULE_SEPARATIONS)} beads): {verdict}")
     for point in open_points:
         print(f"  open: {point}")
     return {"verdict": verdict, "outcome": outcome, "open": open_points}
