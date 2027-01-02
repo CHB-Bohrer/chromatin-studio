@@ -13,4 +13,4 @@
 | Influence readout: known effects found, control arm clean | 10 | 4 of 4 | 2026-12-25 |
 | Influence readout: CTCF scan at research scale | 10 | 2 of 2 | 2026-12-29 |
 | Strand crossing at several soft-core heights | 10 | 3 of 3 | 2026-12-25 |
-| Environment size: wall effect on distances and contacts | 10 | 7 of 10 | 2026-12-25 |
+| Environment size: wall effect on distances and contacts | 10 | 6 of 8 | 2027-01-02 |

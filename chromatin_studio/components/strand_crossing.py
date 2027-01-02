@@ -33,11 +33,12 @@ from pathlib import Path
 import numpy as np
 
 from .. import sampling
+from .grade_records import drift_record, record_between, records
 from ..schema import jusuf2026_config
 from ..topology import CrossingCounter, crossing_barrier_estimate, intermixing_index
 from .core import KB1_CLOCK, NUMERICAL, check, error_bar, figure, mean_sem, series, source, validated
 from .run_sizing import (RunStore, VectorTracker, backend, make_engine, precision_ratio, provenance, relaxation_table,
-                         replica_index, replica_mean_sem, set_chain, source_hash, tau_at, tau_steps, worst, z_between)
+                         replica_index, replica_mean_sem, set_chain, source_hash, tau_at, tau_steps)
 
 SEPARATIONS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256]
 
@@ -297,7 +298,7 @@ def _sampling(params, done, companions, base_key, checks):
     table = relaxation_table(group)
     tau, resolved, _ = tau_at(table, LOCAL_SEPARATION)
     windows = min((len(o["crossing_windows"]) for o in group), default=0)
-    drift_z = rhat = None
+    drift = rhat = None
     burn_in = production = steady = None
     if windows >= 4 and len(group) >= 3:
         rates = np.array([[w["events"] / (o["bonds"] * w["elapsed_time"]) for w in o["crossing_windows"][:windows]] for o in group])
@@ -306,7 +307,7 @@ def _sampling(params, done, companions, base_key, checks):
         late = np.nonzero(moments >= sampling.BURN_IN_TAU * tau)[0] if tau else np.array([], dtype=int)
         first_used = int(late[0]) if late.size and windows - int(late[0]) >= 4 else 0
         found = sampling.series_diagnostics(rates[:, first_used:], float(np.mean(np.diff(moments))))
-        drift_z, rhat = found["drift_z"], found["rhat"]
+        drift, rhat = records([drift_record(found, "crossing rate")]), found["rhat"]
         burn_in, production = float(moments[first_used]), float(moments[-1] - moments[first_used])
         steady = {"windows_used": windows - first_used, "first_window_time": burn_in,
                   "rate": found["mean"], "rate_sem": found["sem"]}
@@ -315,9 +316,9 @@ def _sampling(params, done, companions, base_key, checks):
         if case_id not in companions:
             return None
         other = companions[case_id][1]
-        z, _ = worst([z_between([o["rate"] for o in other], [o["rate"] for o in group]),
-                      z_between([_local_r2(o) for o in other], [_local_r2(o) for o in group])])
-        return z
+        return records([record_between([o["rate"] for o in other], [o["rate"] for o in group], "crossing rate"),
+                        record_between([_local_r2(o) for o in other], [_local_r2(o) for o in group],
+                                       f"R2 at {LOCAL_SEPARATION} kb")])
 
     kinds = {key: next((name for name in ("dt_factor", "beads_factor", "start") if name in case), None)
              for key, (case, _) in companions.items()}
@@ -326,8 +327,8 @@ def _sampling(params, done, companions, base_key, checks):
     crossing = sampling.grade(
         kind="steady_state", scale=scale, tau=tau, tau_source=None if tau is None else "measured", tau_resolved=resolved,
         burn_in=burn_in, production=production, replicas=len(group), independent_starts=True,
-        drift_z=drift_z, rhat=rhat, start_z=by_kind.get("start"), timestep_z=by_kind.get("dt_factor"),
-        size_z=by_kind.get("beads_factor"), tests=2, largest_separation_kb=LOCAL_SEPARATION,
+        drift_checks=drift, rhat=rhat, start_checks=by_kind.get("start"), timestep_checks=by_kind.get("dt_factor"),
+        size_checks=by_kind.get("beads_factor"), tests=2, largest_separation_kb=LOCAL_SEPARATION,
         precision_ratio=precision_ratio(checks), provenance_clean=provenance(everything, params["replicas"]))
     crossing["relaxation"] = table
     crossing["after_burn_in"] = steady
@@ -349,15 +350,16 @@ def _sampling(params, done, companions, base_key, checks):
         other = companions[case_id][1]
         moment = min(o["times"][-1] for o in other)
         at = int(np.argmin(np.abs(np.array(group[0]["times"]) - moment)))
-        return z_between([o["intermixing"][-1] for o in other], [o["intermixing"][at] for o in group])
+        return records([record_between([o["intermixing"][-1] for o in other], [o["intermixing"][at] for o in group],
+                                       "intermixing")])
 
     step_key = next((key for key, name in kinds.items() if name == "dt_factor"), None)
     size_key = next((key for key, name in kinds.items() if name == "beads_factor"), None)
     mixing = sampling.grade(
         kind="relaxation", scale=scale, tau=base["mixing_time"] or base["lower_bound"],
         tau_source="measured", tau_resolved=base["resolved"], production=base["run_time"],
-        replicas=len(group), independent_starts=True, timestep_z=mixing_against(step_key),
-        size_z=mixing_against(size_key), tests=1,
+        replicas=len(group), independent_starts=True, timestep_checks=mixing_against(step_key),
+        size_checks=mixing_against(size_key), tests=1,
         not_applicable={"precision": "no check with an allowed deviation rests on the mixing curve"},
         provenance_clean=provenance(everything, params["replicas"]))
     mixing["per_height"] = per_height

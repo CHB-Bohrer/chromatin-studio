@@ -1,0 +1,447 @@
+{
+ "study": "environment_size",
+ "scale": "research",
+ "plan_created_utc": "2026-12-29T22:51:41+00:00",
+ "source_sha256": {
+  "core.py": "c5dfd5588e508485804776044c184c25ae717d75f088b6a6594af257f729541e",
+  "runner.py": "5ce7e0a25ee35c253d801833eb1f8da87050361d69dbac34c28881b9aff458a9",
+  "environment_size.py": "862f5a540a457e56f287275426547edf3b9142986a633f10cc831d9f0d484c43",
+  "engine.py": "92ff9961ee2e1592918a9117eda044ec098b28bea75d9694194038839e76f646",
+  "transcription.py": "666b167bc7dda0ffa045d86726bec283ecc8cf20fbe2ba63be2af5a9ceb63eb8",
+  "schema.py": "cf9f795ecc1cc37dfd5cc7337c980c3396abf273449ce1aa259683860f4793c1"
+ },
+ "contact_excess": 0.1,
+ "reference_frames": 3,
+ "cases": {
+  "chain_250": {
+   "beads": 250,
+   "crowders": 0,
+   "radius": 5.838,
+   "replicas": 8,
+   "distance_onset_kb": 11.827953011788859,
+   "rg2_over_uniform_sphere": 1.0477089342914463,
+   "rg2_over_uniform_sphere_sem": 0.0009573961381323107,
+   "effective_radius_minus_nominal": 0.13763984352312134,
+   "long_range": {
+    "far_separations_kb": [
+     128.0,
+     160.0
+    ],
+    "share_of_pairs_below": 0.7589397590361445,
+    "sized_for_whole_chain": true,
+    "far_r2_over_six_fifths_r2": 1.1923638168726591,
+    "far_r2_over_six_fifths_r2_sem": 0.011370034648286596,
+    "far_r2_over_two_rg2": 1.1380157283369958,
+    "far_r2_over_two_rg2_sem": 0.009979599714933072,
+    "pair_mean_over_two_rg2": 0.9959254464178389,
+    "pair_mean_over_two_rg2_sem": 0.0028188953054490836,
+    "required_far_over_six_fifths_r2": 1.1943754583786101,
+    "required_far_over_six_fifths_r2_sem": 0.012583002544334823
+   },
+   "contact_onset_kb": 5.487203941835408,
+   "contact_onset_sem": 0.21860455094061743,
+   "contact_ratio_at_distance_onset": 1.2750411060545583,
+   "at_separation_kb": {
+    "2": {
+     "contact_over_reference": 1.0137647187393015,
+     "contact_over_reference_sem": 0.0008967290377278224,
+     "distance_over_reference": 0.9938360938783198,
+     "distance_over_reference_sem": 0.00029054653663485285
+    },
+    "3": {
+     "contact_over_reference": 1.0302698313738967,
+     "contact_over_reference_sem": 0.0071313552308014125,
+     "distance_over_reference": 0.9864874646785955,
+     "distance_over_reference_sem": 0.0005515652750203044
+    },
+    "5": {
+     "contact_over_reference": 1.0888049727155655,
+     "contact_over_reference_sem": 0.00960430689061243,
+     "distance_over_reference": 0.9684277848771714,
+     "distance_over_reference_sem": 0.0009854710506331638
+    },
+    "10": {
+     "contact_over_reference": 1.2212691485793257,
+     "contact_over_reference_sem": 0.016158638600231236,
+     "distance_over_reference": 0.919745919410665,
+     "distance_over_reference_sem": 0.0021054032548850207
+    },
+    "20": {
+     "contact_over_reference": 1.4726388781827924,
+     "contact_over_reference_sem": 0.10224524736255663,
+     "distance_over_reference": 0.806189867263293,
+     "distance_over_reference_sem": 0.0042277246363898935
+    }
+   },
+   "against_largest_chain": {
+    "beads": 2000,
+    "at_separation_kb": {
+     "2": {
+      "contact_over_largest": 1.0083007871791658,
+      "contact_over_largest_sem": 0.0009018740935198747,
+      "distance_over_largest": 0.9961809370511236,
+      "distance_over_largest_sem": 0.0002967415253536147
+     },
+     "3": {
+      "contact_over_largest": 1.0183468912524165,
+      "contact_over_largest_sem": 0.001543787964738483,
+      "distance_over_largest": 0.9913738365883075,
+      "distance_over_largest_sem": 0.000564563912055412
+     },
+     "5": {
+      "contact_over_largest": 1.0504948311235087,
+      "contact_over_largest_sem": 0.003315235226385113,
+      "distance_over_largest": 0.9796773401475719,
+      "distance_over_largest_sem": 0.001018645748933721
+     },
+     "10": {
+      "contact_over_largest": 1.1196102220424806,
+      "contact_over_largest_sem": 0.007067949921581223,
+      "distance_over_largest": 0.9428207386100479,
+      "distance_over_largest_sem": 0.002257964600358683
+     },
+     "20": {
+      "contact_over_largest": 1.2824765257965764,
+      "contact_over_largest_sem": 0.020600591516364574,
+      "distance_over_largest": 0.8526096962141165,
+      "distance_over_largest_sem": 0.004844078524156807
+     }
+    }
+   }
+  },
+  "chain_500": {
+   "beads": 500,
+   "crowders": 0,
+   "radius": 7.355,
+   "replicas": 8,
+   "distance_onset_kb": 16.467565732015935,
+   "rg2_over_uniform_sphere": 1.0397358036885183,
+   "rg2_over_uniform_sphere_sem": 0.0005322560769496486,
+   "effective_radius_minus_nominal": 0.14470492951083952,
+   "long_range": {
+    "far_separations_kb": [
+     256.0,
+     320.0,
+     400.0
+    ],
+    "share_of_pairs_below": 0.7604008016032064,
+    "sized_for_whole_chain": true,
+    "far_r2_over_six_fifths_r2": 1.1594758964595964,
+    "far_r2_over_six_fifths_r2_sem": 0.011709183899169627,
+    "far_r2_over_two_rg2": 1.1151498226865746,
+    "far_r2_over_two_rg2_sem": 0.011041777473057943,
+    "pair_mean_over_two_rg2": 0.9987900562767982,
+    "pair_mean_over_two_rg2_sem": 0.0016228359659160394,
+    "required_far_over_six_fifths_r2": 1.1638578382079965,
+    "required_far_over_six_fifths_r2_sem": 0.008247806959269802
+   },
+   "contact_onset_kb": 8.40261567386107,
+   "contact_onset_sem": 0.09245694237684735,
+   "contact_ratio_at_distance_onset": 1.2132880021094072,
+   "at_separation_kb": {
+    "2": {
+     "contact_over_reference": 1.0098924510669685,
+     "contact_over_reference_sem": 0.0002972779702150464,
+     "distance_over_reference": 0.9956886645938263,
+     "distance_over_reference_sem": 0.0001726484638605346
+    },
+    "3": {
+     "contact_over_reference": 1.0216379734631145,
+     "contact_over_reference_sem": 0.006940523192032538,
+     "distance_over_reference": 0.9905897628533601,
+     "distance_over_reference_sem": 0.0002841178625076875
+    },
+    "5": {
+     "contact_over_reference": 1.0642654965482787,
+     "contact_over_reference_sem": 0.008888803699965689,
+     "distance_over_reference": 0.9777818305275603,
+     "distance_over_reference_sem": 0.0004992009285902473
+    },
+    "10": {
+     "contact_over_reference": 1.1583407061921571,
+     "contact_over_reference_sem": 0.014116201496468365,
+     "distance_over_reference": 0.9460457962568878,
+     "distance_over_reference_sem": 0.0011818210852060874
+    },
+    "20": {
+     "contact_over_reference": 1.2811832469224202,
+     "contact_over_reference_sem": 0.08784179052081857,
+     "distance_over_reference": 0.8729103021473317,
+     "distance_over_reference_sem": 0.002472854472612953
+    }
+   },
+   "against_largest_chain": {
+    "beads": 2000,
+    "at_separation_kb": {
+     "2": {
+      "contact_over_largest": 1.004449390035421,
+      "contact_over_largest_sem": 0.00032432428878478956,
+      "distance_over_largest": 0.9980378786964255,
+      "distance_over_largest_sem": 0.00018220819965189867
+     },
+     "3": {
+      "contact_over_largest": 1.0098149267111896,
+      "contact_over_largest_sem": 0.0007409566485751783,
+      "distance_over_largest": 0.9954964546913876,
+      "distance_over_largest_sem": 0.000305134772635681
+     },
+     "5": {
+      "contact_over_largest": 1.0268187885647395,
+      "contact_over_largest_sem": 0.0014179882822881438,
+      "distance_over_largest": 0.9891400452717894,
+      "distance_over_largest_sem": 0.0005474188184227264
+     },
+     "10": {
+      "contact_over_largest": 1.0619199680670615,
+      "contact_over_largest_sem": 0.003873441953010091,
+      "distance_over_largest": 0.9697804334455492,
+      "distance_over_largest_sem": 0.0013905700211861087
+     },
+     "20": {
+      "contact_over_largest": 1.115743624431117,
+      "contact_over_largest_sem": 0.013125690762160604,
+      "distance_over_largest": 0.9231718454394123,
+      "distance_over_largest_sem": 0.0033033541611652262
+     }
+    }
+   }
+  },
+  "chain_1000": {
+   "beads": 1000,
+   "crowders": 0,
+   "radius": 9.267,
+   "replicas": 8,
+   "distance_onset_kb": 21.900181428765148,
+   "rg2_over_uniform_sphere": 1.0323885068323213,
+   "rg2_over_uniform_sphere_sem": 0.0003204674926320921,
+   "effective_radius_minus_nominal": 0.14887628219050705,
+   "long_range": {
+    "far_separations_kb": [
+     500.0,
+     640.0,
+     800.0
+    ],
+    "share_of_pairs_below": 0.7492492492492493,
+    "sized_for_whole_chain": false,
+    "far_r2_over_six_fifths_r2": 1.1281977988638003,
+    "far_r2_over_six_fifths_r2_sem": 0.012977976930278641,
+    "far_r2_over_two_rg2": 1.0928062136739507,
+    "far_r2_over_two_rg2_sem": 0.012594964147885537,
+    "pair_mean_over_two_rg2": 1.0008482909955116,
+    "pair_mean_over_two_rg2_sem": 0.0017085321736315124,
+    "required_far_over_six_fifths_r2": 1.1240253432781468,
+    "required_far_over_six_fifths_r2_sem": 0.011304421077899831
+   },
+   "contact_onset_kb": 9.301170191293133,
+   "contact_onset_sem": 0.1829117868253546,
+   "contact_ratio_at_distance_onset": 1.2745015046784476,
+   "at_separation_kb": {
+    "2": {
+     "contact_over_reference": 1.0070763242738572,
+     "contact_over_reference_sem": 0.00016418134406910188,
+     "distance_over_reference": 0.9968312175107382,
+     "distance_over_reference_sem": 0.0001237154784490359
+    },
+    "3": {
+     "contact_over_reference": 1.0156736276127392,
+     "contact_over_reference_sem": 0.006903723343710033,
+     "distance_over_reference": 0.9932253024161968,
+     "distance_over_reference_sem": 0.0002674122044035268
+    },
+    "5": {
+     "contact_over_reference": 1.0487214418590622,
+     "contact_over_reference_sem": 0.008949873919954074,
+     "distance_over_reference": 0.9838423171207186,
+     "distance_over_reference_sem": 0.0006341775876149153
+    },
+    "10": {
+     "contact_over_reference": 1.1209533856219593,
+     "contact_over_reference_sem": 0.014257992212795051,
+     "distance_over_reference": 0.9617244018229376,
+     "distance_over_reference_sem": 0.0017251013178957077
+    },
+    "20": {
+     "contact_over_reference": 1.2351672663947908,
+     "contact_over_reference_sem": 0.084974894074126,
+     "distance_over_reference": 0.9115296661844987,
+     "distance_over_reference_sem": 0.004014498873342307
+    }
+   },
+   "against_largest_chain": {
+    "beads": 2000,
+    "at_separation_kb": {
+     "2": {
+      "contact_over_largest": 1.0016484414427125,
+      "contact_over_largest_sem": 0.00021054434554446192,
+      "distance_over_largest": 0.9991831273369312,
+      "distance_over_largest_sem": 0.00013651670164897822
+     },
+     "3": {
+      "contact_over_largest": 1.003919604078104,
+      "contact_over_largest_sem": 0.0007699227340000172,
+      "distance_over_largest": 0.9981450488818276,
+      "distance_over_largest_sem": 0.0002895924191077993
+     },
+     "5": {
+      "contact_over_largest": 1.0118216591293387,
+      "contact_over_largest_sem": 0.0022581433129405123,
+      "distance_over_largest": 0.995270932342877,
+      "distance_over_largest_sem": 0.0006758527136475615
+     },
+     "10": {
+      "contact_over_largest": 1.0276447828354798,
+      "contact_over_largest_sem": 0.005297965921257056,
+      "distance_over_largest": 0.9858523878496855,
+      "distance_over_largest_sem": 0.00189967615984634
+     },
+     "20": {
+      "contact_over_largest": 1.0756697029066358,
+      "contact_over_largest_sem": 0.014042824598933551,
+      "distance_over_largest": 0.9640148845010253,
+      "distance_over_largest_sem": 0.004739890253185509
+     }
+    }
+   }
+  },
+  "chain_2000": {
+   "beads": 2000,
+   "crowders": 0,
+   "radius": 11.675,
+   "replicas": 8,
+   "distance_onset_kb": 32.12026551306148,
+   "rg2_over_uniform_sphere": 1.0253201033272195,
+   "rg2_over_uniform_sphere_sem": 0.00028532727300852105,
+   "effective_radius_minus_nominal": 0.14688214748739778,
+   "long_range": {
+    "far_separations_kb": [
+     1000.0,
+     1500.0
+    ],
+    "share_of_pairs_below": 0.7496248124062032,
+    "sized_for_whole_chain": false,
+    "far_r2_over_six_fifths_r2": 1.1095889819975895,
+    "far_r2_over_six_fifths_r2_sem": 0.0117694644861185,
+    "far_r2_over_two_rg2": 1.0821800577930558,
+    "far_r2_over_two_rg2_sem": 0.011370128337050403,
+    "pair_mean_over_two_rg2": 1.0024664959324392,
+    "pair_mean_over_two_rg2_sem": 0.003345651359821525,
+    "required_far_over_six_fifths_r2": 1.101476050460695,
+    "required_far_over_six_fifths_r2_sem": 0.008780086708617225
+   },
+   "contact_onset_kb": 10.590750914382921,
+   "contact_onset_sem": 0.19791504381214273,
+   "contact_ratio_at_distance_onset": 1.223304458221978,
+   "at_separation_kb": {
+    "2": {
+     "contact_over_reference": 1.0054189500093733,
+     "contact_over_reference_sem": 0.00018776333810048283,
+     "distance_over_reference": 0.9976461673922962,
+     "distance_over_reference_sem": 5.699967919641072e-05
+    },
+    "3": {
+     "contact_over_reference": 1.0117081322915582,
+     "contact_over_reference_sem": 0.006839419118823065,
+     "distance_over_reference": 0.995071110685624,
+     "distance_over_reference_sem": 0.00010757649756060719
+    },
+    "5": {
+     "contact_over_reference": 1.0364686626311945,
+     "contact_over_reference_sem": 0.008632684602726383,
+     "distance_over_reference": 0.9885170812783055,
+     "distance_over_reference_sem": 0.00021115480131598423
+    },
+    "10": {
+     "contact_over_reference": 1.0907984980267427,
+     "contact_over_reference_sem": 0.01318801862176135,
+     "distance_over_reference": 0.9755257619455835,
+     "distance_over_reference_sem": 0.0006867032449255098
+    },
+    "20": {
+     "contact_over_reference": 1.1482774526949733,
+     "contact_over_reference_sem": 0.07805144758987603,
+     "distance_over_reference": 0.9455555934245838,
+     "distance_over_reference_sem": 0.002067017459488221
+    }
+   }
+  },
+  "crowders_250_in_2000": {
+   "beads": 250,
+   "crowders": 1750,
+   "radius": 11.675,
+   "replicas": 8,
+   "distance_onset_kb": 58.174375714028635,
+   "rg2_over_uniform_sphere": 0.6257187004379098,
+   "rg2_over_uniform_sphere_sem": 0.004882387402236098,
+   "effective_radius_minus_nominal": -2.4397967787721604,
+   "contact_deficit_onset_kb": 5.911425330418694,
+   "contact_ratio_at_distance_onset": 0.6570543385792189,
+   "at_separation_kb": {
+    "2": {
+     "contact_over_reference": 0.9852959622536613,
+     "contact_over_reference_sem": 0.0006464010295005523,
+     "distance_over_reference": 1.0066460205849297,
+     "distance_over_reference_sem": 0.00029607469573226494
+    },
+    "3": {
+     "contact_over_reference": 0.9667822383019382,
+     "contact_over_reference_sem": 0.006702568991066382,
+     "distance_over_reference": 1.0136310132982256,
+     "distance_over_reference_sem": 0.0005426265939243766
+    },
+    "5": {
+     "contact_over_reference": 0.9308582242029662,
+     "contact_over_reference_sem": 0.008571353358829055,
+     "distance_over_reference": 1.0254996223289026,
+     "distance_over_reference_sem": 0.0009890736310638024
+    },
+    "10": {
+     "contact_over_reference": 0.8367052780808264,
+     "contact_over_reference_sem": 0.01195394620115283,
+     "distance_over_reference": 1.0487707288477455,
+     "distance_over_reference_sem": 0.0020037256045685836
+    },
+    "20": {
+     "contact_over_reference": 0.7103807792121412,
+     "contact_over_reference_sem": 0.04983039048772633,
+     "distance_over_reference": 1.057422428356054,
+     "distance_over_reference_sem": 0.004448498010800521
+    }
+   },
+   "against_largest_chain": {
+    "beads": 2000,
+    "at_separation_kb": {
+     "2": {
+      "contact_over_largest": 0.9799854699819172,
+      "contact_over_largest_sem": 0.0006559343166152172,
+      "distance_over_largest": 1.009021087322129,
+      "distance_over_largest_sem": 0.0003023207496471432
+     },
+     "3": {
+      "contact_over_largest": 0.9555940171323313,
+      "contact_over_largest_sem": 0.0014960480576308045,
+      "distance_over_largest": 1.0186518354450198,
+      "distance_over_largest_sem": 0.0005563231727922023
+     },
+     "5": {
+      "contact_over_largest": 0.8981055170928909,
+      "contact_over_largest_sem": 0.0036961914493795754,
+      "distance_over_largest": 1.0374121416321638,
+      "distance_over_largest_sem": 0.0010248085354267454
+     },
+     "10": {
+      "contact_over_largest": 0.7670576000924354,
+      "contact_over_largest_sem": 0.006367437359566353,
+      "distance_over_largest": 1.07508255523266,
+      "distance_over_largest_sem": 0.002188977039098229
+     },
+     "20": {
+      "contact_over_largest": 0.6186490708712414,
+      "contact_over_largest_sem": 0.01170492028796198,
+      "distance_over_largest": 1.11830804630568,
+      "distance_over_largest_sem": 0.005301886001071504
+     }
+    }
+   }
+  }
+ }
+}

@@ -66,6 +66,9 @@ def main():
             plan = load(runs / study / "plan.json") or {}
             kept = {k: report.get(k) for k in KEEP}
             kept["parameters"] = plan.get("parameters")
+            # A checkpoint folder is a path on the machine that ran the study; it stays out of the repository.
+            if isinstance(kept["parameters"], dict) and kept["parameters"].get("checkpoint_dir"):
+                kept["parameters"] = dict(kept["parameters"], checkpoint_dir="<folder outside the repository>")
             kept["environment"] = plan.get("environment")
             write(f"component-{study}.json", kept)
             print("collected", study)
