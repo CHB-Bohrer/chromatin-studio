@@ -348,3 +348,73 @@ class CompanionChecks(unittest.TestCase):
         half["P 3 kb"] = half["P 3 kb"] * 1.05
         block = sampling.grade(timestep_checks=self.grade.difference_records(self.grade.worst_z(main, half)[1]), **common)
         self.assertEqual(next(c for c in block["criteria"] if c["id"] == "time_step")["status"], "not_met")
+
+
+@unittest.skipUnless(HAS_NUMBA, "numba not installed")
+class ContactsByPositionInTheSphere(unittest.TestCase):
+    """A chain is folded back at the wall of its sphere; the comparison tool sorts contacts by where the pair sits."""
+
+    def test_sorting_matches_a_pair_by_pair_count(self):
+        import polymer_match
+        rng = np.random.default_rng(0)
+        x = rng.normal(0, 2.0, (2, 60, 3))                                   # 2 replicas, 12 beads of 5 monomers
+        nm, radius, cut, shells = 10.0, 3.0, 25.0, 4
+        got = polymer_match.wall_sums(x, 5, nm, cut, radius, shells=shells, max_kb=8)
+        beads = x.reshape(2, 12, 5, 3).mean(2)
+        edges = [((k + 1) / shells) ** (1 / 3) for k in range(shells)]
+        want = np.zeros_like(got)
+        for b in range(2):
+            for s in range(1, 9):
+                for i in range(12 - s):
+                    r = np.linalg.norm(beads[b, i + s // 2]) / radius        # the bead midway between the two
+                    k = min(sum(r > e for e in edges), shells - 1)           # the last shell takes beads outside the radius
+                    d2 = ((beads[b, i + s] - beads[b, i]) ** 2).sum() * nm ** 2
+                    want[b, s - 1, k] += (d2, d2 < cut ** 2, 1)
+        np.testing.assert_allclose(got, want, rtol=1e-12)
+        self.assertEqual(got[..., 2].sum(), 2 * sum(12 - s for s in range(1, 9)))      # every pair is in exactly one shell
+        short = polymer_match.wall_sums(x[:, :20], 5, nm, cut, radius, shells=shells, max_kb=8)   # 4 beads: separations to 3 kb
+        self.assertTrue((short[:, 3:] == 0).all() and short[:, 2, :, 2].sum() == 2)
+
+    def test_run_adds_the_record_up_without_changing_the_trajectory(self):
+        import polymer_match
+        params = dict(PARAMS, group=5)
+        chain = lambda: chain_cpu.Chain(np.zeros((3, 150), dtype=int), np.zeros((1, 1)), params, 6.0, dt=0.0125, seed=3)
+        fn = lambda x: polymer_match.wall_sums(x, 5, params["nm_per_unit"], 32.0, 6.0, max_kb=20)
+        kw = dict(warmup_steps=400, production_steps=1200, sample_every=200, cutoffs_nm=(32.0,), log=lambda m: None)
+        plain = chain_cpu.run(chain(), **kw)
+        self.assertIsNone(plain["observable_sums"])
+        with tempfile.TemporaryDirectory() as tmp:
+            res = chain_cpu.run(chain(), sums_fn=fn, checkpoint=os.path.join(tmp, "ck.npz"), **kw)
+            np.testing.assert_array_equal(res["contact_series"], plain["contact_series"])      # the record only reads positions
+            sums = res["observable_sums"]
+            self.assertEqual(sums.shape, (2, 3, 20, polymer_match.WALL_SHELLS, 3))
+            np.testing.assert_array_equal(sums[..., 2].sum(axis=(0, 3)), 6 * (30 - np.arange(1, 21)) * np.ones((3, 1)))
+            # summed over the shells it is the contact probability and the mean square distance the run accumulates anyway
+            P = res["counts"].sum(0)[0] / res["samples"].sum()
+            for s in (1, 5, 20):
+                np.testing.assert_allclose(sums[:, :, s - 1, :, 1].sum(axis=(0, 2)) / sums[:, :, s - 1, :, 2].sum(axis=(0, 2)),
+                                           [np.diagonal(P[b], s).mean() for b in range(3)], rtol=1e-6)
+                np.testing.assert_allclose(sums[:, :, s - 1, :, 0].sum(axis=(0, 2)) / sums[:, :, s - 1, :, 2].sum(axis=(0, 2)),
+                                           [np.diagonal(res["mean_sq_distance"][b], s).mean() * params["nm_per_unit"] ** 2
+                                            for b in range(3)], rtol=1e-5)
+            old = os.path.join(tmp, "old.npz")
+            chain_cpu.run(chain(), checkpoint=old, **kw)
+            with self.assertRaises(ValueError):                              # a state saved without the record is not continued with it
+                chain_cpu.run(chain(), sums_fn=fn, checkpoint=old, **kw)
+
+    def test_table_compares_all_pairs_with_the_inner_shells(self):
+        import polymer_match
+        sums = np.zeros((2, 4, 10, 8, 3))
+        sums[..., 2] = 100.0                                                 # pairs
+        sums[..., 1] = 10.0                                                  # contacts: 10% everywhere ...
+        sums[..., 7, 1] = 50.0                                               # ... but 50% in the shell at the wall
+        sums[..., 0] = 400.0
+        sums[..., 7, 0] = 200.0                                              # and half the mean square distance there
+        rows = polymer_match.wall_table(dict(sums=sums.tolist(), bins_kb=[[2, 2], [6, 10], [11, 20]]))
+        self.assertEqual([r["bin_kb"] for r in rows], [[2, 2], [6, 10]])     # a bin beyond the recorded separations is left out
+        for r in rows:
+            self.assertAlmostEqual(r["P_inner"][0], 0.10)
+            self.assertAlmostEqual(r["P_all"][0], 0.15)
+            self.assertAlmostEqual(r["P_all_over_inner"][0], 1.5)
+            self.assertAlmostEqual(r["r2_all_over_inner"][0], (7 * 4 + 2) / 8 / 4)
+            self.assertAlmostEqual(r["P_all_over_inner"][1], 0.0)

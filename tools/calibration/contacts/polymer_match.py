@@ -18,7 +18,13 @@ nm^3) and reports, for every model:
   nucleosome-scale geometry: distances to the next and the second-next
   nucleosome, and the nearest-neighbour distance.
 
-* where the chain sits relative to the nominal sphere (a soft wall lets it spill).
+* where the chain sits relative to the nominal sphere (a soft wall lets it spill);
+* contacts and distances up to 100 kb sorted by where the pair sits in the sphere, in eight
+  shells of equal volume from the centre to the wall (``wall``). A chain is folded back at
+  the wall, so pairs near it touch more often than pairs in the interior; the all-pairs
+  curve of a small sphere therefore sits above the value far from any wall. The inner
+  shells, where they agree with each other, are that value. The record only reads the
+  positions at each sample, so a run with it follows the same trajectory as one without.
 
 Models (chain_params.py): ``coarse`` (1 kb, its own soft wall), ``coarse_walled`` (1 kb
 behind the reference's wall), ``fine`` (200 bp zigzag reference, FINE), ``fine_legacy``
@@ -54,6 +60,8 @@ MODELS = {"coarse": COARSE, "coarse_walled": COARSE_WALLED, "fine": FINE, "fine_
 NEAR = 5                                   # separations up to this many kb count as chain neighbours
 BINS = [(2, 2), (3, 3), (4, 5), (6, 10), (11, 20), (21, 50), (51, 100), (101, 200), (201, 400)]   # kb, inclusive
 R2_SEPARATIONS = (1, 2, 3, 5, 10, 20, 50)
+WALL_SHELLS = 8                            # equal-volume shells of the sphere, centre to wall (contacts by position)
+WALL_MAX_KB = 100                          # separations up to this many kb are sorted by position
 SERIES_BLOCKS = 40                         # stretches of the production kept per replica and observable (split R-hat)
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
 
@@ -110,6 +118,52 @@ def headline(x, group, nm, cutoff_nm):
     return np.array(out).T
 
 
+def wall_sums(x, group, nm, cutoff_nm, radius, shells=WALL_SHELLS, max_kb=WALL_MAX_KB):
+    """Contacts and distances sorted by where the pair sits in the sphere. Per replica, separation
+    (1 to ``max_kb`` kb) and shell: sum of squared distances (nm^2), number of contacts within
+    ``cutoff_nm`` and number of pairs, (B, max_kb, shells, 3). A pair belongs to the shell of the bead
+    midway between its two beads; shells have equal volume, from the centre of the sphere (shell 0) to
+    its wall, and the last one also takes beads outside the nominal radius (the wall is soft). This is
+    the sorting of ``tools/calibration/jusuf2026-clock/wall_profile.py``: the inner shells, where they
+    agree with each other, are the value far from any wall. ``radius`` is in the chain's units."""
+    B = x.shape[0]
+    beads = x.reshape(B, -1, group, 3).mean(2)
+    M = beads.shape[1]
+    edges = np.array([((k + 1) / shells) ** (1.0 / 3.0) for k in range(shells)])
+    which = np.minimum(np.searchsorted(edges, np.linalg.norm(beads, axis=-1) / radius, side="left"), shells - 1)
+    which = which + shells * np.arange(B)[:, None]                               # one set of shells per replica
+    out = np.zeros((B, max_kb, shells, 3))
+    cut2 = (cutoff_nm / nm) ** 2
+    for s in range(1, min(max_kb, M - 1) + 1):
+        sq = ((beads[:, s:] - beads[:, :-s]) ** 2).sum(-1).ravel()
+        shell = which[:, s // 2:s // 2 + M - s].ravel()
+        out[:, s - 1, :, 0] = np.bincount(shell, weights=sq, minlength=B * shells).reshape(B, shells) * nm ** 2
+        out[:, s - 1, :, 1] = np.bincount(shell, weights=(sq < cut2).astype(float), minlength=B * shells).reshape(B, shells)
+        out[:, s - 1, :, 2] = np.bincount(shell, minlength=B * shells).reshape(B, shells)
+    return out
+
+
+def wall_table(wall, inner_shells=1, max_kb=50):
+    """From a model's ``wall`` record: per separation bin, the contact probability of all pairs, of the
+    pairs in the ``inner_shells`` innermost shells and of the next shell, and all over inner, each as
+    (mean, standard error over replicas). Rows: dicts with ``bin_kb``."""
+    sums = np.asarray(wall["sums"], dtype=float).sum(0)                           # (B, separation, shell, 3)
+    rows = []
+    for lo, hi in wall["bins_kb"]:
+        if hi > min(max_kb, sums.shape[1]):
+            continue
+        part = sums[:, lo - 1:hi].sum(1)                                          # (B, shell, 3)
+        prob = lambda sl: part[:, sl, 1].sum(1) / part[:, sl, 2].sum(1)
+        size = lambda sl: part[:, sl, 0].sum(1) / part[:, sl, 2].sum(1)
+        everything, inner, nxt = slice(None), slice(0, inner_shells), slice(inner_shells, inner_shells + 1)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            row = dict(bin_kb=[lo, hi], P_all=mean_se(prob(everything)), P_inner=mean_se(prob(inner)),
+                       P_next=mean_se(prob(nxt)), P_all_over_inner=mean_se(prob(everything) / prob(inner)),
+                       r2_all_over_inner=mean_se(size(everything) / size(inner)))
+        rows.append({k: v if k == "bin_kb" else [float(v[0]), float(v[1])] for k, v in row.items()})
+    return rows
+
+
 def run_model(name, p, a, log):
     n = a.beads * p["group"]
     radius = chain_cpu.confinement_radius(p, n, a.mM)
@@ -120,7 +174,8 @@ def run_model(name, p, a, log):
                             start_fraction=starts if len(set(starts)) > 1 else float(starts[0]))
     series_fn = lambda x: headline(x, p["group"], p["nm_per_unit"], CUTOFFS_NM[0])
     first = series_fn(chain.x)                    # the starting walks themselves: do two kinds of start begin apart?
-    res = chain_cpu.run(chain, series_fn=series_fn, warmup_steps=steps[0], production_steps=steps[1], sample_every=a.sample_every,
+    sums_fn = lambda x: wall_sums(x, p["group"], p["nm_per_unit"], CUTOFFS_NM[0], radius)
+    res = chain_cpu.run(chain, series_fn=series_fn, sums_fn=sums_fn, warmup_steps=steps[0], production_steps=steps[1], sample_every=a.sample_every,
                         cutoffs_nm=CUTOFFS_NM, log=log, label=name, far_sep=a.far_sep,
                         monomer_cutoffs_nm=NUCLEOSOME_CUTOFFS_NM if p["group"] > 1 and not a.no_nucleosome_contacts else (),
                         checkpoint=os.path.join(a.out, f"checkpoint-{name.replace(':', '_').replace('=', '_')}.npz"),
@@ -151,6 +206,13 @@ def run_model(name, p, a, log):
                           contacts_per_bead=res["contact_series"].T.round(3).tolist(),
                           start_fraction=starts.tolist(), headline=headline_names(M), first_sample=first.tolist(),
                           block_means=block_means(res["observable_series"]).tolist())
+    # contacts and distances by position in the sphere: is the all-pairs curve the value far from the wall?
+    out["wall"] = dict(cutoff_nm=CUTOFFS_NM[0], shells=WALL_SHELLS, max_kb=min(WALL_MAX_KB, M - 1), bins_kb=bins,
+                       shell_outer_edge_over_radius=[((k + 1) / WALL_SHELLS) ** (1.0 / 3.0) for k in range(WALL_SHELLS)],
+                       sums=np.round(res["observable_sums"][:, :, :min(WALL_MAX_KB, M - 1)]).tolist(),
+                       sums_axes="production half, replica, separation in kb (1 first), shell (centre first), "
+                                 "[sum of squared distances nm^2, contacts, pairs]")
+    out["wall"]["table"] = wall_table(out["wall"])
     hist = res["far_pair_hist"].sum(0)                                    # (B, bins)
     edges = np.arange(hist.shape[1] + 1) * res["far_bin_nm"]
     shell = 4 / 3 * np.pi * (edges[1:] ** 3 - edges[:-1] ** 3)
@@ -176,7 +238,7 @@ def run_model(name, p, a, log):
                          volume_over_nominal=float((rms / np.sqrt(0.6)) ** 3))
     if p["group"] > 1:
         out["nucleosome_contacts"] = {}
-        for k, cut in enumerate(NUCLEOSOME_CUTOFFS_NM):
+        for k, cut in enumerate(res["monomer_cutoffs_nm"].tolist()):      # none with --no-nucleosome-contacts
             c_s, c_se = mean_se([by_separation(res["monomer_contacts"][k, b]) for b in range(B)])
             out["nucleosome_contacts"][str(cut)] = dict(pairs=c_s.tolist(), pairs_se=c_se.tolist())
         mono = res["monomer_sq_distance"].mean(0) * nm ** 2
@@ -201,7 +263,7 @@ def paper_copy(result, path):
     """The part of the summary the paper figure draws, rounded (the distance histograms stay with the run)."""
     def trim(v):
         if isinstance(v, dict):
-            return {k: trim(x) for k, x in v.items() if k not in ("distance_hist", "contacts_per_bead")}
+            return {k: trim(x) for k, x in v.items() if k not in ("distance_hist", "contacts_per_bead", "sums", "sums_axes")}
         if isinstance(v, (list, tuple)):
             return [trim(x) for x in v]
         if isinstance(v, float):
@@ -222,6 +284,10 @@ def summary_line(o):
             + f" | per bead {c['per_bead']:.2f}, near {c['per_bead_near']:.2f}")
     if "radial" in o:
         line += f" | outside the sphere {100 * o['radial']['outside_fraction']:.0f}%, volume x{o['radial']['volume_over_nominal']:.2f}"
+    if "wall" in o:
+        rows = {tuple(r["bin_kb"]): r for r in o["wall"]["table"]}
+        line += " | all pairs over inner shell, contacts at " + ", ".join(
+            f"{lo}-{hi} kb {rows[(lo, hi)]['P_all_over_inner'][0]:.2f}" for lo, hi in ((4, 5), (6, 10), (11, 20)) if (lo, hi) in rows)
     if "nucleosomes" in o:
         m = o["nucleosomes"]
         line += (" | i+1, i+2 nm " + " ".join(f"{np.sqrt(m['r2_nm2_by_separation'][k]):.1f}" for k in (1, 2))

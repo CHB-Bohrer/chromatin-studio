@@ -75,6 +75,8 @@ HIST_WIDTH, HIST_BINS = 0.25, 320            # distance histograms: 0.25 bead un
 R2_SEPARATIONS = [1, 2, 5, 10, 20, 50, 100, 125, 200, 500]
 MSD_LAGS = [1, 2, 3, 5, 8, 12, 20, 30, 50, 80, 120, 200, 300, 500, 800, 1200, 2000, 3000, 5000]   # in samples
 # Alexander 2019 cell line that each model pair is compared with.
+HELD_HALF_WIDTH = 125                 # beads to each side of the held bead that count as the held region
+HELD_PAIR = "alexander_sox2_scr"      # a hold (``hold_locus``) acts on the bead midway between this pair
 ALEXANDER_LINES = {"alexander_sox2_scr": "Sox2-SCR_ESC", "alexander_control": "Control-Control_ESC",
                    "alexander_scr_control": "SCR-Control_ESC"}
 PAIRS = {                                     # imaging label pairs (keys of locus.json imaging_labels)
@@ -121,7 +123,7 @@ STUDY = {
                   "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "flank_kb": 0, "partial_every": 200,
                   "cases": ["extrusion", "bare"], "replicas": 1, "seed": 3405, "engine": "numpy", "reaction_interval": 1,
                   "burn_in_units": None, "checkpoint_dir": None, "checkpoint_minutes": 20, "platform": None,
-                  "device_index": None, "long_range_kb": 500, "surroundings_particles": None, "surroundings_chain_beads": None, "compact_from_replica": None,
+                  "device_index": None, "long_range_kb": 500, "surroundings_particles": None, "surroundings_chain_beads": None, "r2_shells": None, "hold_locus": None, "compact_from_replica": None,
                   "companion_replicas": None, "start_order": None},
         # Exploratory: fits a cloud session. Extrusion and unloading run 16 times
         # faster than the 1 kb clock allows (processivity unchanged) and dt is
@@ -131,7 +133,7 @@ STUDY = {
                   "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "flank_kb": 0, "partial_every": 250,
                   "cases": ["extrusion", "bare"], "replicas": 4, "seed": 3405, "engine": "numpy", "reaction_interval": 1,
                   "burn_in_units": None, "checkpoint_dir": None, "checkpoint_minutes": 20, "platform": None,
-                  "device_index": None, "long_range_kb": 500, "surroundings_particles": None, "surroundings_chain_beads": None, "compact_from_replica": None,
+                  "device_index": None, "long_range_kb": 500, "surroundings_particles": None, "surroundings_chain_beads": None, "r2_shells": None, "hold_locus": None, "compact_from_replica": None,
                   "companion_replicas": None, "start_order": None},
         # Contact map and distances. Extrusion and unloading run 4 times faster than
         # the clock allows, so a replica spans three cohesin residences while a
@@ -142,7 +144,7 @@ STUDY = {
                      "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "flank_kb": 0, "partial_every": 250,
                      "cases": ["extrusion", "bare"], "replicas": 8, "seed": 3405, "engine": "numpy", "reaction_interval": 1,
                   "burn_in_units": None, "checkpoint_dir": None, "checkpoint_minutes": 20, "platform": None,
-                  "device_index": None, "long_range_kb": 500, "surroundings_particles": None, "surroundings_chain_beads": None, "compact_from_replica": None,
+                  "device_index": None, "long_range_kb": 500, "surroundings_particles": None, "surroundings_chain_beads": None, "r2_shells": None, "hold_locus": None, "compact_from_replica": None,
                   "companion_replicas": None, "start_order": None},
         # Physical ratio of extrusion to polymer motion (550 bp/s per leg, 273 s
         # residence at 3.40 ms per unit) at the baseline time step: relaxation
@@ -153,7 +155,7 @@ STUDY = {
                      "ctcf_max_capture": 0.95, "ctcf_half_signal": 1.0, "flank_kb": 0, "partial_every": 250,
                      "cases": ["extrusion", "bare"], "replicas": 6, "seed": 3405, "engine": "numpy", "reaction_interval": 1,
                   "burn_in_units": None, "checkpoint_dir": None, "checkpoint_minutes": 20, "platform": None,
-                  "device_index": None, "long_range_kb": 500, "surroundings_particles": None, "surroundings_chain_beads": None, "compact_from_replica": None,
+                  "device_index": None, "long_range_kb": 500, "surroundings_particles": None, "surroundings_chain_beads": None, "r2_shells": None, "hold_locus": None, "compact_from_replica": None,
                   "companion_replicas": None, "start_order": None},
         # The scale meant for results. Extrusion at its physical speed, the baseline
         # time step, the compiled engine, and the locus (with 250 kb of plain chain
@@ -175,7 +177,7 @@ STUDY = {
                        "engine": "compiled",
                        "reaction_interval": 64, "burn_in_units": 200000.0, "checkpoint_dir": None,
                        "checkpoint_minutes": 20, "platform": None, "device_index": None, "long_range_kb": 125,
-                       "surroundings_particles": 13000, "surroundings_chain_beads": None,
+                       "surroundings_particles": 13000, "surroundings_chain_beads": None, "r2_shells": None, "hold_locus": None,
                        "compact_from_replica": 4, "companion_replicas": 4,
                        # Which jobs start first when there are more jobs than workers (``job_order``).
                        # The bare chain goes first: nothing in it depends on the 1 kb clock, which sets
@@ -209,8 +211,21 @@ def build_config(params, case, seed):
         config = with_surroundings(config, particles=int(params["surroundings_particles"]),
                                    chain_beads=int(params.get("surroundings_chain_beads") or 1))
     config["simulation"]["dt"] = params["dt"] * case.get("dt_factor", 1.0)
+    if params.get("hold_locus"):
+        # Optional hold (``{"radius": r, "stiffness": k}``; unset in every scale): the bead midway between the
+        # Sox2 and SCR labels feels no force within ``r`` of the sphere's centre and a spring back beyond it, so
+        # that this region stays in the part of the sphere that is free of the wall.
+        hold = params["hold_locus"]
+        config["simulation"]["holds"] = [{"bead": held_bead(params), "center": [0.0, 0.0, 0.0],
+                                          "radius": float(hold["radius"]), "stiffness": float(hold["stiffness"])}]
     config["seed"] = int(seed)
     return validated(config)
+
+
+def held_bead(params):
+    """Chain index of the bead a hold acts on: midway between the Sox2 and SCR labels (flank included)."""
+    a, b = _label_beads(sox2_annotation())[HELD_PAIR]
+    return int(params.get("flank_kb", 0)) + (a + b) // 2
 
 
 def _label_beads(annotation):
@@ -263,6 +278,10 @@ def _signature(params, case, seed, every, burn, start="walk"):
                                  "scale_name", "compact_from_replica", "companion_replicas", "start_order"})
     if not params.get("surroundings_chain_beads"):
         keys = [k for k in keys if k != "surroundings_chain_beads"]   # free filler beads: the signature it always had
+    if not params.get("r2_shells"):
+        keys = [k for k in keys if k != "r2_shells"]                  # no record by position: the signature it always had
+    if not params.get("hold_locus"):
+        keys = [k for k in keys if k != "hold_locus"]                 # no hold: the signature it always had
     record = {"params": {k: params[k] for k in keys}, "case": case["id"], "seed": int(seed),
               "every": int(every), "burn": int(burn), "series": SERIES_NAMES}
     if start != "walk":
@@ -512,6 +531,37 @@ def release_replica(path):
         pass
 
 
+def shell_edges(shells):
+    """Outer radius of each of ``shells`` shells of equal volume, in units of the sphere radius."""
+    return np.array([((k + 1) / shells) ** (1.0 / 3.0) for k in range(shells)])
+
+
+def shell_sums(x, separations, radius, shells, cutoff):
+    """Distances along a chain by where in the sphere the pair sits.
+
+    For every separation and every shell of equal volume between the centre of the sphere and its wall:
+    the sum of squared distances, the number of pairs closer than ``cutoff`` and the number of pairs, over
+    all pairs of beads that far apart along ``x`` whose middle bead (the bead ``separation // 2`` after the
+    first) lies in that shell. The last shell also takes beads outside the nominal radius (the wall is
+    soft). A wall folds a chain back, so pairs near it are closer than in a large volume; the inner shells
+    hold the value without a wall (docs/SOX2_LOCUS.md, "The wall of every sphere"). Reads positions only.
+    """
+    x = np.asarray(x, dtype=float)
+    which = np.minimum(np.searchsorted(shell_edges(shells), np.sqrt(np.sum(x * x, axis=1)) / float(radius), side="left"),
+                       shells - 1)
+    out = np.zeros((len(separations), shells, 3))
+    for k, s in enumerate(separations):
+        if s >= len(x):
+            continue
+        d = x[s:] - x[:-s]
+        sq = np.sum(d * d, axis=1)
+        shell = which[s // 2:s // 2 + len(sq)]
+        out[k, :, 0] = np.bincount(shell, weights=sq, minlength=shells)
+        out[k, :, 1] = np.bincount(shell, weights=(sq < cutoff * cutoff).astype(float), minlength=shells)
+        out[k, :, 2] = np.bincount(shell, minlength=shells)
+    return out
+
+
 def simulate(params, case, seed, save_partial):
     """One replica. With a checkpoint folder the replica is claimed first, so that it cannot run twice at once."""
     claim = (claim_replica(params["checkpoint_dir"], _stem(case, seed), params.get("checkpoint_minutes"))
@@ -570,6 +620,19 @@ def _simulate(params, case, seed, save_partial):
     coarse = np.zeros(nb * nb, dtype=np.int64)
     view = np.zeros((len(cutoffs), n), dtype=np.int64)
     r2 = np.zeros(len(R2_SEPARATIONS))
+    # Optional record by position in the sphere (``r2_shells`` shells of equal volume): one block of sums per
+    # ``partial_every`` samples, so that a reader can take errors over time blocks.
+    shells = int(params.get("r2_shells") or 0)
+    sphere = float(config["simulation"]["confinement_radius"])
+    # With a hold (``hold_locus``, stiffness 0 included) the same sums are also kept for the pairs inside the
+    # held region alone (``HELD_HALF_WIDTH`` beads to each side of the held bead): rows after the first
+    # ``len(R2_SEPARATIONS)``. A hold of stiffness 0 records the same region of a chain that is not held.
+    held = held_bead(params) - flank if shells and params.get("hold_locus") else None
+    rows = len(R2_SEPARATIONS) * (2 if held is not None else 1)
+    shell_blocks = np.zeros((0, rows, max(shells, 1), 3))
+    shell_now = np.zeros((rows, max(shells, 1), 3))
+    label_blocks = np.zeros((0, len(names), max(shells, 1), 2))     # the labelled pairs: squared distance and samples
+    label_now = np.zeros((len(names), max(shells, 1), 2))
     hist3 = np.zeros((len(names), HIST_BINS), dtype=np.int64)
     hist2 = np.zeros((len(names), HIST_BINS), dtype=np.int64)
     capacity = max(1, (total - burn) // every)
@@ -590,6 +653,9 @@ def _simulate(params, case, seed, save_partial):
             raise ValueError("The checkpoint holds a longer run than run_units asks for.")
         ps, coarse, view, r2 = saved["ps"], saved["coarse"], saved["view"], saved["r2"]
         hist3, hist2 = saved["hist3"], saved["hist2"]
+        if shells:
+            shell_blocks, shell_now = saved["shell_blocks"], saved["shell_now"]
+            label_blocks, label_now = saved["label_blocks"], saved["label_now"]
         tracks[:, :samples], rows[:samples] = saved["tracks"], saved["rows"]
         loop_sum, loop_count, wall = float(saved["loop_sum"]), int(saved["loop_count"]), float(saved["wall"])
         resumed = int(saved["resumed"]) + 1
@@ -643,11 +709,24 @@ def _simulate(params, case, seed, save_partial):
                 "mean_loop_kb": loop_sum / loop_count if loop_count else None,
                 "cohesin": dict(sim.cohesin_config) if case["extrusion"] else None,
                 "barriers": len(sim.barriers), "seconds_per_step": seconds_per_step, "msd": two_point_msd(),
-                "series": scalar_series(), "vectors": pair_vectors()}
+                "series": scalar_series(), "vectors": pair_vectors(),
+                **({"r2_shells": {"shells": shells, "sphere_radius": sphere, "contact_radius": cutoffs[0],
+                                  "outer_radius_over_sphere_radius": shell_edges(shells).tolist(),
+                                  "columns": ["sum of squared distances", "contacts", "pairs"],
+                                  "blocks": np.concatenate([shell_blocks, shell_now[None]])[:, :len(R2_SEPARATIONS)].tolist(),
+                                  **({"held_region": {"bead": held, "half_width": HELD_HALF_WIDTH,
+                                                      "hold": dict(params["hold_locus"])},
+                                      "held_blocks": np.concatenate([shell_blocks, shell_now[None]])[:, len(R2_SEPARATIONS):].tolist()}
+                                     if held is not None else {}),
+                                  "label_columns": ["sum of squared distances", "samples"],
+                                  "label_blocks": {name: np.concatenate([label_blocks, label_now[None]])[:, k].tolist()
+                                                   for k, name in enumerate(names)}}} if shells else {})}
 
     def write_checkpoint():
         store.save(sim, {"step": np.int64(sim.step_count), "signature": np.str_(signature), "samples": np.int64(samples),
                          "ps": ps, "coarse": coarse, "view": view, "r2": r2, "hist3": hist3, "hist2": hist2,
+                         **({"shell_blocks": shell_blocks, "shell_now": shell_now, "label_blocks": label_blocks,
+                             "label_now": label_now} if shells else {}),
                          "tracks": tracks[:, :samples], "rows": rows[:samples], "loop_sum": np.float64(loop_sum),
                          "loop_count": np.int64(loop_count), "wall": np.float64(wall + time.perf_counter() - clock),
                          "resumed": np.int64(resumed), "versions": np.str_(json.dumps(versions)),
@@ -682,10 +761,20 @@ def _simulate(params, case, seed, save_partial):
                 value = float(np.mean(np.sum((x[s:] - x[:-s]) ** 2, axis=1)))
                 r2[k] += value
                 row[SERIES_INDEX[f"r2_{s}"]] = value
+            if shells:
+                shell_now[:len(R2_SEPARATIONS)] += shell_sums(x, R2_SEPARATIONS, sphere, shells, cutoffs[0])
+                if held is not None:
+                    region = x[max(0, held - HELD_HALF_WIDTH):held + HELD_HALF_WIDTH + 1]
+                    shell_now[len(R2_SEPARATIONS):] += shell_sums(region, R2_SEPARATIONS, sphere, shells, cutoffs[0])
+                edges = shell_edges(shells)
             for k, name in enumerate(names):
                 a, b = labels[name]
                 delta = x[a] - x[b]
                 square = float(delta @ delta)
+                if shells:
+                    middle = x[(a + b) // 2]
+                    shell = min(shells - 1, int(np.searchsorted(edges, math.sqrt(float(middle @ middle)) / sphere, side="left")))
+                    label_now[k, shell] += (square, 1.0)
                 hist3[k][min(HIST_BINS - 1, int(math.sqrt(square) / HIST_WIDTH))] += 1
                 hist2[k][min(HIST_BINS - 1, int(math.hypot(delta[0], delta[1]) / HIST_WIDTH))] += 1
                 tracks[k, samples] = delta
@@ -698,6 +787,11 @@ def _simulate(params, case, seed, save_partial):
             loop_count += len(loops)
             row[SERIES_INDEX["mean_loop"]] = float(np.mean(loops)) if loops else 0.0
             samples += 1
+            if shells and samples % int(params["partial_every"]) == 0:
+                shell_blocks = np.concatenate([shell_blocks, shell_now[None]])
+                shell_now = np.zeros_like(shell_now)
+                label_blocks = np.concatenate([label_blocks, label_now[None]])
+                label_now = np.zeros_like(label_now)
             seconds_per_step = (wall + time.perf_counter() - clock) / max(1, sim.step_count)
             if samples % int(params["partial_every"]) == 0:
                 save_partial(observables())

@@ -153,6 +153,75 @@ class ProductionScaleTests(unittest.TestCase):
         self.assertEqual(study._filler_form({"filler_chain_beads": 500}), " joined into chains of 500")
         self.assertIn("free beads", study._filler_form({}))
 
+    def test_distances_by_position_in_the_sphere_add_up_to_the_plain_average(self):
+        rng = np.random.default_rng(5)
+        x = np.cumsum(rng.normal(size=(400, 3)), axis=0) * 0.2
+        sums = study.shell_sums(x, [1, 7, 50, 500], 6.0, 5, 1.5)
+        self.assertEqual(sums.shape, (4, 5, 3))
+        np.testing.assert_allclose(np.diff(np.concatenate([[0.0], study.shell_edges(5) ** 3])), 0.2)
+        for k, s in enumerate([1, 7, 50]):
+            plain = np.sum((x[s:] - x[:-s]) ** 2, axis=1)
+            self.assertEqual(sums[k, :, 2].sum(), 400 - s)                       # every pair lands in one shell
+            self.assertAlmostEqual(sums[k, :, 0].sum() / sums[k, :, 2].sum(), plain.mean())
+            self.assertEqual(sums[k, :, 1].sum(), np.count_nonzero(plain < 2.25))
+        self.assertEqual(sums[3].sum(), 0.0)                                     # a separation longer than the chain
+        # The middle bead decides: a pair whose middle sits at the centre is in the first shell, wherever its ends are.
+        line = np.array([[-5.9, 0, 0], [0.1, 0, 0], [5.9, 0, 0], [6.5, 0, 0]])
+        placed = study.shell_sums(line, [2], 6.0, 5, 1.5)[0, :, 2]
+        self.assertEqual(placed.tolist(), [1.0, 0.0, 0.0, 0.0, 1.0])            # bead 1 near the centre, bead 2 at the wall
+
+    def test_the_record_by_position_is_an_option_that_changes_nothing_else(self):
+        plain = study.simulate(tiny(partial_every=2), CASE, 21, lambda observables: None)
+        self.assertNotIn("r2_shells", plain)
+        self.assertNotIn("r2_shells", study._signature(tiny(), CASE, 21, 100, 200))   # earlier checkpoints keep theirs
+        self.assertIn('"r2_shells": 4', study._signature(tiny(r2_shells=4), CASE, 21, 100, 200))
+        with tempfile.TemporaryDirectory() as folder:
+            settings = {"r2_shells": 4, "partial_every": 2, "checkpoint_dir": folder, "checkpoint_minutes": 1e-9}
+            whole = study.simulate(tiny(r2_shells=4, partial_every=2), CASE, 21, lambda observables: None)
+            study.simulate(tiny(run_units=5.0, **settings), CASE, 21, lambda observables: None)
+            second = study.simulate(tiny(**settings), CASE, 21, lambda observables: None)
+        record = whole.pop("r2_shells")
+        self.assertEqual(without_timing(whole), without_timing(plain))          # the model and every other number: unchanged
+        self.assertEqual(without_timing(second), without_timing(dict(whole, r2_shells=record)))   # and it continues exactly
+        blocks = np.asarray(record["blocks"])                                   # blocks x separations x shells x 3
+        self.assertEqual(blocks.shape, (4, len(study.R2_SEPARATIONS), 4, 3))    # 6 samples in blocks of 2, and the open block
+        self.assertEqual(blocks[3].sum(), 0.0)
+        total = blocks.sum(axis=(0, 2))
+        np.testing.assert_allclose(total[:, 0] / total[:, 2], np.asarray(plain["r2_sum"]) / plain["samples"], rtol=1e-9)
+        for name, rows in record["label_blocks"].items():
+            rows = np.asarray(rows)
+            self.assertEqual(rows[..., 1].sum(), plain["samples"])              # each labelled pair once per sample
+            self.assertGreater(rows[..., 0].sum(), 0.0)
+
+    def test_holding_the_locus_is_an_option_that_acts_on_one_bead(self):
+        self.assertNotIn("holds", study.build_config(tiny(), CASE, 21)["simulation"])
+        self.assertNotIn("hold_locus", study._signature(tiny(), CASE, 21, 100, 200))   # earlier checkpoints keep theirs
+        held = tiny(hold_locus={"radius": 1.5, "stiffness": 2.0}, r2_shells=5, partial_every=2)
+        self.assertIn('"hold_locus"', study._signature(held, CASE, 21, 100, 200))
+        a, b = study._label_beads(study.sox2_annotation())[study.HELD_PAIR]
+        self.assertEqual(study.build_config(held, CASE, 21)["simulation"]["holds"],
+                         [{"bead": (a + b) // 2, "center": [0.0, 0.0, 0.0], "radius": 1.5, "stiffness": 2.0}])
+        self.assertEqual(study.held_bead(dict(held, flank_kb=250)), 250 + (a + b) // 2)
+        plain = study.simulate(tiny(r2_shells=5, partial_every=2), CASE, 21, lambda observables: None)
+        record = study.simulate(held, CASE, 21, lambda observables: None)
+        self.assertNotEqual(record["r2_sum"], plain["r2_sum"])                 # the hold is felt
+        # The labelled pair's position is that of the held bead: it is recorded, so a run shows where the hold kept it.
+        self.assertEqual(np.asarray(record["r2_shells"]["label_blocks"][study.HELD_PAIR])[..., 1].sum(), record["samples"])
+        # The held region's own pairs are recorded beside all pairs, and a hold of stiffness 0 records the same
+        # region of a chain that is not held: the run itself is then the plain one.
+        region = np.asarray(record["r2_shells"]["held_blocks"]).sum(axis=(0, 2))
+        whole = np.asarray(record["r2_shells"]["blocks"]).sum(axis=(0, 2))
+        k = study.R2_SEPARATIONS.index(20)
+        self.assertEqual(region[k, 2], record["samples"] * (2 * study.HELD_HALF_WIDTH + 1 - 20))
+        self.assertLess(region[k, 2], whole[k, 2])
+        self.assertEqual(record["r2_shells"]["held_region"]["bead"], (a + b) // 2)
+        self.assertNotIn("held_blocks", plain["r2_shells"])
+        free = study.simulate(tiny(hold_locus={"radius": 1.5, "stiffness": 0.0}, r2_shells=5, partial_every=2), CASE, 21,
+                              lambda observables: None)
+        self.assertEqual(free["r2_sum"], plain["r2_sum"])
+        self.assertEqual(free["r2_shells"]["blocks"], plain["r2_shells"]["blocks"])
+        self.assertGreater(np.asarray(free["r2_shells"]["held_blocks"]).sum(), 0.0)
+
     def test_the_openmm_engine_refuses_pre_grown_loops(self):
         params = tiny(engine="openmm", platform="Reference", reaction_interval=10)
         with self.assertRaises(ValueError):
@@ -584,15 +653,127 @@ class DistanceTableTests(unittest.TestCase):
 
     def test_a_matching_chain_rarely_fails_and_the_limit_is_the_standards(self):
         table = load_tool("distance_table")
-        self.assertAlmostEqual(float(table.allowed(5, 1e9)), 2.608, places=2)        # the standard's limit for five
-        self.assertAlmostEqual(float(table.allowed(1, 1e9)), 2.0, places=3)
-        self.assertGreater(float(table.allowed(5, 6)), 3.5)                          # few blocks: Student's t
+        self.assertAlmostEqual(float(table.limits(5, 1e9)[0]), 2.608, places=2)        # the standard's limit for five
+        self.assertAlmostEqual(float(table.limits(1, 1e9)[0]), 2.0, places=3)
+        self.assertGreater(float(table.limits(5, 6)[0]), 3.5)
+        self.assertEqual(float(table.limits(5, 6)[0]), sampling.z_limit(5, 6))               # the standard's own, no copy                          # few blocks: Student's t
         verdicts = [self.verdict(1.0, seed=seed)[0] for seed in range(40)]
         self.assertLessEqual(verdicts.count("FAILS"), 8)                              # about 9% expected; 75% before
         self.assertEqual(self.verdict(1.02, kinds=("walk", "walk", "compact", "compact"), seed=5)[0], "FAILS")
         verdict, printed = self.verdict(1.0, complete=False)
         self.assertEqual(verdict, "PASSES")
         self.assertIn("so far (4 of 4 replicas still running: not the deciding reading)", printed)
+
+
+class WallTableTests(unittest.TestCase):
+    """The table of distances by position in the sphere, and its rule."""
+
+    SEPARATIONS = [1, 2, 5, 10, 20, 50, 100, 125]
+    FREE = np.array([1.03, 2.4, 7.6, 17.4, 38.7, 103.0, 231.0, 302.0])      # a chain without a wall (made up)
+
+    def blocks(self, rng, inner=1.0, count=8, pairs=1000.0, noise=0.004):
+        """Sums per block: the two inner shells of ten hold the free value (times ``inner``), the outer ones less."""
+        wall = np.concatenate([np.ones(2), np.linspace(0.98, 0.7, 8)])
+        out = np.zeros((count + 1, len(self.SEPARATIONS), 10, 3))              # the last block is still open: empty
+        for b in range(count):
+            value = self.FREE[:, None] * wall[None, :] * (1.0 + noise * rng.standard_normal((len(self.SEPARATIONS), 10)))
+            value[:, :2] *= inner
+            out[b, :, :, 0], out[b, :, :, 1], out[b, :, :, 2] = value * pairs, 0.01 * pairs, pairs
+        return out
+
+    def verdict(self, sphere_inner=1.0, chain_inner=1.0, profile=True, complete=True, kinds=("walk", "compact", "walk", "compact"),
+                held=None, seed=11):
+        import contextlib
+        import io
+
+        table = load_tool("wall_table")
+        rng = np.random.default_rng(seed)
+        edges = [((k + 1) / 10) ** (1 / 3) for k in range(10)]
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            (folder / "run" / "raw").mkdir(parents=True)
+            for replica, kind in enumerate(kinds):
+                record = {"shells": 10, "sphere_radius": 28.794, "contact_radius": 1.5, "outer_radius_over_sphere_radius": edges,
+                          "blocks": self.blocks(rng, chain_inner).tolist(),
+                          "label_blocks": {"alexander_sox2_scr": [[[200.0, 1.0]] * 10] * 8}}
+                if held is not None:                                            # an eighth of the pairs lie in the held region
+                    region = self.blocks(rng, chain_inner * held, pairs=125.0)
+                    region[:-1, :, :, 1] *= 1.0 + 0.02 * rng.standard_normal(region[:-1, :, :, 1].shape)
+                    record.update(held_blocks=region.tolist(),
+                                  held_region={"bead": 1040, "half_width": 125, "hold": {"radius": 5.0, "stiffness": 1.0}})
+                observables = {"samples": 800, "r2_separations": self.SEPARATIONS, "start": kind, "r2_shells": record}
+                name = f"bare-r{replica}.json" if complete else f"bare-r{replica}.partial.json"
+                (folder / "run" / "raw" / name).write_text(json.dumps(
+                    {"case": {"id": "bare"}, "replica": replica, "complete": complete, "observables": observables}))
+            runs = []
+            for run in range(2):
+                (folder / f"ws{run}").mkdir()
+                stored = self.blocks(rng, sphere_inner, count=12, pairs=12000.0, noise=0.002)
+                np.savez(folder / f"ws{run}" / "series.npz", time=np.arange(1, 1201) * 10.0, r2=np.zeros((1200, 8)),
+                         separations=self.SEPARATIONS, shell_blocks=stored[:-1], shell_current=stored[-1], shell_block=np.int64(100))
+                runs.append(str(folder / f"ws{run}"))
+            arguments = ["--study", str(folder / "run"), "--whole-sphere", *runs, "--skip-units", "4000"]
+            if profile:
+                rows = [{"separation_beads": s, "r2_inner": float(v), "r2_inner_se": 0.002 * float(v), "r2_all": 0.93 * float(v),
+                         "all_over_inner": 0.93} for s, v in zip(self.SEPARATIONS, self.FREE) if s >= 5]
+                (folder / "profile.json").write_text(json.dumps({"inner_radius_over_sphere_radius": edges[1], "rows": rows}))
+                arguments += ["--reference-profile", str(folder / "profile.json")]
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                result = table.main(arguments)
+        return result, printed.getvalue()
+
+    def test_the_rule_is_the_one_written_before_the_check(self):
+        table = load_tool("wall_table")
+        self.assertEqual((table.RULE_SEPARATIONS, table.RULE_REFERENCE, table.BLOCKS), ((5, 10, 20, 50), 0.03, 4))
+        self.assertEqual(table.limit(4, 6), sampling.z_limit(4, 6))              # the standard's limit, no copy
+
+    def test_an_inner_part_like_the_references_passes(self):
+        result, printed = self.verdict()
+        self.assertEqual(result["verdict"], "PASSES", printed)
+        self.assertEqual(result["outcome"], [True, True, True])
+        self.assertIn("inner part holds 20% of the pairs", printed)
+        self.assertIn("alexander_sox2_scr", printed)
+
+    def test_an_inner_part_off_the_reference_or_a_filler_that_differs_fails(self):
+        result, printed = self.verdict(sphere_inner=0.95)
+        self.assertEqual(result["verdict"], "FAILS", printed)
+        self.assertIn("rule 1, inner part of the sphere within 3% of the reference's inner part: NOT MET", printed)
+        result, printed = self.verdict(chain_inner=1.02)                         # 2% off the whole-sphere chain, place for place
+        self.assertEqual(result["verdict"], "FAILS", printed)
+        self.assertIn("rule 2, filler stands in for chain (inner pairs): NOT MET", printed)
+
+    def test_a_held_locus_is_judged_on_its_own_region(self):
+        result, printed = self.verdict(held=1.0, seed=3)
+        self.assertEqual(result["verdict"], "PASSES", printed)
+        self.assertEqual(result["outcome"], [True, True, True, True, True])      # the sphere, then H1 to H4
+        self.assertIn("Rule for a held locus", printed)
+        self.assertIn("held region: 125 beads to each side of bead 1040", printed)
+        result, printed = self.verdict(held=0.98, seed=3)                                # the region 2% shorter than the rest of the chain
+        self.assertEqual(result["verdict"], "FAILS", printed)
+        self.assertIn("rule H1, held region within 3% of the reference's inner pairs: met", printed)
+        self.assertIn("rule H2, the hold leaves distances in the region unchanged: NOT MET", printed)
+        self.assertIn("rule H3, the hold leaves contacts in the region unchanged: met", printed)
+
+    def test_what_is_missing_leaves_it_incomplete(self):
+        self.assertTrue(self.verdict(profile=False)[0]["verdict"].startswith("INCOMPLETE"))
+        result, printed = self.verdict(complete=False)
+        self.assertTrue(result["verdict"].startswith("INCOMPLETE"))
+        self.assertIn("4 replicas still running", printed)
+        self.assertIn("PRELIMINARY", printed)
+        self.assertTrue(self.verdict(kinds=("walk", "walk"))[0]["verdict"].startswith("INCOMPLETE"))
+
+    def test_a_comparison_too_coarse_to_have_failed_does_not_count(self):
+        table = load_tool("wall_table")
+        noisy = self.blocks
+        try:
+            self.blocks = lambda rng, inner=1.0, count=8, pairs=1000.0, noise=0.004: noisy(rng, inner, count, pairs, 0.2)
+            result, printed = self.verdict()
+        finally:
+            del self.blocks
+        self.assertTrue(result["verdict"].startswith("INCOMPLETE"), printed)
+        self.assertIn("cannot count yet", printed)
+        self.assertEqual(table.RULE_REFERENCE, 0.03)
 
 
 class ReplicaClaimTests(unittest.TestCase):

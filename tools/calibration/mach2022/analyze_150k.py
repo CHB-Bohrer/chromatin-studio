@@ -29,6 +29,18 @@ to show one. The fit is repeated with the error scaled (``--error-scales``), bec
 depends on it: the measured curve is shallow, so a small change in height is a large change
 in time. Read the printed range of times, not only the best value.
 
+Pairs away from the wall (``--inner-fraction F``). The chain fills a sphere, and a pair near the
+wall is shorter than the same pair in the middle (``jusuf2026-clock/wall_profile.py`` measures by
+how much). With this option a pair counts, frame by frame, only while the bead midway along the
+chain between its two beads lies in the inner fraction F of the sphere's volume (0.2: the inner
+fifth, radius up to 0.585 of the sphere's, the definition of ``wall_profile.py`` and
+docs/SOX2_LOCUS.md). The change of a pair over a lag counts once for each of its two end frames at
+which the pair is inside. Chain segments are then averaged with the number of counted pair-frames
+as weight. A pair that starts inside can reach the wall's zone during a long lag, so repeat the fit
+with a smaller fraction before trusting a time at long lags. Without the option every pair counts,
+as before, and the numbers do not change. Which pairs to compare with the measurement changes what
+the clock means: that choice is the owner's.
+
 Every result of this script is preliminary under docs/RESEARCH_GRADE.md unless the frames
 cover 5 plus 10 measured relaxation times of the 150-bead vector
 (``jusuf2026-clock/sampling_70k.py --sep 150`` measures that).
@@ -46,6 +58,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 DEFAULT_REFERENCE = os.path.join(ROOT, "references", "mach2022", "mach2022-150kb-summary.json")
 # (label, condition whose distances set the length, where its radial MSD curve comes from)
+DENSITY = 0.3          # beads per unit volume of the 1 kb presets; the sphere's nominal radius follows from it
 ANALYSES = (("no CTCF sites, mean over tracks", "-CTCF-RAD21", "per_track"),
             ("CTCF sites, mean over tracks", "+CTCF-RAD21", "per_track"),
             ("no CTCF sites, authors' ensemble curve", "-CTCF-RAD21", "ensemble"))
@@ -81,8 +94,27 @@ class Frames:
         return np.concatenate(out)
 
 
-def separation_vectors(folder, sep, edge, stride, frames_option, allow_partial):
-    """Vectors between beads ``sep`` apart, shape (frames, pairs, 3), in bead units."""
+def sphere_radius(beads, density=DENSITY):
+    return (3.0 * float(beads) / (4.0 * math.pi * float(density))) ** (1.0 / 3.0)
+
+
+def pooled(values, weights=None, index=None):
+    """Mean over chain segments (first axis). ``weights``: the pair-frames each segment counted, when pairs are selected."""
+    if index is not None:
+        values, weights = values[index], (None if weights is None else weights[index])
+    if weights is None:
+        return values.mean(0)
+    total = weights.sum(0)
+    if np.any(total <= 0):
+        raise ValueError("no selected pair in these chain segments")
+    return (values * weights).sum(0) / total
+
+
+def separation_vectors(folder, sep, edge, stride, frames_option, allow_partial, inner_radius=None):
+    """Vectors between beads ``sep`` apart, shape (frames, pairs, 3), in bead units.
+
+    With ``inner_radius`` also, as ``info["inside"]``, whether the bead midway along the chain between the two lies
+    within that distance of the sphere's centre (the origin), per frame and pair."""
     frames = Frames(folder, allow_partial)
     first, last = 0, len(frames)
     if frames_option:
@@ -94,20 +126,40 @@ def separation_vectors(folder, sep, edge, stride, frames_option, allow_partial):
     if len(starts) == 0:
         raise SystemExit(f"{folder}: no pair {sep} beads apart lies {edge} beads inside the chain")
     vectors = np.empty((last - first, len(starts), 3), dtype=np.float32)
+    inside = None if inner_radius is None else np.empty((last - first, len(starts)), dtype=bool)
     for s in range(first, last, 100):
         e = min(s + 100, last)
         vectors[s - first:e - first] = frames.read(s, e, starts + sep) - frames.read(s, e, starts)
+        if inside is not None:
+            middle = frames.read(s, e, starts + sep // 2).astype(np.float64)
+            inside[s - first:e - first] = np.sum(middle * middle, axis=2) <= inner_radius ** 2
     manifest = frames.manifest
-    return vectors, starts, {"name": os.path.basename(os.path.normpath(folder.split(",")[-1])), "seed": manifest.get("seed"), "dt": manifest.get("dt"),
+    return vectors, starts, {"inside": inside, "beads": frames.beads, "name": os.path.basename(os.path.normpath(folder.split(",")[-1])), "seed": manifest.get("seed"), "dt": manifest.get("dt"),
                              "burn_in": manifest.get("burn_in"), "frame_interval": float(manifest["frame_interval_reduced"]),
                              "frames": int(last - first), "first_frame": int(first), "parts": len(frames.parts),
                              "status": manifest["status"], "pairs": int(len(starts))}
 
 
-def vector_products(vectors, offsets):
-    """Mean over pairs and time of R(t) . R(t + lag) for each lag; divided by <R^2> it is the vector's autocorrelation."""
+def lag_weights(inside, offsets):
+    """Per lag: for each pair and start frame, at how many of the lag's two end frames the pair is selected (0, 1 or 2)."""
+    return [inside[o:].astype(np.float64) + inside[:-o] for o in offsets]
+
+
+def weighted(values, weight):
+    """(mean of ``values`` with ``weight``, total weight); a mean of 0 where nothing is selected (its weight says so)."""
+    total = float(weight.sum())
+    return (float(np.sum(values * weight)) / total if total > 0 else 0.0), total
+
+
+def vector_products(vectors, offsets, inside=None):
+    """Mean over pairs and time of R(t) . R(t + lag) for each lag; divided by <R^2> it is the vector's autocorrelation.
+
+    With ``inside`` (frames x pairs, bool) only selected pairs count, and the weight of each lag is returned too."""
     v = vectors.astype(np.float64)
-    return np.array([np.mean(np.sum(v[o:] * v[:-o], axis=2)) for o in offsets])
+    if inside is None:
+        return np.array([np.mean(np.sum(v[o:] * v[:-o], axis=2)) for o in offsets])
+    rows = [weighted(np.sum(v[o:] * v[:-o], axis=2), w) for o, w in zip(offsets, lag_weights(inside, offsets))]
+    return np.array([r[0] for r in rows]), np.array([r[1] for r in rows])
 
 
 def segment_slices(starts, seg):
@@ -118,15 +170,19 @@ def segment_slices(starts, seg):
     return [s for s in slices if len(s) >= full // 2]
 
 
-def radial_msd(vectors, offsets, error_sd, rng):
+def radial_msd(vectors, offsets, error_sd, rng, inside=None):
     """Mean over pairs and time of (d(t + lag) - d(t))^2, d = |R + e|, e Gaussian with ``error_sd`` per axis.
 
-    Returned with the mean and the mean square of d, which give the level the curve ends at, 2 Var(d)."""
+    Returned with the mean and the mean square of d, which give the level the curve ends at, 2 Var(d).
+    With ``inside`` (frames x pairs, bool) only selected pairs count (see the module text)."""
     noisy = vectors.astype(np.float64)
     if error_sd > 0:
         noisy = noisy + rng.normal(0.0, error_sd, noisy.shape)
     distance = np.sqrt(np.sum(noisy * noisy, axis=2))
-    return np.array([np.mean((distance[o:] - distance[:-o]) ** 2) for o in offsets]), float(distance.mean()), float(np.mean(distance ** 2))
+    if inside is None:
+        return np.array([np.mean((distance[o:] - distance[:-o]) ** 2) for o in offsets]), float(distance.mean()), float(np.mean(distance ** 2))
+    curve = np.array([weighted((distance[o:] - distance[:-o]) ** 2, w)[0] for o, w in zip(offsets, lag_weights(inside, offsets))])
+    return curve, weighted(distance, inside)[0], weighted(distance ** 2, inside)[0]
 
 
 def fit_time(lag_units, msd_um2, lag_s, target_um2, window):
@@ -192,6 +248,10 @@ def main(argv=None):
     parser.add_argument("--bootstrap", type=int, default=400)
     parser.add_argument("--error-scales", default="1,0.75,1.25", help="multiples of the measured mean-square error; the first is the fit")
     parser.add_argument("--allow-partial", action="store_true")
+    parser.add_argument("--inner-fraction", type=float, default=None,
+                        help="count a pair only while the bead midway between its two beads lies in this inner fraction of the sphere's volume "
+                             "(0.2: the inner fifth, as wall_profile.py); default: every pair")
+    parser.add_argument("--sphere-radius", type=float, default=None, help="sphere radius in bead units; default: from the number of beads at density 0.3")
     parser.add_argument("--seed", type=int, default=11, help="seed of the added localization error and of the resampling")
     parser.add_argument("--tracks-report", default=None, help="tracks-150kb-report.json of analyze_tracks.py: also fit the time from the SHAPE of the vector MSD")
     parser.add_argument("--shape-window", default="30,300;30,150", help="fit windows of the shape fit, seconds; several separated by ;")
@@ -208,12 +268,26 @@ def main(argv=None):
     rng = np.random.default_rng(args.seed)
     os.makedirs(args.out, exist_ok=True)
 
-    runs = []
+    selecting = args.inner_fraction is not None
+    if selecting and not 0.0 < args.inner_fraction <= 1.0:
+        raise SystemExit("--inner-fraction needs a value above 0 and up to 1")
+    runs, inner_radius, radius = [], None, args.sphere_radius
     for folder in args.traj:
-        vectors, starts, info = separation_vectors(folder, args.sep, args.edge, args.pair_stride, args.frames, args.allow_partial)
+        if selecting:
+            if radius is None:
+                radius = sphere_radius(Frames(folder, args.allow_partial).beads)
+            inner_radius = args.inner_fraction ** (1.0 / 3.0) * radius
+        vectors, starts, info = separation_vectors(folder, args.sep, args.edge, args.pair_stride, args.frames, args.allow_partial, inner_radius)
         info["segments"] = segment_slices(starts, args.seg)
         info["vectors"] = vectors
-        info["seg_r2"] = np.array([float(np.mean(np.sum(vectors[:, s].astype(np.float64) ** 2, axis=2))) for s in info["segments"]])
+        squares = [np.sum(vectors[:, s].astype(np.float64) ** 2, axis=2) for s in info["segments"]]
+        info["seg_r2_all"] = np.array([float(np.mean(sq)) for sq in squares])          # every pair, whatever is selected
+        if selecting:
+            rows = [weighted(sq, info["inside"][:, s]) for sq, s in zip(squares, info["segments"])]
+            info["seg_r2"], info["seg_w"] = np.array([r[0] for r in rows]), np.array([r[1] for r in rows])
+        else:
+            info["seg_r2"], info["seg_w"] = info["seg_r2_all"], None
+        del squares
         runs.append(info)
     if len({run["frame_interval"] for run in runs}) != 1:
         raise SystemExit("trajectories need the same frame spacing")
@@ -221,7 +295,25 @@ def main(argv=None):
     offsets = np.unique(np.rint(np.geomspace(1, frames // 2, args.lags)).astype(int))
     lag_units = offsets * interval
     seg_r2 = np.concatenate([run["seg_r2"] for run in runs])
+    seg_r2_all = np.concatenate([run["seg_r2_all"] for run in runs])
+    seg_w = np.concatenate([run["seg_w"] for run in runs]) if selecting else None       # selected pair-frames per chain segment
     owner = np.concatenate([np.full(len(run["seg_r2"]), i) for i, run in enumerate(runs)])
+    if selecting and np.any(seg_w <= 0):
+        print(f"{int(np.sum(seg_w <= 0))} of {len(seg_w)} chain segments never have a pair inside; they carry no weight")
+
+    def r2_of(index=None):                            # <R^2> of the counted pairs over these chain segments
+        return float(pooled(seg_r2, seg_w, index))
+
+    def r2_error():
+        if len(seg_r2) < 2:
+            return None
+        if seg_w is None:
+            return float(seg_r2.std(ddof=1) / math.sqrt(len(seg_r2)))
+        used = seg_w > 0
+        n = int(used.sum())
+        if n < 2:
+            return None
+        return float(math.sqrt(n / (n - 1.0) * np.sum((seg_w[used] * (seg_r2[used] - r2_of())) ** 2)) / seg_w.sum())
 
     report = {"what": "length and time per reduced unit fitted to the 150 kb pair of Mach et al. 2022 (cells without cohesin)",
               "sampling_label": "preliminary unless the frames cover 5 + 10 measured relaxation times of the vector at this separation "
@@ -229,10 +321,23 @@ def main(argv=None):
               "reference": os.path.basename(args.reference), "separation_beads": args.sep, "window_s": list(window),
               "frames_option": args.frames, "pair_stride": args.pair_stride, "segment_beads": args.seg, "error_mean_square_um2": error_ms,
               "error_scales": scales, "seed": args.seed, "lag_units": [float(v) for v in lag_units],
-              "trajectories": [dict({k: v for k, v in run.items() if k not in ("vectors", "segments", "seg_r2")},
-                                    chain_segments=len(run["seg_r2"]), R2=float(run["seg_r2"].mean())) for run in runs],
-              "R2_all": float(seg_r2.mean()), "R2_sem_over_segments": float(seg_r2.std(ddof=1) / math.sqrt(len(seg_r2))) if len(seg_r2) > 1 else None,
+              "trajectories": [dict({k: v for k, v in run.items() if k not in ("vectors", "segments", "seg_r2", "seg_r2_all", "seg_w", "inside", "beads")},
+                                    chain_segments=len(run["seg_r2"]), R2=float(pooled(run["seg_r2"], run["seg_w"])),
+                                    **({"R2_every_pair": float(run["seg_r2_all"].mean()),
+                                        "share_of_pair_frames_counted": float(run["inside"].mean())} if selecting else {}))
+                               for run in runs],
+              "R2_all": r2_of(), "R2_sem_over_segments": r2_error(),
               "fits": []}
+    if selecting:
+        share = float(sum(run["inside"].sum() for run in runs) / sum(run["inside"].size for run in runs))
+        report["pairs_counted"] = {
+            "rule": "a pair counts in a frame while the bead midway along the chain between its two beads lies within inner_radius of the "
+                    "sphere's centre; a change over a lag counts once for each of its two end frames at which the pair is inside; chain "
+                    "segments are weighted by their counted pair-frames",
+            "inner_fraction_of_volume": args.inner_fraction, "sphere_radius": radius, "inner_radius": inner_radius,
+            "share_of_pair_frames_counted": share, "R2_counted": r2_of(), "R2_every_pair": float(seg_r2_all.mean()),
+            "every_pair_over_counted": float(seg_r2_all.mean() / r2_of()),
+            "note": "R2_all, the lengths and the times of this report are those of the counted pairs"}
 
     curves = {}                                       # (condition, scale) -> per segment: radial MSD, mean and mean square of d (bead units)
 
@@ -240,13 +345,23 @@ def main(argv=None):
         key = (condition, scale)
         if key not in curves:
             sd = math.sqrt(error_ms * scale / 3.0) / length_um
-            rows = [radial_msd(run["vectors"][:, s], offsets, sd, rng) for run in runs for s in run["segments"]]
+            rows = [radial_msd(run["vectors"][:, s], offsets, sd, rng, None if run["inside"] is None else run["inside"][:, s])
+                    for run in runs for s in run["segments"]]
             curves[key] = (np.array([r[0] for r in rows]), np.array([r[1] for r in rows]), np.array([r[2] for r in rows]))
         return curves[key]
 
     # The vector's autocorrelation C(lag): what the measured vector MSD can be compared with by shape alone.
-    seg_dot = np.concatenate([np.array([vector_products(run["vectors"][:, s], offsets) for s in run["segments"]]) for run in runs])
-    acf = seg_dot.mean(0) / seg_r2.mean()
+    if selecting:
+        products = [vector_products(run["vectors"][:, s], offsets, run["inside"][:, s]) for run in runs for s in run["segments"]]
+        seg_dot, seg_lag_w = np.array([p[0] for p in products]), np.array([p[1] for p in products])
+    else:
+        seg_dot = np.concatenate([np.array([vector_products(run["vectors"][:, s], offsets) for s in run["segments"]]) for run in runs])
+        seg_lag_w = None                              # per chain segment and lag: the weight of the selected pairs
+
+    def lag_mean(values, index=None):                 # mean over chain segments of a curve over the lags
+        return pooled(values, seg_lag_w, index)
+
+    acf = lag_mean(seg_dot) / r2_of()
     report["vector_autocorrelation"] = {"lag_units": [float(v) for v in lag_units], "acf": [float(v) for v in acf],
                                         "note": "no mean removed; pairs pooled over chain segments of all trajectories"}
     report["shape_fits"] = []
@@ -289,7 +404,7 @@ def main(argv=None):
                          "window_s": list(shape_window), "lag_s": lag_s.tolist(), "measured_one_minus_acf": loss.tolist(),
                          "z_over_mean_xy": float(axis_square[2] / axis_square[:2].mean())}
                 if isotropy:
-                    entry["length_nm"] = 1000 * math.sqrt(isotropy * (square - error) / seg_r2.mean())
+                    entry["length_nm"] = 1000 * math.sqrt(isotropy * (square - error) / r2_of())
                 try:
                     if np.any(loss[(lag_s >= shape_window[0]) & (lag_s <= shape_window[1])] <= 0):
                         raise ValueError("the error assumed is larger than the measured change at a lag inside the window")
@@ -298,7 +413,7 @@ def main(argv=None):
                     for _ in range(args.bootstrap):
                         pick = shape_rng.choice(len(seg_r2), len(seg_r2))
                         try:
-                            times.append(fit_time(lag_units, 1.0 - seg_dot[pick].mean(0) / seg_r2[pick].mean(), lag_s, loss, shape_window)["time_s"])
+                            times.append(fit_time(lag_units, 1.0 - lag_mean(seg_dot, pick) / r2_of(pick), lag_s, loss, shape_window)["time_s"])
                         except ValueError:
                             pass
                     entry["bootstrap_segments_time_s"] = quantiles(times) if times else None
@@ -329,7 +444,7 @@ def main(argv=None):
                 k = int(np.argmin(rmse))
                 error, fit, loss = scan[k]
                 near = [i for i in range(len(scan)) if rmse[i] <= rmse[k] + 0.01]
-                length = lambda e: 1000 * math.sqrt(1.5 * (square - e) / seg_r2.mean())
+                length = lambda e: 1000 * math.sqrt(1.5 * (square - e) / r2_of())
                 entry.update(fit)
                 entry.update({"error_mean_square_um2": error, "measured_one_minus_acf": loss.tolist(), "length_nm": length(error),
                               "error_at_edge_of_scan": bool(k in (0, len(scan) - 1)),
@@ -349,11 +464,11 @@ def main(argv=None):
                      "measured_mean_square_um2": measured_ms, "corrected_mean_square_um2": corrected}
             groups = [("all", np.arange(len(seg_r2)))] + ([(run["name"], np.flatnonzero(owner == i)) for i, run in enumerate(runs)]
                                                           if len(runs) > 1 and scale == scales[0] else [])
-            length_all = math.sqrt(corrected / seg_r2.mean())           # micrometres per bead unit
+            length_all = math.sqrt(corrected / r2_of())                 # micrometres per bead unit
             seg_msd, seg_mean, seg_square = curves_for(condition, scale, length_all)
             # Where the curve ends: twice the variance of the distance. A fit by amplitude has a meaning only if the model's
             # distance, seen with the same error, spreads as widely as the measured one.
-            simulated_plateau = 2.0 * (seg_square.mean() - seg_mean.mean() ** 2) * length_all ** 2
+            simulated_plateau = 2.0 * (float(pooled(seg_square, seg_w)) - float(pooled(seg_mean, seg_w)) ** 2) * length_all ** 2
             measured_mean = reference["distance_by_condition"][condition].get("mean_um")
             measured_plateau = None if measured_mean is None else 2.0 * (measured_ms - float(measured_mean) ** 2)
             over = [float(t) for t, v in zip(lag_s, target) if v > 1.1 * simulated_plateau]      # 10%: the end of a curve is noisy
@@ -362,32 +477,40 @@ def main(argv=None):
                                 "measured_curve_max_um2": float(max(target)),
                                 "measured_curve_10pct_above_simulated_plateau_from_s": min(over) if over else None}
             for name, index in groups:
-                length = math.sqrt(corrected / seg_r2[index].mean())
+                length = math.sqrt(corrected / r2_of(index))
                 result = {"length_nm": 1000 * length}
                 try:
-                    result.update(fit_time(lag_units, seg_msd[index].mean(0) * length ** 2, lag_s, target, window))
+                    result.update(fit_time(lag_units, lag_mean(seg_msd, index) * length ** 2, lag_s, target, window))
                 except ValueError as error:
                     result["time_error"] = str(error)
                 if name == "all" and args.bootstrap and len(index) > 1:
                     lengths, times = [], []
                     for _ in range(args.bootstrap):
                         pick = rng.choice(index, len(index))
-                        boot_length = math.sqrt(corrected / seg_r2[pick].mean())
+                        try:
+                            boot_length = math.sqrt(corrected / r2_of(pick))
+                        except ValueError:                # a resample of chain segments that never had a pair inside
+                            continue
                         lengths.append(1000 * boot_length)
                         try:
-                            times.append(fit_time(lag_units, seg_msd[pick].mean(0) * boot_length ** 2, lag_s, target, window)["time_s"])
+                            times.append(fit_time(lag_units, lag_mean(seg_msd, pick) * boot_length ** 2, lag_s, target, window)["time_s"])
                         except ValueError:
                             pass
                     result["bootstrap_segments"] = {"n": args.bootstrap, "segments": int(len(index)), "length_nm": quantiles(lengths),
                                                     "time_s": quantiles(times) if times else None, "times_fitted": len(times)}
                 entry[name] = result
-            entry["simulated_radial_msd_um2"] = [float(v) for v in seg_msd.mean(0) * length_all ** 2]
+            entry["simulated_radial_msd_um2"] = [float(v) for v in lag_mean(seg_msd) * length_all ** 2]
             report["fits"].append(entry)
 
     with open(os.path.join(args.out, "clock-150k-report.json"), "w", encoding="utf-8") as handle:
         json.dump(report, handle, indent=1, default=float)
     print(f"{len(runs)} trajectories, {' and '.join(str(run['frames']) for run in runs)} frames, {len(seg_r2)} chain segments, pairs {args.sep} beads apart; "
-          f"<R2({args.sep})> = {seg_r2.mean():.1f} bead units squared")
+          f"<R2({args.sep})> = {r2_of():.1f} bead units squared")
+    if selecting:
+        counted = report["pairs_counted"]
+        print(f"ONLY PAIRS AWAY FROM THE WALL count: middle bead in the inner {100 * args.inner_fraction:g}% of the sphere's volume "
+              f"(within {inner_radius:.2f} of the centre; sphere radius {radius:.2f}); {100 * counted['share_of_pair_frames_counted']:.1f}% of the "
+              f"pair-frames; <R2> of every pair {counted['R2_every_pair']:.1f}, every pair over counted {counted['every_pair_over_counted']:.3f}")
     for entry in report["fits"]:
         for name in [k for k in entry if isinstance(entry[k], dict) and "length_nm" in entry[k]]:
             r = entry[name]

@@ -40,6 +40,14 @@ synthetic frames. Whatever it returns from the present frames is preliminary: th
 about 1.8 relaxation times of the 150-bead vector (an extrapolated figure;
 `jusuf2026-clock/sampling_70k.py --sep 150` measures it).
 
+*Which pairs (added 2027-01-01).* By default the fit counts every pair along the chain,
+wherever it sits in the sphere. Pairs near the wall are shorter
+(`jusuf2026-clock/wall_profile.py`), so `--inner-fraction 0.2` counts a pair only while the
+bead midway along the chain between its two beads lies in the inner fifth of the sphere's
+volume (the definition shared with docs/SOX2_LOCUS.md); the report then gives both mean-square
+distances and fits the counted pairs. Which pairs to compare with the measurement is the
+owner's choice; the default and every recorded number are for all pairs.
+
 **Result on the saved 70,000-bead frames (owner's PC, 2026-12-25, code 7348fd1). Preliminary.**
 The 150-bead vector keeps 0.44 of its correlation at the longest lag (124,900 time units):
 relaxation time above 125,000, unresolved. Length 23.90 nm (23.61 to 24.23) without CTCF
