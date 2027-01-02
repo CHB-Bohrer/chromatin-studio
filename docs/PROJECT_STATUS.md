@@ -6,6 +6,16 @@ The application is a functioning local research prototype with a visual model bu
 
 The production presets remain in **reduced units**. No accepted empirical length/time fit, full-model GPU performance validation, 20 Mb nucleosome-resolution run or complete published-figure reproduction has been completed. These are unfinished milestones, not hidden capabilities.
 
+## Sox2 locus: the filler-chain check fails its rule narrowly; the cause is the wall; the owner is asked how the set should deal with it (2027-01-02)
+
+Thread "Calibrate against Sox2 locus data". Run on the owner's PC (compiled engine, CPU, commit `6cb41af`, started 2026-12-30), read there with `distance_table.py` from `4d90852` on 2027-01-02 08:17 UTC and relayed; nothing was run in the cloud but the arithmetic against the wall-free value.
+
+- **Result of the check (four replicas at 249,997 sampled time units, two whole-sphere chains; preliminary under the standard, which asks for eight).** By the rule fixed on 2026-12-30 it **fails on one limit**: the bare chain among filler chains is 3.1% below the 70,000-bead chain's file at 50 beads (limit 3%, standard error 1.2%). Met: agreement with the whole-sphere chain (worst +2.55, 2.86 and 2.61 allowed) and between the two kinds of start (worst +1.62). Same outcome under both limits. The rule was not changed.
+- **Reading.** The filler chains remove the swelling. The shortfall is the sphere's wall: against the large chain's wall-free value (its inner pairs, preliminary) the chain is 7.6% short at 50 kb and 18.1% at 125 kb in mean square distance, about 16% at the Sox2 to SCR separation; replicas run from 0.83 to 1.00 of the file at 125 beads according to where their chain sits.
+- **State.** The full set has not restarted. The second four replicas of the check run on and end on 2027-01-03; the four-replica verdict stays. The owner was asked on 2027-01-02 to choose: held locus in the present sphere (3-day check first, rule H1 to H4, `main` `5863b42`), held locus in a 30,000-particle sphere (about 2.7 times the run time), or the present design with the shortfall stated.
+- **Documents.** [docs/SOX2_LOCUS.md](SOX2_LOCUS.md) ("Deciding reading of the check"), paper Section 11, `STATUS.md`. Table against the wall-free value with its code: `/mnt/project-files/sox2-locus/deciding-table-2027-01-02/`.
+- **Next.** The owner's choice. If a hold is chosen: the check command in docs/SOX2_LOCUS.md ("Holding the locus"), on the PC, nothing else.
+
 ## Clock at 150 kb with pairs away from the wall: measured; audit checked against the wall; question put to the owner (2027-01-01, preliminary)
 
 **What ran (owner's PC, processor only, saved frames of seeds 1 and 2 at 1,000,000 units, 10,001 frames each; no simulation).** `analyze_150k.py` with `--inner-fraction 0.2`, `0.1` and `0.3` at code 3334596 (pair stride 40; same windows, groups and tracks report as the all-pairs fit of 2026-12-31), reports `<runs_dir>/1kb-clock/mach150-shape-free-1M-inner0.2`, `-inner0.1`, `-inner0.3`. `sampling_70k.py --sep 150 --pair-stride 80 --inner-fraction 0.2 --windows 250000` at ebcd0ba, report `<runs_dir>/1kb-clock/sampling-70k-sep150-1M-inner0.2.json`. Numbers relayed by the PC session.
